@@ -7,15 +7,17 @@ Training stages
 bits clear, rate 4800/6400, ``CsPresent`` and ``X8Mode`` legal), writes
 ``PmuRevision`` and runs the enabled stages in dependency order:
 
-WrLvl (1) → RxEn (2) → RdDQS (3) → WrDq (4) → MxRdLat (9) → DRAM DCA (6) →
-PHY RD DCA (7) → PHY WR DCA (8) → DRAM DFE (10) → LPCA (12).
+DevInit (0) → LPCA (12) → WrLvl (1) → RxEn (2) → RdDQS (3) → DRAM DCA (6) →
+PHY RD DCA (7) → DRAM DFE (10) → WrDq (4, or fallback) → PHY WR DCA (8) →
+MxRdLat (9), plus a single post-DCA RdDQS retraining pass unless suppressed
+by ``DisableTrainingLoop``.
 
-Each stage gets major ``0x40 + bit`` and a ``LOG_ID_STAGE`` frame. DevInit is
-implemented (:doc:`devinit`); RdDQS holds the transfer-and-compare probe
-below; the other stages are stubs that report "not implemented"
-(``src/train/stages.c``), so a full training run ends with ``0xff``. The
-sweep and eye-selection code they will share is ready
-(:doc:`training-engine`).
+Each stage gets major ``0x40 + bit`` and a ``LOG_ID_STAGE`` frame. All
+``SequenceCtrl`` stages are now implemented across ``src/train/`` (``devinit.c``,
+``lpca.c``, ``wrlvl.c``, ``rxen.c``, ``rddqs.c``, ``wrdq.c``, ``dca.c``,
+``mxrdlat.c``, and ``acsm.c``); ``src/train/stages.c`` no longer holds stubs.
+Hardware bench validation of the full training pipeline is pending a fresh
+FDL power-cycle of the board.
 
 Execution order in the reference [spec: :dc:`07`, e00a07a]: bit-aligned passes
 with retraining loops (``DisableTrainingLoop`` suppresses them), the 2D

@@ -25,7 +25,7 @@
 
 /* One delay scan: bit i set = sample i passed. */
 struct eye_row {
-	uint64_t w[EYE_MAX_DELAY / 64];
+	uint32_t w[EYE_MAX_DELAY / 32];
 };
 
 /* Inclusive sample window; left > right means "no passing sample". */
@@ -62,19 +62,19 @@ static inline void eye_row_clear(struct eye_row *r)
 {
 	unsigned int i;
 
-	for (i = 0; i < EYE_MAX_DELAY / 64; i++)
+	for (i = 0; i < EYE_MAX_DELAY / 32; i++)
 		r->w[i] = 0;
 }
 
 static inline void eye_row_set(struct eye_row *r, unsigned int i)
 {
 	if (i < EYE_MAX_DELAY)
-		r->w[i >> 6] |= 1ull << (i & 63);
+		r->w[i >> 5] |= 1u << (i & 31);
 }
 
 static inline int eye_row_get(const struct eye_row *r, unsigned int i)
 {
-	return i < EYE_MAX_DELAY && ((r->w[i >> 6] >> (i & 63)) & 1);
+	return i < EYE_MAX_DELAY && ((r->w[i >> 5] >> (i & 31)) & 1u);
 }
 
 /* Level 1: 1 = PASS (zero errors in n transfers), 0 = FAIL, -1 = abort. */
@@ -271,6 +271,158 @@ static inline uint8_t eye_group_margin(const uint8_t *m, unsigned int n)
 		if (m[i] < g)
 			g = m[i];
 	return n ? g : 0;
+}
+
+/*
+ * Compact 64-row 2D contour (258 bytes/lane, docsClean/07):
+ * invalid or narrow (right - left < 5) rows store sentinel { 127, 0 }.
+ */
+struct eye_contour {
+	struct eye_win row[EYE_MAX_VREF];
+	uint8_t nrows;
+};
+
+static inline struct eye_win eye_contour_row(const struct eye_row *r, unsigned int n)
+{
+	struct eye_win w = eye_longest_run(r, n);
+
+	if (w.left > w.right || (w.right - w.left) < 5) {
+		w.left = 127;
+		w.right = 0;
+	}
+	return w;
+}
+
+static inline void eye_contour_margins(const struct eye_contour *c, int x, int y,
+				       uint8_t *dm, uint8_t *vm)
+{
+	int ymin = y, ymax = y;
+	int l, r;
+
+	if (y < 0 || y >= (int)c->nrows || c->row[y].left > c->row[y].right ||
+	    x < c->row[y].left || x > c->row[y].right) {
+		*dm = 0;
+		*vm = 0;
+		return;
+	}
+	l = x - c->row[y].left;
+	r = c->row[y].right - x;
+	*dm = (uint8_t)(l < r ? l : r);
+	while (ymin > 0 && c->row[ymin - 1].left <= c->row[ymin - 1].right &&
+	       c->row[ymin - 1].left < x && x < c->row[ymin - 1].right)
+		ymin--;
+	while (ymax + 1 < (int)c->nrows && c->row[ymax + 1].left <= c->row[ymax + 1].right &&
+	       c->row[ymax + 1].left < x && x < c->row[ymax + 1].right)
+		ymax++;
+	l = y - ymin;
+	r = ymax - y;
+	*vm = (uint8_t)(l < r ? l : r);
+}
+
+/* Inscribed-diamond margin optimizer (Train2DMisc[10] == 0). */
+static inline struct eye_pick eye_contour_pick_diamond(const struct eye_contour *c,
+						       uint8_t wd, uint8_t wv)
+{
+	struct eye_pick best = { 0 };
+	unsigned int y;
+
+	if (!wd && !wv)
+		wd = wv = 1;
+	for (y = 0; y < c->nrows && y < EYE_MAX_VREF; y++) {
+		int lo = c->row[y].left, hi = c->row[y].right, x;
+
+		if (lo > hi)
+			continue;
+		for (x = lo; x <= hi; x++) {
+			uint8_t dm, vm, mlo, blo;
+			uint32_t s;
+
+			eye_contour_margins(c, x, (int)y, &dm, &vm);
+			s = (uint32_t)dm * wd + (uint32_t)vm * wv;
+			mlo = dm < vm ? dm : vm;
+			blo = best.dm < best.vm ? best.dm : best.vm;
+			if (best.found && (s < best.score || (s == best.score && mlo <= blo)))
+				continue;
+			best.found = 1;
+			best.d = (uint8_t)x;
+			best.v = (uint8_t)y;
+			best.dm = dm;
+			best.vm = vm;
+			best.score = s;
+		}
+	}
+	return best;
+}
+
+/* Weighted centroid optimizer (Train2DMisc[10] == 1). */
+static inline struct eye_pick eye_contour_pick_centroid(const struct eye_contour *c,
+							uint16_t train2d_misc)
+{
+	struct eye_pick res = { 0 };
+	uint32_t sum_n = 0, sum_nx = 0, sum_w = 0, sum_wy = 0;
+	unsigned int mode = (train2d_misc >> 11) & 3u;
+	unsigned int y;
+
+	for (y = 0; y < c->nrows && y < EYE_MAX_VREF; y++) {
+		int lo = c->row[y].left, hi = c->row[y].right;
+		uint32_t n, w;
+
+		if (lo > hi)
+			continue;
+		n = (uint32_t)(hi - lo + 1);
+		if (mode == 0) {
+			w = n;
+		} else if (mode == 1) {
+			w = n * n;
+		} else {
+			uint32_t tmp = n;
+
+			w = 0;
+			while (tmp > 1 && w < 7) {
+				tmp >>= 1;
+				w++;
+			}
+		}
+		sum_n += n;
+		sum_nx += n * (uint32_t)(lo + hi);
+		sum_w += w;
+		sum_wy += w * y;
+	}
+	if (!sum_n || !sum_w)
+		return res;
+	res.found = 1;
+	res.d = (uint8_t)(((sum_nx / sum_n) + 1u) >> 1);
+	res.v = (uint8_t)((((2u * sum_wy) / sum_w) + 1u) >> 1);
+	eye_contour_margins(c, res.d, res.v, &res.dm, &res.vm);
+	res.score = (uint32_t)res.dm + res.vm;
+	return res;
+}
+
+static inline struct eye_pick eye_contour_pick(const struct eye_contour *c,
+					       uint16_t train2d_misc,
+					       uint8_t wd, uint8_t wv)
+{
+	if (train2d_misc & 0x0400u)
+		return eye_contour_pick_centroid(c, train2d_misc);
+	return eye_contour_pick_diamond(c, wd, wv);
+}
+
+/* Pack vref_seed + y_opt into CSR[0x01<d><l>(0x10+r)] ((coarse << 7) | fine). */
+static inline uint16_t eye_pack_rx_vref(int vref_seed, int y_opt)
+{
+	int raw = vref_seed + y_opt;
+
+	if (raw < 0)
+		raw = 0;
+	if (raw > 0x1ff)
+		raw = 0x1ff;
+	return (uint16_t)(((raw >> 6) << 7) | (raw & 0x3f));
+}
+
+static inline void eye_min_u8(uint8_t *acc, uint8_t val)
+{
+	if (val < *acc)
+		*acc = val;
 }
 
 #endif

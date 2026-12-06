@@ -1315,3 +1315,12 @@ Closed and confirmed on the board in this period: the quickboot order
 (Y1: 10 of 10 boots), the DLL sampling (S2/V1), the `0x2f052` pulses (V3),
 the MR sequence (S1/W5), `0x01r00d` in Pass 1 (T1), the pass partition
 (Q1/R1).
+
+## Status after docsClean `31018e9` (2026-12-06)
+
+| Question | Status |
+|---|---|
+| V2 `4e`/`4f`/`50`/`51` | **Answered**: `0x01<d><l>4e` controls the even DQS beat (`bits 0..31` of CPU 64-bit word), `0x01<d><l>4f` controls the odd DQS beat (`bits 32..63`), `l = 8` is DBI/DMI, physical `addr & 0x100` alternates `DDR0`/`DDR1`. |
+| X3 inner scan range | **Answered**: `0x01<d><l>10..13` stores packed RX VREF `(coarse << 7) | fine` from `vref_seed + Y_opt` (`0x009f + 0x1a` → `0x0139`), explaining `0x0105..0x013a`. |
+| Z3 mission mode | **Clarified**: normal training enters mission mode via the host post-training table `phyinit_lp5_training()`; the probe after quickboot broke mission mode by switching clocks and modifying MRs/FIFOs after Step 6 without DLL recalibration (`0x2004e`). |
+| `BitTimeControl` / 2D eye / ACSM | **Answered**: `CSR[0x020027] = 0x000f` (16 bursts) when `MsgMisc[2] == 0` and `B == 0`, narrow-row rejection `right - left < 5` → `(127, 0)`, `Train2DMisc[10]` optimizer selection, and full `hw[0..7]` → `S0..S7` ACSM packing (`appendix-acsm-encoding.md`). |

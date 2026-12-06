@@ -142,5 +142,40 @@ int main(void)
 	CHECK(eye_group_margin(m, 4) == 4 && eye_group_margin(m, 1) == 9);
 	CHECK(eye_group_margin(m, 0) == 0);
 
+	/* 64-row compact contour (docsClean/07): narrow row rejection, border retention, optimizers */
+	{
+		struct eye_contour c;
+		struct eye_win cw;
+		unsigned int y;
+
+		eye_row_clear(&row);
+		for (y = 10; y <= 13; y++)
+			eye_row_set(&row, y);	/* right - left = 3 < 5 -> sentinel (127, 0) */
+		cw = eye_contour_row(&row, 128);
+		CHECK(cw.left == 127 && cw.right == 0);
+
+		eye_row_clear(&row);
+		for (y = 0; y <= 10; y++)
+			eye_row_set(&row, y);	/* border 0 retained */
+		cw = eye_contour_row(&row, 128);
+		CHECK(cw.left == 0 && cw.right == 10);
+
+		c.nrows = 64;
+		for (y = 0; y < 64; y++) {
+			if (y >= 10 && y <= 50) {
+				c.row[y].left = 20;
+				c.row[y].right = 100;
+			} else {
+				c.row[y].left = 127;
+				c.row[y].right = 0;
+			}
+		}
+		p = eye_contour_pick(&c, 0x0004u, 1, 1);
+		CHECK(p.found && p.d == 60 && p.v == 30 && p.dm == 40 && p.vm == 20);
+		p = eye_contour_pick(&c, 0x0404u, 1, 1);
+		CHECK(p.found && p.d == 60 && p.v == 30);
+		CHECK(eye_pack_rx_vref(0x009f, 0x001a) == 0x0139u);
+	}
+
 	CHECK_DONE("test_eye");
 }

@@ -27,6 +27,7 @@
 #include <stdint.h>
 #include "common/log.h"
 #include "common/msgblk.h"
+#include "common/phypara.h"
 #include "hal/mmio.h"
 #include "hal/timer.h"
 #include "train/devinit_calc.h"
@@ -82,6 +83,9 @@ struct devinit {
 	int dram_init;		/* Quickboot == 0 && MsgMisc[7] == 0 */
 	uint16_t a3[MAX_RANKS];	/* DMEM 0x80000430 + 2r in the reference */
 	uint16_t cal_ctrl;	/* 0x20011 saved in step 3.3 (DMEM 0x8000042a) */
+	uint16_t acsm_s37;	/* saved 0x20037 across ACSM SRAM write */
+	uint16_t acsm_s41;	/* saved 0x20041+ps across ACSM SRAM write */
+	uint16_t acsm_s2a;	/* saved 0x2002a across ACSM SRAM write */
 	uint64_t t0;
 };
 
@@ -502,6 +506,11 @@ static int acsm_oneshot(const struct devinit *d, uint16_t cur, uint32_t tag)
 	uint16_t first, done;
 	uint32_t n = 0;
 
+	/* Re-arm ACSM execution mux before triggering (Experiment 020). */
+	csr_wr(0x20037u, (uint16_t)(d->acsm_s37 & ~(1u << 6)));
+	csr_wr(0x2002au, d->acsm_s2a);
+	csr_wr(CSR_ACSM_BURST + d->ps, d->acsm_s41);
+
 	csr_wr(CSR_ACSM_MODE, 0);
 	delay_dfi_clks(d, 6);
 	csr_wr(CSR_ACSM_STOP + d->ps, (uint16_t)((cur >> 2) - 1));
@@ -517,8 +526,15 @@ static int acsm_oneshot(const struct devinit *d, uint16_t cur, uint32_t tag)
 	return done ? 0 : -1;
 }
 
-static void acsm_reset_ptr(const struct devinit *d, uint16_t *cur)
+static void acsm_reset_ptr(struct devinit *d, uint16_t *cur)
 {
+	/* Unlock ACSM SRAM for PMU writes (Experiment 020). */
+	d->acsm_s37 = csr_rd(0x20037u);
+	d->acsm_s41 = csr_rd(CSR_ACSM_BURST + d->ps);
+	d->acsm_s2a = csr_rd(0x2002au);
+	csr_wr(CSR_ACSM_BURST + d->ps, 0);
+	csr_wr(0x2002au, 0);
+	csr_wr(0x20037u, (uint16_t)(d->acsm_s37 | (1u << 6)));
 	csr_wr(CSR_ACSM_START + d->ps, 0);
 	csr_wr(CSR_ACSM_STOP + d->ps, 0);
 	*cur = 0;
@@ -840,6 +856,58 @@ static void qb_dll_recal(struct devinit *d, uint16_t r20009)
 		  csr_rd(CSR_TCA + d->ps), csr_rd(CSR_MEMRESETL));
 }
 
+static int qb_skip_csr(uint32_t idx)
+{
+	if ((idx & 0xf0000u) == 0xd0000u || idx == 0xc0080u)
+		return 1;
+	switch (idx) {
+	case 0x20020u:
+	case 0x20027u:
+	case 0x20028u:
+	case 0x2002au:
+	case 0x20031u:
+	case 0x20041u:
+	case 0x20060u:
+	case 0x20078u:
+		return 1;
+	default:
+		return 0;
+	}
+}
+
+/* Restore serialized phypara segments [seg_lo..seg_hi] from DMEM 0x80000400. */
+static void qb_restore_segs(unsigned int seg_lo, unsigned int seg_hi,
+			    int skip_dll, uint8_t ps)
+{
+	uint32_t pos = 0, prev_grp = 0xffffffffu;
+	unsigned int s;
+	uint16_t j;
+
+	for (s = 0; s < PHYPARA_NSEG && s <= seg_hi; s++) {
+		const struct phypara_seg *seg = &phypara_segs[s];
+		uint32_t grp = seg->base & 0xf0000u;
+
+		if (s >= seg_lo) {
+			if (prev_grp != 0xffffffffu && grp != prev_grp)
+				commit_strobe();
+			prev_grp = grp;
+			for (j = 0; j < seg->count; j++) {
+				uint32_t idx = phypara_index(seg, j);
+				uint16_t val = rd16(0x80000400u + 2u * (pos + j));
+
+				if (qb_skip_csr(idx))
+					continue;
+				if (skip_dll && idx == (0x2004eu + ps))
+					continue;
+				csr_wr(idx, val);
+			}
+		}
+		pos += seg->count;
+	}
+	if (prev_grp != 0xffffffffu)
+		commit_strobe();
+}
+
 static enum train_status quickboot_run(struct devinit *d)
 {
 	static const uint32_t qbpll_csr[7] = {
@@ -854,15 +922,15 @@ static enum train_status quickboot_run(struct devinit *d)
 		return TRAIN_FAIL;
 	d->shift = delay_shift(csr_rd(CSR_UCCLK));
 	r20009 = csr_rd(0x20009);
+
 	/*
-	 * QBPll: the reference loads 0x20088..8c / 0x2004a..4c from message
-	 * 0x130..0x13d; here the host already wrote the saved phypara values.
-	 * Log both and keep the CSRs.
+	 * Standalone quickboot Pass 1 + Pass 2 (segments 0..37, 1668 halfwords
+	 * at DMEM 0x80000400) + QBPll* from message block 0x130..0x13c.
 	 */
+	qb_restore_segs(0, 37, 0, d->ps);
+	qb_pulse_052(d);
 	for (i = 0; i < 7; i++)
-		log_words(0, LOG_ID_PROBE_CSR, 4, qbpll_csr[i], csr_rd(qbpll_csr[i]),
-			  0x58000u + ((MB_QBPllUPllProg0 + 2 * i) >> 1),	/* message halfword */
-			  mb_rd16(MB_QBPllUPllProg0 + 2 * i));
+		csr_wr(qbpll_csr[i], mb_rd16(MB_QBPllUPllProg0 + 2 * i));
 	report_state(d, 0x71);
 
 	/* step 4: startup script, 0x2008b, 0x20072/73 (no 0x01r0a3 mask), DQ block reset */
@@ -919,6 +987,15 @@ static enum train_status quickboot_run(struct devinit *d)
 	qb_dll_probe(d, 0x75);
 	qb_dll_recal(d, r20009);
 	commit_strobe();
+
+	/* Standalone quickboot Pass 3 (segments 38..68, 3502 halfwords), preserving 0x2004e */
+	qb_restore_segs(38, 68, 1, d->ps);
+	if (d->ver >= 8) {
+		csr_wr(0x90808, (uint16_t)((csr_rd(0x20314) << 8) | 1));
+		csr_wr(0x90813, (uint16_t)((csr_rd(0x20315) << 8) | 1));
+	}
+	commit_strobe();
+	qb_pulse_052(d);
 	csr_wr(0x000a4, 1);
 	report_state(d, 0x76);
 	/*

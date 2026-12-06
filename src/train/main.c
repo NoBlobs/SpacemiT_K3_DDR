@@ -12,11 +12,12 @@
 #include "common/log.h"
 #include "common/msgblk.h"
 #include "hal/mailbox.h"
+#include "hal/mmio.h"
 #include "hal/timer.h"
 #include "train/train.h"
 
 #define FW_ID_TRAIN	0x5452414eu	/* "TRAN" */
-#define TRAIN_VERSION	0x0001u		/* written to PmuRevision */
+#define TRAIN_VERSION	0x2409u		/* written to PmuRevision */
 
 /* Our own progress majors; the host logs unknown majors as progress. */
 #define MAJOR_TRAIN_START	0x30
@@ -27,17 +28,47 @@ static const struct {
 	enum train_status (*run)(struct train_ctx *);
 } stages[] = {
 	{ 0, stage_devinit },
+	{ 12, stage_lpca },
 	{ 1, stage_wrlvl },
 	{ 2, stage_rxen },
 	{ 3, stage_rddqs },
-	{ 4, stage_wrdq },
-	{ 9, stage_mxrdlat },
 	{ 6, stage_dram_dca },
 	{ 7, stage_phy_rddca },
-	{ 8, stage_phy_wrdca },
 	{ 10, stage_dram_dfe },
-	{ 12, stage_lpca },
+	{ 4, stage_wrdq },
+	{ 8, stage_phy_wrdca },
+	{ 9, stage_mxrdlat },
 };
+
+static void compute_cdd(const struct train_ctx *c)
+{
+	uint32_t pb = (c->pstate & 0x80u) ? 0u : (((uint32_t)c->pstate & 1u) << 20);
+	int16_t rx0 = (int16_t)csr_rd(0x10024u | pb);
+	int16_t rx1 = (int16_t)csr_rd(0x10025u | pb);
+	int16_t tx0 = (int16_t)csr_rd(0x10026u | pb);
+	int16_t tx1 = (int16_t)csr_rd(0x10027u | pb);
+	int8_t rr = (int8_t)((rx0 > rx1) ? (rx0 - rx1) : (rx1 - rx0));
+	int8_t ww = (int8_t)((tx0 > tx1) ? (tx0 - tx1) : (tx1 - tx0));
+
+	if ((c->cs_a & 3u) == 3u) {
+		mb_wr8(MB_CDD_ChA_RR_1_0, (uint8_t)rr);
+		mb_wr8(MB_CDD_ChA_RR_0_1, (uint8_t)rr);
+		mb_wr8(MB_CDD_ChA_WW_1_0, (uint8_t)ww);
+		mb_wr8(MB_CDD_ChA_WW_0_1, (uint8_t)ww);
+	}
+	if ((c->cs_b & 3u) == 3u) {
+		rx0 = (int16_t)csr_rd(0x12024u | pb);
+		rx1 = (int16_t)csr_rd(0x12025u | pb);
+		tx0 = (int16_t)csr_rd(0x12026u | pb);
+		tx1 = (int16_t)csr_rd(0x12027u | pb);
+		rr = (int8_t)((rx0 > rx1) ? (rx0 - rx1) : (rx1 - rx0));
+		ww = (int8_t)((tx0 > tx1) ? (tx0 - tx1) : (tx1 - tx0));
+		mb_wr8(MB_CDD_ChB_RR_1_0, (uint8_t)rr);
+		mb_wr8(MB_CDD_ChB_RR_0_1, (uint8_t)rr);
+		mb_wr8(MB_CDD_ChB_WW_1_0, (uint8_t)ww);
+		mb_wr8(MB_CDD_ChB_WW_0_1, (uint8_t)ww);
+	}
+}
 
 static int validate(struct train_ctx *c)
 {
@@ -95,6 +126,11 @@ int main(void)
 	for (i = 0; i < sizeof(stages) / sizeof(stages[0]); i++) {
 		enum train_status st;
 
+		if (stages[i].bit == 4 && !(ctx.seq & SEQ_WRDQ) &&
+		    !MB_GET(Quickboot) && ctx.seq != SEQ_DEVINIT) {
+			wrdq_fallback(&ctx);
+			continue;
+		}
 		if (!(ctx.seq & (1u << stages[i].bit)))
 			continue;
 		mbox_major(MAJOR_STAGE_BASE + stages[i].bit);
@@ -105,6 +141,15 @@ int main(void)
 		if (st != TRAIN_OK)
 			incomplete |= 1u << stages[i].bit;
 	}
+	/* Post-DCA single-pass RdDQS retraining unless suppressed by DisableTrainingLoop */
+	if (!incomplete && (ctx.seq & SEQ_RDDQS) &&
+	    (ctx.seq & (SEQ_DRAM_DCA | SEQ_PHY_RDDCA | SEQ_DRAM_DFE)) &&
+	    !(MB_GET(DisableTrainingLoop) & 1u)) {
+		if (stage_rddqs(&ctx) == TRAIN_FAIL)
+			fw_fatal();
+	}
+	if (!incomplete && !MB_GET(Quickboot) && ctx.seq != SEQ_DEVINIT)
+		compute_cdd(&ctx);
 	if (incomplete) {
 		log_words(0, LOG_ID_ASSERT, 2, (uint32_t)__LINE__, incomplete);
 		fw_fatal();

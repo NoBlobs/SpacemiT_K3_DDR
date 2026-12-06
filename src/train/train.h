@@ -29,5 +29,12 @@ enum train_status stage_phy_rddca(struct train_ctx *c);
 enum train_status stage_phy_wrdca(struct train_ctx *c);
 enum train_status stage_dram_dfe(struct train_ctx *c);
 enum train_status stage_lpca(struct train_ctx *c);
+void wrdq_fallback(struct train_ctx *c);
+
+struct eye_contour;
+struct eye_pick;
+void eye_stream_contour(uint8_t pstate, uint8_t rank, uint8_t dbyte, uint8_t lane,
+			const struct eye_contour *c, uint16_t vref_seed,
+			const struct eye_pick *pick);
 
 #endif

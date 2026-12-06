@@ -55,7 +55,7 @@ PROBE_SRC := src/probe/main.c
 CSRDUMP_SRC := src/csrdump/main.c $(B)/gen/phypara_fw.c
 CSRSCAN_SRC := src/csrscan/main.c
 PLLPROBE_SRC := src/pllprobe/main.c
-TRAIN_SRC := $(wildcard src/train/*.c)
+TRAIN_SRC := $(wildcard src/train/*.c) $(B)/gen/phypara_fw.c
 
 FIRMWARES := probe csrdump csrscan pllprobe train
 

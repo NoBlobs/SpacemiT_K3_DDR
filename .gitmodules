@@ -1,3 +1,13 @@
 [submodule "docsClean"]
 	path = docsClean
 	url = https://github.com/NoBlobs-docsClean/SpacemiT_K3_DDR
+[submodule "U-Boot/u-boot-spacemit"]
+	path = U-Boot/u-boot-spacemit
+	url = https://github.com/spacemit-com/uboot-2022.10
+	branch = k3-br-v1.0.y
+[submodule "U-Boot/u-boot-upstream"]
+	path = U-Boot/u-boot-upstream
+	url = https://github.com/u-boot/u-boot
+[submodule "U-Boot/u-boot-downstream"]
+	path = U-Boot/u-boot-downstream
+	url = https://github.com/u-boot/u-boot
