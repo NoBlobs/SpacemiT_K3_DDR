@@ -1,0 +1,43 @@
+diff --git a/arch/riscv/Makefile b/arch/riscv/Makefile
+index 0b80eb8d864582fb67babd325dc793fe164eed68..d8ed4486b58e6d925612e5a128e3c4f03d703f47 100644
+--- a/arch/riscv/Makefile
++++ b/arch/riscv/Makefile
+@@ -17,6 +17,12 @@ endif
+ ifeq ($(CONFIG_RISCV_ISA_C),y)
+ 	ARCH_C = c
+ endif
++ifeq ($(CONFIG_RISCV_ISA_DOUBLE_FLOAT),y)
++	ARCH_F = fd
++endif
++ifeq ($(CONFIG_RISCV_ISA_ZICBOM),y)
++	ARCH_EXTENTION = _zicbom
++endif
+ ifeq ($(CONFIG_CMODEL_MEDLOW),y)
+ 	CMODEL = medlow
+ endif
+@@ -24,8 +30,16 @@ ifeq ($(CONFIG_CMODEL_MEDANY),y)
+ 	CMODEL = medany
+ endif
+ 
+-ARCH_FLAGS = -march=$(ARCH_BASE)$(ARCH_A)$(ARCH_C) -mabi=$(ABI) \
+-	     -mcmodel=$(CMODEL)
++ifeq ($(CONFIG_SPACEMIT_X60),y)
++	SPACEMIT_X60_EXTENTION = _zba_zbb_zbc_zbs_zicsr_zifencei
++endif
++ifeq ($(CONFIG_SPACEMIT_X100),y)
++	SPACEMIT_X100_EXTENTION = _zba_zbb_zbc_zbs_zicsr_zifencei
++endif
++SPACEMIT_EXTENTION = $(SPACEMIT_X60_EXTENTION)$(SPACEMIT_X100_EXTENTION)
++
++ARCH_FLAGS = -march=$(ARCH_BASE)$(ARCH_A)$(ARCH_F)$(ARCH_C)$(ARCH_EXTENTION)$(SPACEMIT_EXTENTION) -mabi=$(ABI) \
++		-mcmodel=$(CMODEL)
+ 
+ PLATFORM_CPPFLAGS	+= $(ARCH_FLAGS)
+ CFLAGS_EFI		+= $(ARCH_FLAGS)
+@@ -33,5 +47,6 @@ CFLAGS_EFI		+= $(ARCH_FLAGS)
+ head-y := arch/riscv/cpu/start.o
+ 
+ libs-y += arch/riscv/cpu/
++libs-y += arch/riscv/kernel/
+ libs-y += arch/riscv/cpu/$(CPU)/
+ libs-y += arch/riscv/lib/

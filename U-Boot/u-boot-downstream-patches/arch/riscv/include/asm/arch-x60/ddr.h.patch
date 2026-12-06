@@ -1,0 +1,18 @@
+diff --git a/arch/riscv/include/asm/arch-x60/ddr.h b/arch/riscv/include/asm/arch-x60/ddr.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..9db46978d0c8a8411bb044f281475636f58b950e
+--- /dev/null
++++ b/arch/riscv/include/asm/arch-x60/ddr.h
+@@ -0,0 +1,12 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * Copyright (C) 2023 spacemit, Inc.
++ */
++
++#ifndef _DDR_SPACEMIT_H
++#define _DDR_SPACEMIT_H
++
++int ddr_freq_max(void);
++u32 ddr_get_density(void);
++
++#endif /* _DDR_SPACEMIT_H */

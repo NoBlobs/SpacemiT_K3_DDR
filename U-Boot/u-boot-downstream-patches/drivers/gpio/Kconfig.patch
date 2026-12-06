@@ -1,0 +1,18 @@
+diff --git a/drivers/gpio/Kconfig b/drivers/gpio/Kconfig
+index 7e4c3577b366491b4dd95c452cf39c40bbd564d6..91954f60791964e7aa348cef8e7f6c714fa33376 100644
+--- a/drivers/gpio/Kconfig
++++ b/drivers/gpio/Kconfig
+@@ -444,6 +444,13 @@ config SIFIVE_GPIO
+ 	  Device model driver for GPIO controller present in SiFive FU540 SoC. This
+ 	  driver enables GPIO interface on HiFive Unleashed A00 board.
+ 
++config K1X_GPIO
++	bool "Spacemit k1x GPIO driver"
++	depends on DM_GPIO
++	default n
++	help
++	  Support for Spacemit k1x GPIO driver.
++
+ config MVEBU_GPIO
+ 	bool "Marvell MVEBU GPIO driver"
+ 	depends on DM_GPIO && (ARCH_MVEBU || ARCH_KIRKWOOD)

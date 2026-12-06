@@ -1,0 +1,19 @@
+diff --git a/fs/fs.c b/fs/fs.c
+index 8324b4a22f20661a71de9a34451076659353e170..7424117b13546bfbfe9a4adbb60cac80b85e00e8 100644
+--- a/fs/fs.c
++++ b/fs/fs.c
+@@ -812,11 +812,11 @@ int do_load(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[],
+ 
+ 	printf("%llu bytes read in %lu ms", len_read, time);
+ 	if (time > 0) {
+-		puts(" (");
++		printf(" (");
+ 		print_size(div_u64(len_read, time) * 1000, "/s");
+-		puts(")");
++		printf(")");
+ 	}
+-	puts("\n");
++	printf("\n");
+ 
+ 	env_set_hex("fileaddr", addr);
+ 	env_set_hex("filesize", len_read);

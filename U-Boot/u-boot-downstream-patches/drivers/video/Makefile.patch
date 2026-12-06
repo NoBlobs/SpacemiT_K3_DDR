@@ -1,0 +1,12 @@
+diff --git a/drivers/video/Makefile b/drivers/video/Makefile
+index 7019b26396393e36d822975e803beef7e8aaf358..43998f2ae586c66e05582c5fb718a3d1e2186a8d 100644
+--- a/drivers/video/Makefile
++++ b/drivers/video/Makefile
+@@ -26,6 +26,7 @@ obj-${CONFIG_EXYNOS_FB} += exynos/
+ obj-${CONFIG_VIDEO_ROCKCHIP} += rockchip/
+ obj-${CONFIG_VIDEO_STM32} += stm32/
+ obj-${CONFIG_VIDEO_TEGRA124} += tegra124/
++obj-${CONFIG_VIDEO_SPACEMIT} += spacemit/
+ obj-y += ti/
+ 
+ obj-$(CONFIG_ATMEL_HLCD) += atmel_hlcdfb.o

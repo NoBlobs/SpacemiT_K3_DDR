@@ -1,0 +1,41 @@
+diff --git a/arch/riscv/dts/k3_deb1.dts b/arch/riscv/dts/k3_deb1.dts
+new file mode 100644
+index 0000000000000000000000000000000000000000..61f55961683935e20d8262dad4edc49d347355bd
+--- /dev/null
++++ b/arch/riscv/dts/k3_deb1.dts
+@@ -0,0 +1,35 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * k3 deb1 board device tree (U-Boot).
++ *
++ * Copyright (C) 2025 SPACEMIT Micro Limited
++ */
++
++#include "k3-pico.dtsi"
++
++/ {
++	model = "spacemit k3 deb1 board";
++};
++
++&i2c8 {
++	mpq8655: mpq8655@30 {
++		compatible = "spacemit,mpq8655";
++		reg = <0x30>;
++		bus = <8>;
++		u-boot,dm-spl;
++
++		regulators {
++			u-boot,dm-spl;
++
++			edcdc_1: EDCDC_REG1 {
++				regulator-name = "edcdc1";
++				regulator-min-microvolt = <600000>;
++				regulator-max-microvolt = <1000000>;
++				regulator-init-microvolt = <880000>;
++				regulator-always-on;
++				regulator-boot-on;
++				u-boot,dm-spl;
++			};
++		};
++	};
++};

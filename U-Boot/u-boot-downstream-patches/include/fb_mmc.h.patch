@@ -1,0 +1,19 @@
+diff --git a/include/fb_mmc.h b/include/fb_mmc.h
+index 76ed7cd6be11c977d787f57a561ad7df52f67559..36be558a135a9c924581c92d3a1d4d797de45a51 100644
+--- a/include/fb_mmc.h
++++ b/include/fb_mmc.h
+@@ -39,4 +39,14 @@ void fastboot_mmc_flash_write(const char *cmd, void *download_buffer,
+  * @response: Pointer to fastboot response buffer
+  */
+ void fastboot_mmc_erase(const char *cmd, char *response);
++
++/**
++ * fastboot_mmc_read() - load data from eMMC for fastboot
++ *
++ * @part: Named partition to erase
++ * @response: Pointer to fastboot response buffer
++ */
++u32 fastboot_mmc_read(const char *part, u64 offset,
++			void *download_buffer, char *response);
++
+ #endif

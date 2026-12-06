@@ -1,0 +1,31 @@
+diff --git a/net/tftp.c b/net/tftp.c
+index dea9c25ffd89c52835009ffd01c46ee9c130fb3d..7a51c103e9cb91d847ff199df33d93101d444141 100644
+--- a/net/tftp.c
++++ b/net/tftp.c
+@@ -630,7 +630,6 @@ static void tftp_handler(uchar *pkt, unsigned dest, struct in_addr sip,
+ 		net_set_timeout_handler(timeout_ms, tftp_timeout_handler);
+ 
+ 		if (store_block(tftp_cur_block, pkt + 2, len)) {
+-			eth_halt();
+ 			net_set_state(NETLOOP_FAIL);
+ 			break;
+ 		}
+@@ -657,9 +656,9 @@ static void tftp_handler(uchar *pkt, unsigned dest, struct in_addr sip,
+ 
+ 		switch (ntohs(*(__be16 *)pkt)) {
+ 		case TFTP_ERR_FILE_NOT_FOUND:
++			env_set("tftp_err", "file_not_found");
+ 		case TFTP_ERR_ACCESS_DENIED:
+ 			puts("Not retrying...\n");
+-			eth_halt();
+ 			net_set_state(NETLOOP_FAIL);
+ 			break;
+ 		case TFTP_ERR_UNDEFINED:
+@@ -710,6 +709,7 @@ static int tftp_init_load_addr(void)
+ 
+ void tftp_start(enum proto_t protocol)
+ {
++	env_set("tftp_err", "");
+ #if CONFIG_NET_TFTP_VARS
+ 	char *ep;             /* Environment pointer */
+ 

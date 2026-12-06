@@ -1,0 +1,25 @@
+diff --git a/drivers/usb/host/usb-uclass.c b/drivers/usb/host/usb-uclass.c
+index 27e2fc6fcd36f2839fffb937e743ce1b39f2367b..5376585a3b7d688c8a89ed34f33fc069584325f0 100644
+--- a/drivers/usb/host/usb-uclass.c
++++ b/drivers/usb/host/usb-uclass.c
+@@ -251,6 +251,11 @@ static void remove_inactive_children(struct uclass *uc, struct udevice *bus)
+ }
+ 
+ int usb_init(void)
++{
++	return usb_init_name(NULL);
++}
++
++int usb_init_name(const char *name)
+ {
+ 	int controllers_initialized = 0;
+ 	struct usb_uclass_priv *uc_priv;
+@@ -269,6 +274,8 @@ int usb_init(void)
+ 
+ 	uclass_foreach_dev(bus, uc) {
+ 		/* init low_level USB */
++		if (name && strncmp(name, bus->name, strlen(name)))
++			continue;
+ 		printf("Bus %s: ", bus->name);
+ 
+ #ifdef CONFIG_SANDBOX

@@ -1,0 +1,22 @@
+diff --git a/drivers/input/cros_ec_keyb.c b/drivers/input/cros_ec_keyb.c
+index c4853463739b19814c24b9ac53759312c2b9cee2..47057fbaa8e772c1908af40038b3e0dfbbbb4acf 100644
+--- a/drivers/input/cros_ec_keyb.c
++++ b/drivers/input/cros_ec_keyb.c
+@@ -47,7 +47,7 @@ static int check_for_keys(struct udevice *dev, struct key_matrix_key *keys,
+ 	struct key_matrix_key *key;
+ 	static struct mbkp_keyscan last_scan;
+ 	static bool last_scan_valid;
+-	struct ec_response_get_next_event event;
++	struct ec_response_get_next_event_v1 event;
+ 	struct mbkp_keyscan *scan = (struct mbkp_keyscan *)
+ 				    &event.data.key_matrix;
+ 	unsigned int row, col, bit, data;
+@@ -56,7 +56,7 @@ static int check_for_keys(struct udevice *dev, struct key_matrix_key *keys,
+ 
+ 	/* Get pending MKBP event. It may not be a key matrix event. */
+ 	do {
+-		ret = cros_ec_get_next_event(dev->parent, &event);
++		ret = cros_ec_get_next_event_v1(dev->parent, &event);
+ 		/* The EC has no events for us at this time. */
+ 		if (ret == -EC_RES_UNAVAILABLE)
+ 			return -EIO;

@@ -1,0 +1,17 @@
+diff --git a/common/spl/Makefile b/common/spl/Makefile
+index 13db3df993380ae15e2ae22cbaa9853b7102b4ba..cb4bd887d5af9bde3c8c00906616ec0ee981a323 100644
+--- a/common/spl/Makefile
++++ b/common/spl/Makefile
+@@ -28,9 +28,12 @@ obj-$(CONFIG_$(SPL_TPL_)USB_STORAGE) += spl_usb.o
+ obj-$(CONFIG_$(SPL_TPL_)FS_FAT) += spl_fat.o
+ obj-$(CONFIG_$(SPL_TPL_)FS_EXT4) += spl_ext.o
+ obj-$(CONFIG_$(SPL_TPL_)SATA) += spl_sata.o
++obj-$(CONFIG_$(SPL_TPL_)UFS) += spl_ufs.o
+ obj-$(CONFIG_$(SPL_TPL_)SEMIHOSTING) += spl_semihosting.o
+ obj-$(CONFIG_$(SPL_TPL_)DFU) += spl_dfu.o
+ obj-$(CONFIG_$(SPL_TPL_)SPI_LOAD) += spl_spi.o
+ obj-$(CONFIG_$(SPL_TPL_)RAM_SUPPORT) += spl_ram.o
+ obj-$(CONFIG_$(SPL_TPL_)USB_SDP_SUPPORT) += spl_sdp.o
++obj-$(CONFIG_$(SPL_TPL_)FASTBOOT_LOAD) += spl_fastboot.o
++obj-$(CONFIG_$(SPL_TPL_)MTD_LOAD) += spl_mtd.o
+ endif

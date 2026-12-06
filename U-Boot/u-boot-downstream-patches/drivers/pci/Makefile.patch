@@ -1,0 +1,12 @@
+diff --git a/drivers/pci/Makefile b/drivers/pci/Makefile
+index cfcd6fd6c52f8df2026ec3c943f9bcce10cf11ee..977d1ab960111d781b6df1f91ee6ebee5fa22a42 100644
+--- a/drivers/pci/Makefile
++++ b/drivers/pci/Makefile
+@@ -48,4 +48,7 @@ obj-$(CONFIG_PCI_BRCMSTB) += pcie_brcmstb.o
+ obj-$(CONFIG_PCI_OCTEONTX) += pci_octeontx.o
+ obj-$(CONFIG_PCIE_OCTEON) += pcie_octeon.o
+ obj-$(CONFIG_PCIE_DW_SIFIVE) += pcie_dw_sifive.o
++obj-$(CONFIG_PCIE_DW_K1PRO) += pcie_dw_k1pro.o
++obj-$(CONFIG_PCIE_DW_K1X) += pcie_dw_k1x.o
++obj-$(CONFIG_PCIE_DW_SPACEMIT) += pcie_dw_spacemit.o
+ obj-$(CONFIG_PCIE_UNIPHIER) += pcie_uniphier.o

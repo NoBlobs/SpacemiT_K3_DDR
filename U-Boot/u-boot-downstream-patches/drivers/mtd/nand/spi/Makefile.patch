@@ -1,0 +1,15 @@
+diff --git a/drivers/mtd/nand/spi/Makefile b/drivers/mtd/nand/spi/Makefile
+index 6c65b187e86e8515427f548e38c613f100dc14a8..565f611e3637c62b59689d4b051215d0dea508e7 100644
+--- a/drivers/mtd/nand/spi/Makefile
++++ b/drivers/mtd/nand/spi/Makefile
+@@ -1,4 +1,9 @@
+ # SPDX-License-Identifier: GPL-2.0
+ 
+-spinand-objs := core.o gigadevice.o macronix.o micron.o toshiba.o winbond.o
++spinand-objs := core.o other.o
+ obj-$(CONFIG_MTD_SPI_NAND) += spinand.o
++obj-$(CONFIG_SPI_NAND_GIGADEVICE) += gigadevice.o
++obj-$(CONFIG_SPI_NAND_MACRONIX) += macronix.o
++obj-$(CONFIG_SPI_NAND_MICRON) += micron.o
++obj-$(CONFIG_SPI_NAND_TOSHIBA) += toshiba.o
++obj-$(CONFIG_SPI_NAND_WINBOND) += winbond.o

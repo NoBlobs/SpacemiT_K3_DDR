@@ -1,0 +1,53 @@
+diff --git a/include/efi_api.h b/include/efi_api.h
+index 9bb0d44ac8d51f5a7082e6c63f97fc423b2b3291..54047e44b9b129ee5f91a86fc039d649b5571336 100644
+--- a/include/efi_api.h
++++ b/include/efi_api.h
+@@ -560,6 +560,7 @@ struct efi_mac_addr {
+ #define DEVICE_PATH_TYPE_HARDWARE_DEVICE	0x01
+ #  define DEVICE_PATH_SUB_TYPE_MEMORY		0x03
+ #  define DEVICE_PATH_SUB_TYPE_VENDOR		0x04
++#  define DEVICE_PATH_SUB_TYPE_CONTROLLER	0x05
+ 
+ struct efi_device_path_memory {
+ 	struct efi_device_path dp;
+@@ -568,12 +569,24 @@ struct efi_device_path_memory {
+ 	u64 end_address;
+ } __packed;
+ 
++struct efi_device_path_controller {
++	struct efi_device_path dp;
++	u32 controller_number;
++} __packed;
++
+ struct efi_device_path_vendor {
+ 	struct efi_device_path dp;
+ 	efi_guid_t guid;
+ 	u8 vendor_data[];
+ } __packed;
+ 
++struct efi_device_path_udevice {
++	struct efi_device_path dp;
++	efi_guid_t guid;
++	int uclass_id;
++	int dev_number;
++} __packed;
++
+ #define DEVICE_PATH_TYPE_ACPI_DEVICE		0x02
+ #  define DEVICE_PATH_SUB_TYPE_ACPI_DEVICE	0x01
+ 
+@@ -600,6 +613,7 @@ struct efi_device_path_acpi_path {
+ #  define DEVICE_PATH_SUB_TYPE_MSG_SD		0x1a
+ #  define DEVICE_PATH_SUB_TYPE_MSG_MMC		0x1d
+ 
++
+ struct efi_device_path_atapi {
+ 	struct efi_device_path dp;
+ 	u8 primary_secondary;
+@@ -666,6 +680,7 @@ struct efi_device_path_uri {
+ 	u8 uri[];
+ } __packed;
+ 
++
+ #define DEVICE_PATH_TYPE_MEDIA_DEVICE		0x04
+ #  define DEVICE_PATH_SUB_TYPE_HARD_DRIVE_PATH	0x01
+ #  define DEVICE_PATH_SUB_TYPE_CDROM_PATH	0x02

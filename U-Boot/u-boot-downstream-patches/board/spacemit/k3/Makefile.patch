@@ -1,0 +1,17 @@
+diff --git a/board/spacemit/k3/Makefile b/board/spacemit/k3/Makefile
+new file mode 100644
+index 0000000000000000000000000000000000000000..86c7dc82f504f211ddaecc19f9536bb95b178ab5
+--- /dev/null
++++ b/board/spacemit/k3/Makefile
+@@ -0,0 +1,11 @@
++# SPDX-License-Identifier: GPL-2.0+
++#
++# Copyright (c) 2025-2026 Spacemit, Inc
++
++obj-y	+= k3.o k3-tlvinfo.o k3-i2c-eeprom.o
++obj-$(CONFIG_SPL_BUILD) += spl.o spl_extra_fit.o
++obj-$(CONFIG_ENV_IS_IN_NFS) +=nfs_env.o
++obj-$(CONFIG_SPLASH_SOURCE) += splash.o
++ifndef CONFIG_SPL_BUILD
++obj-$(CONFIG_RISCV_OPTEE_SUPPORT) += k3-optee.o
++endif

@@ -1,0 +1,11 @@
+diff --git a/drivers/usb/typec/Makefile b/drivers/usb/typec/Makefile
+new file mode 100644
+index 0000000000000000000000000000000000000000..4e3b93804e0cc74e4a044bc1f413fce829217b53
+--- /dev/null
++++ b/drivers/usb/typec/Makefile
+@@ -0,0 +1,5 @@
++# SPDX-License-Identifier: GPL-2.0+
++#
++# Typec controller drivers
++
++obj-$(CONFIG_TYPEC_HUSB239)	+= husb239.o

@@ -1,0 +1,13 @@
+diff --git a/drivers/usb/dwc3/Kconfig b/drivers/usb/dwc3/Kconfig
+index f010291d02230cab34c33d0692267de1e0299971..e6d6b6df5144571e6d1a136801ea926aa71b5c5b 100644
+--- a/drivers/usb/dwc3/Kconfig
++++ b/drivers/usb/dwc3/Kconfig
+@@ -32,7 +32,7 @@ config USB_DWC3_GENERIC
+ 
+ config SPL_USB_DWC3_GENERIC
+ 	bool "Generic implementation of a DWC3 wrapper (aka dwc3 glue) for the SPL"
+-	depends on SPL_DM_USB && USB_DWC3 && SPL_MISC
++	depends on (SPL_DM_USB || SPL_DM_USB_GADGET) && USB_DWC3 && SPL_MISC
+ 	help
+ 	  Select this for Xilinx ZynqMP and similar Platforms.
+ 	  This wrapper supports Host and Peripheral operation modes.

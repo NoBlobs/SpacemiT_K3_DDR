@@ -1,0 +1,38 @@
+diff --git a/drivers/mmc/mmc-uclass.c b/drivers/mmc/mmc-uclass.c
+index 688bdc06d4267fff8641e218396006a66b1987e9..f96263de18798a0d1b3c275aeac3afe0b43a0c54 100644
+--- a/drivers/mmc/mmc-uclass.c
++++ b/drivers/mmc/mmc-uclass.c
+@@ -294,7 +294,7 @@ struct mmc *find_mmc_device(int dev_num)
+ 
+ 	if (ret) {
+ #if !defined(CONFIG_SPL_BUILD) || defined(CONFIG_SPL_LIBCOMMON_SUPPORT)
+-		printf("MMC Device %d not found\n", dev_num);
++		pr_err("MMC Device %d not found\n", dev_num);
+ #endif
+ 		return NULL;
+ 	}
+@@ -378,7 +378,7 @@ void print_mmc_devices(char separator)
+ 		struct mmc *m = mmc_get_mmc_dev(dev);
+ 
+ 		if (!first) {
+-			printf("%c", separator);
++			pr_info("%c", separator);
+ 			if (separator != '\n')
+ 				puts(" ");
+ 		}
+@@ -387,12 +387,12 @@ void print_mmc_devices(char separator)
+ 		else
+ 			mmc_type = NULL;
+ 
+-		printf("%s: %d", m->cfg->name, mmc_get_blk_desc(m)->devnum);
++		pr_info("%s: %d", m->cfg->name, mmc_get_blk_desc(m)->devnum);
+ 		if (mmc_type)
+-			printf(" (%s)", mmc_type);
++			pr_info(" (%s)", mmc_type);
+ 	}
+ 
+-	printf("\n");
++	pr_info("\n");
+ }
+ 
+ #else

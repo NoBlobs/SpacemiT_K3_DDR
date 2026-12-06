@@ -1,0 +1,12 @@
+diff --git a/include/fat.h b/include/fat.h
+index bd8e450b33a34216998d6ce492f52dc304e5bc2f..49abb8b2e77c0a271e387deffd15cb5c7abf3b81 100644
+--- a/include/fat.h
++++ b/include/fat.h
+@@ -182,6 +182,7 @@ typedef struct {
+ 	__u32	root_cluster;	/* First cluster of root dir for FAT32 */
+ 	u32	total_sect;	/* Number of sectors */
+ 	int	fats;		/* Number of FATs */
++	__u32	blksz;		/* Device block size in bytes */
+ } fsdata;
+ 
+ struct fat_itr;

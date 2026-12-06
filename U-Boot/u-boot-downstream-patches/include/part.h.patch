@@ -1,0 +1,17 @@
+diff --git a/include/part.h b/include/part.h
+index 6f604e7315acad10a342ca4f258ffdd0fd1e54d6..d3f50d59b117839ef11f3c5a065eb1543035233e 100644
+--- a/include/part.h
++++ b/include/part.h
+@@ -51,7 +51,12 @@ struct block_drvr {
+ 
+ #define PART_NAME_LEN 32
+ #define PART_TYPE_LEN 32
++
++#if CONFIG_IS_ENABLED(ENABLE_SET_NUM_PART_SEARCH)
++#define MAX_SEARCH_PARTITIONS CONFIG_MAX_SEARCH_PARTITIONS
++#else
+ #define MAX_SEARCH_PARTITIONS 128
++#endif
+ 
+ #define PART_BOOTABLE			((int)BIT(0))
+ #define PART_EFI_SYSTEM_PARTITION	((int)BIT(1))

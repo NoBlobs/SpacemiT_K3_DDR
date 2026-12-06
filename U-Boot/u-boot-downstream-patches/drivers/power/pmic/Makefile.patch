@@ -1,0 +1,9 @@
+diff --git a/drivers/power/pmic/Makefile b/drivers/power/pmic/Makefile
+index f73b3262559ecfd653fd285ee849f1e1f139733a..a8296901f93edf575c1bdcde9a6fbc9725d60b8c 100644
+--- a/drivers/power/pmic/Makefile
++++ b/drivers/power/pmic/Makefile
+@@ -44,3 +44,4 @@ obj-$(CONFIG_POWER_HI6553) += pmic_hi6553.o
+ obj-$(CONFIG_POWER_MC34VR500) += pmic_mc34vr500.o
+ obj-$(CONFIG_PMIC_TPS65941) += tps65941.o
+ obj-$(CONFIG_PMIC_TPS65219) += tps65219.o
++obj-$(CONFIG_$(SPL_)PMIC_SPM8XX) += spacemit_pmic.o

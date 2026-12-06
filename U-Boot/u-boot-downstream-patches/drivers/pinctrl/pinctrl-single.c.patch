@@ -1,0 +1,215 @@
+diff --git a/drivers/pinctrl/pinctrl-single.c b/drivers/pinctrl/pinctrl-single.c
+index bc9c17bce848f481bd47ec0cdc356c2484bb4858..bae0e81443f22d57cc07c6845a939d84a4a83f12 100644
+--- a/drivers/pinctrl/pinctrl-single.c
++++ b/drivers/pinctrl/pinctrl-single.c
+@@ -15,6 +15,23 @@
+ #include <asm/io.h>
+ #include <sort.h>
+ 
++#define IOPWRDOM_BASE		0xD401E800
++#define APBC_ASFAR		0xD4015050
++#define AKEY_ASFAR		0xBABA
++#define AKEY_ASSAR		0xEB10
++#define IO_PWR_DOMAIN_1V8EN	BIT(2)
++#define IO_PWR_DOMAIN_3V3EN	(0)
++
++#define AIB_GPIO1_IO_REG_K3	0x4
++#define AIB_GPIO2_IO_REG_Kx	0xC
++#define AIB_GPIO4_IO_REG_K3	0x20
++#define AIB_GPIO5_IO_REG_K3	0x10
++#define AIB_SD_IO_REG_K3	0x1C
++#define AIB_QSPI_IO_REG_K3	0x2C
++#define AIB_GPIO3_IO_REG_K1	0x10
++#define AIB_QSPI_IO_REG_K1	0x20
++#define AIB_MMC1_IO_REG_K1	0x1C
++
+ /**
+  * struct single_pdata - platform data
+  * @base: first configuration register
+@@ -103,14 +120,14 @@ static unsigned int single_read(struct udevice *dev, fdt_addr_t reg)
+ 
+ 	switch (pdata->width) {
+ 	case 8:
+-		return readb(reg);
++		return readb((void *)reg);
+ 	case 16:
+-		return readw(reg);
++		return readw((void *)reg);
+ 	default: /* 32 bits */
+-		return readl(reg);
++		return readl((void *)reg);
+ 	}
+ 
+-	return readb(reg);
++	return readb((void *)reg);
+ }
+ 
+ static void single_write(struct udevice *dev, unsigned int val, fdt_addr_t reg)
+@@ -119,13 +136,13 @@ static void single_write(struct udevice *dev, unsigned int val, fdt_addr_t reg)
+ 
+ 	switch (pdata->width) {
+ 	case 8:
+-		writeb(val, reg);
++		writeb(val, (void *)reg);
+ 		break;
+ 	case 16:
+-		writew(val, reg);
++		writew(val, (void *)reg);
+ 		break;
+ 	default: /* 32 bits */
+-		writel(val, reg);
++		writel(val, (void *)reg);
+ 	}
+ }
+ 
+@@ -446,12 +463,139 @@ static int single_configure_bits(struct udevice *dev,
+ 	list_add(&func->node, &priv->functions);
+ 	return 0;
+ }
++
++static inline int k1_prop2pin(const u32 *prop)
++{
++	return (fdt32_to_cpu(prop[0]) / 4) - 1;
++}
++
++static inline int k3_prop2pin(const u32 *prop)
++{
++	return (fdt32_to_cpu(prop[0]) / 4);
++}
++
++static int k1_pin2pwr_domain_offset(int pin)
++{
++	int offset;
++
++	switch (pin) {
++	case 47 ... 51:
++		offset = AIB_GPIO3_IO_REG_K1;
++		break;
++	case 75 ... 80:
++		offset = AIB_GPIO2_IO_REG_Kx;
++		break;
++	case 89 ... 94:
++		offset = AIB_QSPI_IO_REG_K1;
++		break;
++	case 109 ... 114:
++		offset = AIB_QSPI_IO_REG_K1;
++		break;
++	default:
++		offset = -1;
++		break;
++	}
++
++	return offset;
++}
++
++static int k3_pin2pwr_domain_offset(int pin)
++{
++	int offset;
++
++	switch (pin) {
++	case 0 ... 20:
++		offset = AIB_GPIO1_IO_REG_K3;
++		break;
++	case 21 ... 41:
++		offset = AIB_GPIO2_IO_REG_Kx;
++		break;
++	case 76 ... 98:
++		offset = AIB_GPIO4_IO_REG_K3;
++		break;
++	case 99 ... 127:
++		offset = AIB_GPIO5_IO_REG_K3;
++		break;
++	case 134 ... 139:
++		offset = AIB_SD_IO_REG_K3;
++		break;
++	case 140 ... 146:
++		offset = AIB_QSPI_IO_REG_K3;
++		break;
++	default:
++		offset = -1;
++		break;
++	}
++
++	return offset;
++}
++
++static int __maybe_unused k1_set_pwr_domain(const u32 *prop, u32 power)
++{
++	int offset;
++	int pin;
++
++	pin = k1_prop2pin(prop);
++	offset = k1_pin2pwr_domain_offset(pin);
++	if (offset < 0) {
++		pr_err("pinctrl: pwr domain: unsupported pin\n");
++		return -1;
++	}
++
++	void __iomem *apbc_asfar = (void *)((ulong)(APBC_ASFAR));
++	void __iomem *aib_io = (void *)((ulong)(IOPWRDOM_BASE + offset));
++
++	/* unlock */
++	writel(AKEY_ASFAR, apbc_asfar);
++	writel(AKEY_ASSAR, apbc_asfar + 4);
++
++	if (power == 1800) {
++		writel(IO_PWR_DOMAIN_1V8EN, aib_io);
++		return 0;
++	} else if (power == 3300) {
++		writel(IO_PWR_DOMAIN_3V3EN, aib_io);
++		return 0;
++	}
++	pr_err("pinctrl: pwr domain: invalid power source value: %d\n", power);
++	return -1;
++}
++
++static int k3_set_pwr_domain(const u32 *prop, u32 power)
++{
++	int offset;
++	int pin;
++
++	pin = k3_prop2pin(prop);
++	offset = k3_pin2pwr_domain_offset(pin);
++	if (offset < 0) {
++		pr_err("pinctrl: pwr domain: unsupported pin\n");
++		return -1;
++	}
++
++	void __iomem *apbc_asfar = (void *)((ulong)(APBC_ASFAR));
++	void __iomem *aib_io = (void *)((ulong)(IOPWRDOM_BASE + offset));
++
++	/* unlock */
++	writel(AKEY_ASFAR, apbc_asfar);
++	writel(AKEY_ASSAR, apbc_asfar + 4);
++
++	if (power == 1800) {
++		writel(IO_PWR_DOMAIN_1V8EN, aib_io);
++		return 0;
++	} else if (power == 3300) {
++		writel(IO_PWR_DOMAIN_3V3EN, aib_io);
++		return 0;
++	}
++	pr_err("pinctrl: pwr domain: invalid power source value: %d\n", power);
++	return -1;
++}
+ static int single_set_state(struct udevice *dev,
+ 			    struct udevice *config)
+ {
+ 	const u32 *prop;
+ 	const struct single_fdt_bits_cfg *prop_bits;
+ 	int len;
++	u32 power;
+ 
+ 	prop = dev_read_prop(config, "pinctrl-single,pins", &len);
+ 
+@@ -461,6 +605,10 @@ static int single_set_state(struct udevice *dev,
+ 			dev_dbg(dev, "  invalid pin configuration in fdt\n");
+ 			return -FDT_ERR_BADSTRUCTURE;
+ 		}
++		if (!dev_read_u32(config, "power-source", &power) &&
++		    k3_set_pwr_domain(prop, power) < 0) {
++			pr_err("pinctrl: pwr domain: set pwr domain %d failed\n", power);
++		}
+ 		single_configure_pins(dev, prop, len, config->name);
+ 		return 0;
+ 	}

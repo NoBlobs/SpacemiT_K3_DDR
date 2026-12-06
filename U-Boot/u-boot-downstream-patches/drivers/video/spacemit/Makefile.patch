@@ -1,0 +1,21 @@
+diff --git a/drivers/video/spacemit/Makefile b/drivers/video/spacemit/Makefile
+new file mode 100644
+index 0000000000000000000000000000000000000000..c699a42e9f2bf36e0721793bd7d174e6a2256f2a
+--- /dev/null
++++ b/drivers/video/spacemit/Makefile
+@@ -0,0 +1,15 @@
++# SPDX-License-Identifier: GPL-2.0
++
++ifdef CONFIG_VIDEO_SPACEMIT
++
++obj-y += dsi/
++obj-y += spacemit_dpu.o
++obj-$(CONFIG_DISPLAY_SPACEMIT_HDMI) += spacemit_hdmi.o
++obj-$(CONFIG_DISPLAY_SPACEMIT_MIPI) += spacemit_mipi.o
++obj-$(CONFIG_DISPLAY_SPACEMIT_EDP) += spacemit_edp.o
++obj-$(CONFIG_DISPLAY_SPACEMIT_DPI) += spacemit_dpi.o
++
++obj-$(CONFIG_DISPLAY_SPACEMIT_INNO_DP) += dp/
++obj-$(CONFIG_DISPLAY_SPACEMIT_INNO_DP) += spacemit_inno_dp.o
++
++endif

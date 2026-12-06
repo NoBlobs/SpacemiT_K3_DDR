@@ -1,0 +1,34 @@
+diff --git a/Makefile b/Makefile
+index 50077027ba72b9aebfd5fe1f4212c59af3c416ff..a7291858a54ed1fd7c6bf7c4e9e8f869c68e7964 100644
+--- a/Makefile
++++ b/Makefile
+@@ -798,6 +798,10 @@ include scripts/Makefile.extrawarn
+ KBUILD_CPPFLAGS += $(KCPPFLAGS)
+ KBUILD_AFLAGS += $(KAFLAGS)
+ KBUILD_CFLAGS += $(KCFLAGS)
++KBUILD_CFLAGS += $(call cc-option, -Werror)
++
++KBUILD_LDFLAGS  += -z noexecstack
++KBUILD_LDFLAGS  += $(call ld-option,--no-warn-rwx-segments)
+ 
+ KBUILD_HOSTCFLAGS += $(if $(CONFIG_TOOLS_DEBUG),-g)
+ 
+@@ -855,7 +859,9 @@ libs-y += drivers/usb/musb/
+ libs-y += drivers/usb/musb-new/
+ libs-y += drivers/usb/isp1760/
+ libs-y += drivers/usb/phy/
++libs-y += drivers/usb/tcpm/
+ libs-y += drivers/usb/ulpi/
++libs-y += drivers/usb/typec/
+ ifdef CONFIG_POST
+ libs-y += post/
+ endif
+@@ -1820,7 +1826,7 @@ ENV_FILE := $(if $(ENV_SOURCE_FILE),$(ENV_FILE_CFG),$(wildcard $(ENV_FILE_BOARD)
+ quiet_cmd_gen_envp = ENVP    $@
+       cmd_gen_envp = \
+ 	if [ -s "$(ENV_FILE)" ]; then \
+-		$(CPP) -P $(CFLAGS) -x assembler-with-cpp -D__ASSEMBLY__ \
++		$(CPP) -P $(cpp_flags) -x assembler-with-cpp -D__ASSEMBLY__ \
+ 			-D__UBOOT_CONFIG__ \
+ 			-I . -I include -I $(srctree)/include \
+ 			-include linux/kconfig.h -include include/config.h \

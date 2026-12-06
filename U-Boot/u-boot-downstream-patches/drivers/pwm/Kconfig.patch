@@ -1,0 +1,17 @@
+diff --git a/drivers/pwm/Kconfig b/drivers/pwm/Kconfig
+index 6e79868d0efc1f18331cbed5df44833df812837f..ace87ca20d06fe072fb656ab61da819a3dbf270a 100644
+--- a/drivers/pwm/Kconfig
++++ b/drivers/pwm/Kconfig
+@@ -112,6 +112,12 @@ config PWM_SUNXI
+ 	  This PWM is found on H3, A64 and other Allwinner SoCs. It supports a
+ 	  programmable period and duty cycle. A 16-bit counter is used.
+ 
++config PWM_PXA
++	bool "Enable support for PXA PWM"
++	depends on DM_PWM
++	help
++	  This PWM is found on Spacemit-K1x and other SoCs.
++
+ config PWM_TI_EHRPWM
+ 	bool "Enable support for EHRPWM PWM"
+ 	depends on DM_PWM && ARCH_OMAP2PLUS

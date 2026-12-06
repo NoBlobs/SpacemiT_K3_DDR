@@ -1,0 +1,158 @@
+diff --git a/cmd/cros_ec.c b/cmd/cros_ec.c
+index 90921cecf602f93637e02ba2eb75c0c0b3f9d573..32d66263dd5f7b828c42f4e096b4d79da849ed25 100644
+--- a/cmd/cros_ec.c
++++ b/cmd/cros_ec.c
+@@ -11,12 +11,39 @@
+ #include <cros_ec.h>
+ #include <dm.h>
+ #include <log.h>
++#include <malloc.h>
++#include <watchdog.h>
+ #include <dm/device-internal.h>
+ #include <dm/uclass-internal.h>
+ 
+ /* Note: depends on enum ec_current_image */
+ static const char * const ec_current_image_name[] = {"unknown", "RO", "RW"};
+ 
++static void cros_ec_show_progress(const char *label, uint32_t done,
++				  uint32_t total)
++{
++	const int width = 40;
++	int percent;
++	int filled;
++	int i;
++
++	if (!total)
++		percent = 100;
++	else
++		percent = (int)((done * 100U) / total);
++	if (percent > 100)
++		percent = 100;
++
++	filled = (percent * width) / 100;
++
++	printf("\r%s: [", label);
++	for (i = 0; i < width; i++)
++		putc(i < filled ? '#' : '-');
++	printf("] %3d%%", percent);
++	if (done >= total)
++		printf("\n");
++}
++
+ /**
+  * Decode a flash region parameter
+  *
+@@ -530,6 +557,105 @@ static int do_cros_ec(struct cmd_tbl *cmdtp, int flag, int argc,
+ 		} else {
+ 			printf("Error: %d\n", ret);
+ 		}
++	} else if (0 == strcmp("update", cmd)) {
++		unsigned long addr;
++		unsigned long size;
++		char *endp;
++		uint32_t rw_offset, rw_size;
++		uint32_t off, todo;
++		const uint8_t *image;
++		uint8_t *verify_buf;
++		uint32_t chunk = 4096;
++
++		/* Expect: crosec update <addr> <size> */
++		if (argc < 4)
++			return CMD_RET_USAGE;
++
++		addr = hextoul(argv[2], &endp);
++		if (*argv[2] == 0 || *endp != 0)
++			return CMD_RET_USAGE;
++
++		size = hextoul(argv[3], &endp);
++		if (*argv[3] == 0 || *endp != 0)
++			return CMD_RET_USAGE;
++
++		ret = cros_ec_flash_offset(dev, EC_FLASH_REGION_ACTIVE,
++					   &rw_offset, &rw_size);
++		if (ret) {
++			printf("Could not read RW region info (ret=%d)\n", ret);
++			return 1;
++		}
++		if (size > rw_size) {
++			printf("Image too large (0x%lx > 0x%x)\n", size, rw_size);
++			return 1;
++		}
++
++		image = (const uint8_t *)addr;
++
++		/* Invalidate hash before update */
++		ret = cros_ec_invalidate_hash(dev);
++		if (ret) {
++			printf("EC hash invalidate failed (ret=%d)\n", ret);
++			return 1;
++		}
++
++		printf("Erasing RW region...\n");
++		watchdog_reset();
++		ret = cros_ec_flash_erase(dev, rw_offset, rw_size);
++		if (ret) {
++			printf("EC RW erase failed (ret=%d)\n", ret);
++			return 1;
++		}
++
++		printf("Writing RW firmware...\n");
++		for (off = 0; off < size; off += todo) {
++			todo = min((uint32_t)size - off, chunk);
++			ret = cros_ec_flash_write(dev, image + off,
++						  rw_offset + off, todo);
++			if (ret) {
++				printf("EC RW write failed (ret=%d)\n", ret);
++				return 1;
++			}
++			watchdog_reset();
++			cros_ec_show_progress("Writing", off + todo, size);
++		}
++
++		verify_buf = malloc(min((uint32_t)size, chunk));
++		if (!verify_buf) {
++			printf("EC RW verify buffer alloc failed\n");
++			return 1;
++		}
++
++		printf("Verifying RW firmware...\n");
++		for (off = 0; off < size; off += todo) {
++			todo = min((uint32_t)size - off, chunk);
++			ret = cros_ec_flash_read(dev, verify_buf,
++						 rw_offset + off, todo);
++			if (ret) {
++				printf("EC RW readback failed (ret=%d)\n", ret);
++				free(verify_buf);
++				return 1;
++			}
++			watchdog_reset();
++			if (memcmp(verify_buf, image + off, todo)) {
++				printf("EC RW verify mismatch at 0x%08x\n",
++				       rw_offset + off);
++				printf("Erasing RW region due to verify failure...\n");
++				watchdog_reset();
++				cros_ec_flash_erase(dev, rw_offset, rw_size);
++				free(verify_buf);
++				return 1;
++			}
++			cros_ec_show_progress("Verifying", off + todo, size);
++		}
++		free(verify_buf);
++
++		ret = 0;
++		if (ret) {
++			printf("EC RW firmware update failed (ret=%d)\n", ret);
++			return 1;
++		}
++		printf("EC RW firmware update succeeded\n");
+ 	} else {
+ 		return CMD_RET_USAGE;
+ 	}
+@@ -561,6 +687,7 @@ U_BOOT_CMD(
+ 	"crosec erase <ro|rw>       Erase EC image\n"
+ 	"crosec read <ro|rw> <addr> [<size>]   Read EC image\n"
+ 	"crosec write <ro|rw> <addr> [<size>]  Write EC image\n"
++	"crosec update <addr> <size>          Update EC RW firmware from memory\n"
+ 	"crosec vbnvcontext [hexstring]        Read [write] VbNvContext from EC\n"
+ 	"crosec ldo <idx> [<state>] Switch/Read LDO state\n"
+ 	"crosec sku                 Read board SKU ID\n"

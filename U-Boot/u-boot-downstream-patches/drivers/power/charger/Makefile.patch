@@ -1,0 +1,8 @@
+diff --git a/drivers/power/charger/Makefile b/drivers/power/charger/Makefile
+new file mode 100644
+index 0000000000000000000000000000000000000000..55a4bb37a94d0b38b147194f13ea269dddf8d0dc
+--- /dev/null
++++ b/drivers/power/charger/Makefile
+@@ -0,0 +1,2 @@
++obj-$(CONFIG_DM_CHARGER) += charger-uclass.o
++obj-$(CONFIG_$(SPL_)SGM41515_CHARGER) += sgm41515.o

@@ -1,0 +1,33 @@
+diff --git a/drivers/pci/Kconfig b/drivers/pci/Kconfig
+index 22f4995453ed0a25551fc5dce2e0bb6895810e25..bde5d0249fdbe88ca042853b187a47f36dc1a750 100644
+--- a/drivers/pci/Kconfig
++++ b/drivers/pci/Kconfig
+@@ -133,6 +133,28 @@ config PCIE_DW_SIFIVE
+ 	  Say Y here if you want to enable PCIe controller support on
+ 	  FU740.
+ 
++config PCIE_DW_K1PRO
++	bool "Enable Spacemit k1pro PCIe"
++	select PCIE_DW_COMMON
++	help
++	  Say Y here if you want to enable PCIe controller support on
++	  Spacemit SoCs.
++
++config PCIE_DW_K1X
++	bool "Enable Spacemit k1x PCIe"
++	select PCIE_DW_COMMON
++	help
++	  Say Y here if you want to enable PCIe controller support on
++	  Spacemit k1x SoCs.
++
++config PCIE_DW_SPACEMIT
++	bool "Enable Spacemit PCIe"
++	select PCIE_DW_COMMON
++	select PHY_SPACEMIT_PCIE
++	help
++	  Say Y here if you want to enable PCIe controller support on
++	  Spacemit SoCs.
++
+ config SYS_FSL_PCI_VER_3_X
+ 	bool
+ 

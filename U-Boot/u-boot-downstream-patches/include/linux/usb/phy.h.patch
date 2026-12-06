@@ -1,0 +1,13 @@
+diff --git a/include/linux/usb/phy.h b/include/linux/usb/phy.h
+index 14b2c7eb2e634c9ef0861ff0b42f0dfd8e2cd84a..0f66e56a18894b5d4daef31b331550411114de67 100644
+--- a/include/linux/usb/phy.h
++++ b/include/linux/usb/phy.h
+@@ -21,7 +21,7 @@ enum usb_phy_interface {
+ 	USBPHY_INTERFACE_MODE_HSIC,
+ };
+ 
+-#if CONFIG_IS_ENABLED(DM_USB)
++#if CONFIG_IS_ENABLED(DM_USB) || CONFIG_IS_ENABLED(DM_USB_GADGET)
+ /**
+  * usb_get_phy_mode - Get phy mode for given device_node
+  * @np:	Pointer to the given device_node

@@ -1,0 +1,11 @@
+diff --git a/drivers/phy/Kconfig b/drivers/phy/Kconfig
+index c25b42c68f52718cb3154f9e2f9f817d73be79a2..1b24ef5a9ca67f1a88a4c935eb3c469672ddc407 100644
+--- a/drivers/phy/Kconfig
++++ b/drivers/phy/Kconfig
+@@ -298,5 +298,6 @@ config PHY_XILINX_ZYNQMP
+ source "drivers/phy/rockchip/Kconfig"
+ source "drivers/phy/cadence/Kconfig"
+ source "drivers/phy/ti/Kconfig"
++source "drivers/phy/spacemit/Kconfig"
+ 
+ endmenu

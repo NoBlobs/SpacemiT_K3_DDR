@@ -1,0 +1,18 @@
+diff --git a/net/nfs.h b/net/nfs.h
+index 68ada0efeb9ba370e69740438cb27087e9ac8deb..005eead1e85b8f3f78a7411d8fb9c2970846143c 100644
+--- a/net/nfs.h
++++ b/net/nfs.h
+@@ -41,7 +41,12 @@
+  * However, if CONFIG_IP_DEFRAG is set, a bigger value could be used.  In any
+  * case, most NFS servers are optimized for a power of 2.
+  */
+-#define NFS_READ_SIZE	1024	/* biggest power of two that fits Ether frame */
++#ifdef CONFIG_K3_BOARD_FPGA
++#define NFS_READ_SIZE	(16*1024)	/* biggest power of two that fits Ether frame */
++#else
++#define NFS_READ_SIZE	(32*1024)
++#endif
++
+ #define NFS_MAX_ATTRS	26
+ 
+ /* Values for Accept State flag on RPC answers (See: rfc1831) */

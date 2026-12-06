@@ -1,0 +1,18 @@
+diff --git a/drivers/clk/Makefile b/drivers/clk/Makefile
+index c274cda77c6abf2ca0946cb5f6d6f8d2688f0d39..c5a7237a3d173c64aaca0e4944b10cbbffeb41fc 100644
+--- a/drivers/clk/Makefile
++++ b/drivers/clk/Makefile
+@@ -12,7 +12,7 @@ obj-$(CONFIG_$(SPL_TPL_)CLK_CCF) += clk-fixed-factor.o
+ obj-$(CONFIG_$(SPL_TPL_)CLK_COMPOSITE_CCF) += clk-composite.o
+ 
+ obj-y += analogbits/
+-obj-y += imx/
++obj-$(CONFIG_CLK_IMX) += imx/
+ obj-y += tegra/
+ obj-y += ti/
+ obj-$(CONFIG_$(SPL_TPL_)CLK_INTEL) += intel/
+@@ -53,3 +53,4 @@ obj-$(CONFIG_MACH_PIC32) += clk_pic32.o
+ obj-$(CONFIG_SANDBOX_CLK_CCF) += clk_sandbox_ccf.o
+ obj-$(CONFIG_SANDBOX) += clk_sandbox.o
+ obj-$(CONFIG_SANDBOX) += clk_sandbox_test.o
++obj-y += spacemit/

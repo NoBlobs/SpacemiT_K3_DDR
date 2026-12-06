@@ -1,0 +1,13 @@
+diff --git a/drivers/usb/common/common.c b/drivers/usb/common/common.c
+index cff86a51ae0057a28822e2c6270fa081afab78ce..8a910a04f6f9b8dbeea191e7c0d64da66999721a 100644
+--- a/drivers/usb/common/common.c
++++ b/drivers/usb/common/common.c
+@@ -91,7 +91,7 @@ enum usb_device_speed usb_get_maximum_speed(ofnode node)
+ 	return USB_SPEED_UNKNOWN;
+ }
+ 
+-#if CONFIG_IS_ENABLED(DM_USB)
++#if CONFIG_IS_ENABLED(DM_USB) || CONFIG_IS_ENABLED(DM_USB_GADGET)
+ static const char *const usbphy_modes[] = {
+ 	[USBPHY_INTERFACE_MODE_UNKNOWN]	= "",
+ 	[USBPHY_INTERFACE_MODE_UTMI]	= "utmi",

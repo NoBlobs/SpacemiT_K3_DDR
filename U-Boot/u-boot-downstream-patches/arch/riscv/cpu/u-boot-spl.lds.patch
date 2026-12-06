@@ -1,0 +1,14 @@
+diff --git a/arch/riscv/cpu/u-boot-spl.lds b/arch/riscv/cpu/u-boot-spl.lds
+index 993536302a2756d7f221a5f2278a59a09e4fdbfa..6f5a3b62ba981b6c4ed9cf9d633f6e3bd6cd906b 100644
+--- a/arch/riscv/cpu/u-boot-spl.lds
++++ b/arch/riscv/cpu/u-boot-spl.lds
+@@ -28,7 +28,9 @@ SECTIONS
+ 
+ 	. = ALIGN(4);
+ 	.data : {
++		__data_start = .;
+ 		*(.data*)
++		__data_end = .;
+ 	} > .spl_mem
+ 	. = ALIGN(4);
+ 

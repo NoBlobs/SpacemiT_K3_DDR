@@ -1,0 +1,14 @@
+diff --git a/drivers/ufs/Kconfig b/drivers/ufs/Kconfig
+index 69ea18edf8dfe0cc4cce9c6741a8f67d437b555d..b74e4ead7fe11f27352aae2242909e1d7f08b94b 100644
+--- a/drivers/ufs/Kconfig
++++ b/drivers/ufs/Kconfig
+@@ -21,4 +21,9 @@ config TI_J721E_UFS
+ 	  This selects the glue layer driver for Cadence controller
+ 	  present on TI's J721E devices.
+ 
++config SPACEMIT_K3_UFS
++	bool "SPACEMIT_K3 UFS controller platform driver"
++	depends on UFS
++	help
++	  This selects the platform driver for the SPACEMIT_K3 UFS
+ endmenu

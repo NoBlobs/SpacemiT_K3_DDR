@@ -1,0 +1,12 @@
+diff --git a/arch/riscv/include/asm/spl.h b/arch/riscv/include/asm/spl.h
+index e8a94fcb1feaf69f965ee9841f8fb65748e3ae1e..80bbbb1c471a5a806fc2c6ea32524d79a1dcb87b 100644
+--- a/arch/riscv/include/asm/spl.h
++++ b/arch/riscv/include/asm/spl.h
+@@ -19,6 +19,7 @@ enum {
+ 	BOOT_DEVICE_UART,
+ 	BOOT_DEVICE_SPI,
+ 	BOOT_DEVICE_USB,
++	BOOT_DEVICE_UFS,
+ 	BOOT_DEVICE_SATA,
+ 	BOOT_DEVICE_I2C,
+ 	BOOT_DEVICE_BOARD,

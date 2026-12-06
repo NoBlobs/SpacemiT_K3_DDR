@@ -1,0 +1,7 @@
+diff --git a/arch/riscv/kernel/Makefile b/arch/riscv/kernel/Makefile
+new file mode 100644
+index 0000000000000000000000000000000000000000..f22b3b995d7f291bf22cb39af78af84f8309bc43
+--- /dev/null
++++ b/arch/riscv/kernel/Makefile
+@@ -0,0 +1 @@
++obj-y += suspend_entry.o

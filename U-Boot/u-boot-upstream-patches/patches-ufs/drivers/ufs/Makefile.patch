@@ -1,0 +1,11 @@
+diff --git a/drivers/ufs/Makefile b/drivers/ufs/Makefile
+index 0000000000000000000000000000000000000000..1111111111111111111111111111111111111111 100644
+--- a/drivers/ufs/Makefile
++++ b/drivers/ufs/Makefile
+@@ -13,4 +13,5 @@ obj-$(CONFIG_UFS_QCOM) += ufs-qcom.o
+ obj-$(CONFIG_UFS_RENESAS) += ufs-renesas.o
+ obj-$(CONFIG_UFS_RENESAS_GEN5) += ufs-renesas-rcar-gen5.o
+ obj-$(CONFIG_UFS_ROCKCHIP) += ufs-rockchip.o
++obj-$(CONFIG_SPACEMIT_K3_UFS) += ufs-spacemit-k3.o
+ obj-$(CONFIG_UFS_TI_J721E) += ti-j721e-ufs.o
+ obj-$(CONFIG_SUPPORT_UFS_RPMB) += ufs-rpmb.o

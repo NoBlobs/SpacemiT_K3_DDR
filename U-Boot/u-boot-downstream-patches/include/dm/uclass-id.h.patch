@@ -1,0 +1,27 @@
+diff --git a/include/dm/uclass-id.h b/include/dm/uclass-id.h
+index a432e438716736aa595997ad268ca4cd34a2acfe..afff948998ff75eea62827f8609874ddadb0193d 100644
+--- a/include/dm/uclass-id.h
++++ b/include/dm/uclass-id.h
+@@ -37,6 +37,8 @@ enum uclass_id {
+ 	UCLASS_AUDIO_CODEC,	/* Audio codec with control and data path */
+ 	UCLASS_AXI,		/* AXI bus */
+ 	UCLASS_BLK,		/* Block device */
++	UCLASS_BATTERY,		/* Battery */
++	UCLASS_CHARGER,		/* Charger */
+ 	UCLASS_BOOTCOUNT,       /* Bootcount backing store */
+ 	UCLASS_BOOTDEV,		/* Boot device for locating an OS to boot */
+ 	UCLASS_BOOTMETH,	/* Bootmethod for booting an OS */
+@@ -117,10 +119,13 @@ enum uclass_id {
+ 	UCLASS_SPI,		/* SPI bus */
+ 	UCLASS_SPI_FLASH,	/* SPI flash */
+ 	UCLASS_SPI_GENERIC,	/* Generic SPI flash target */
++	UCLASS_ESPI,		/* Enhanced SPI (eSPI) bus */
+ 	UCLASS_SPMI,		/* System Power Management Interface bus */
+ 	UCLASS_SYSCON,		/* System configuration device */
+ 	UCLASS_SYSINFO,		/* Device information from hardware */
+ 	UCLASS_SYSRESET,	/* System reset device */
++	UCLASS_TCPM,		/* TypeC port manager */
++	UCLASS_TYPEC_SWITCH,	/* TypeC orient switch */
+ 	UCLASS_TEE,		/* Trusted Execution Environment device */
+ 	UCLASS_THERMAL,		/* Thermal sensor */
+ 	UCLASS_TIMER,		/* Timer device */

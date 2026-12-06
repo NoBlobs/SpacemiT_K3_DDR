@@ -1,0 +1,12 @@
+diff --git a/drivers/pinctrl/Kconfig b/drivers/pinctrl/Kconfig
+index b6ef2acced2d9b7bd95cd418209975f4944f4294..6e7bdf0c7fee5d0c13df0a4a23a6011fafb69a1c 100644
+--- a/drivers/pinctrl/Kconfig
++++ b/drivers/pinctrl/Kconfig
+@@ -357,6 +357,7 @@ source "drivers/pinctrl/nuvoton/Kconfig"
+ source "drivers/pinctrl/nxp/Kconfig"
+ source "drivers/pinctrl/renesas/Kconfig"
+ source "drivers/pinctrl/rockchip/Kconfig"
++source "drivers/pinctrl/spacemit/Kconfig"
+ source "drivers/pinctrl/sunxi/Kconfig"
+ source "drivers/pinctrl/uniphier/Kconfig"
+ 

@@ -1,0 +1,32 @@
+diff --git a/drivers/reset/Kconfig b/drivers/reset/Kconfig
+index 69a7b4ccbad6bb11d45e2d2b892e092202010520..aea1a5b50442bab32cb50424fcee4a9889059c52 100644
+--- a/drivers/reset/Kconfig
++++ b/drivers/reset/Kconfig
+@@ -212,4 +212,27 @@ config RESET_DRA7
+ 	help
+ 	  Support for TI DRA7-RESET subsystem. Basic Assert/Deassert
+ 	  is supported.
++
++config RESET_SPACEMIT_K1PRO
++	bool "Support for SPACEMIT's K1-PRO Reset driver"
++	depends on DM_RESET
++	help
++	  Support for SPACEMIT's K1-PRO Reset system. Basic Assert/Deassert
++	  is supported.
++
++config RESET_SPACEMIT_K1X
++	bool "Support for SPACEMIT's K1X Reset driver"
++	depends on DM_RESET
++	help
++	  Support for SPACEMIT's K1X Reset system. Basic Assert/Deassert
++	  is supported.
++
++config RESET_SPACEMIT_K3
++	bool "Support for SPACEMIT's K3 Reset driver"
++	depends on TARGET_SPACEMIT_K3
++	select DM_RESET
++	help
++	  Support for SPACEMIT's K3 Reset system. Basic Assert/Deassert
++	  is supported.
++
+ endmenu

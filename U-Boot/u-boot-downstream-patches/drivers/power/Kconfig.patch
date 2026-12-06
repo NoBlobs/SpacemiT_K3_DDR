@@ -1,0 +1,31 @@
+diff --git a/drivers/power/Kconfig b/drivers/power/Kconfig
+index bc47cf144dd0885f8c31c64e470d8cb45d101b37..2d9e40bba837d4af1e4464103c5a62204b5c81ea 100644
+--- a/drivers/power/Kconfig
++++ b/drivers/power/Kconfig
+@@ -51,6 +51,10 @@ source "drivers/power/pmic/Kconfig"
+ 
+ source "drivers/power/regulator/Kconfig"
+ 
++source "drivers/power/battery/Kconfig"
++
++source "drivers/power/charger/Kconfig"
++
+ choice
+ 	prompt "Select Sunxi PMIC Variant"
+ 	depends on ARCH_SUNXI
+@@ -452,3 +456,15 @@ config SPL_POWER_I2C
+ 	  the new PMIC interface based on driver model.
+ 
+ endif
++
++if SPL_POWER
++
++config SPL_SPACEMIT_POWER
++       bool "Power support in SPL for SPM8XX"
++       depends on SPL
++       help
++         Note: This is a legacy option. Use SPL_DM_PMIC instead.
++
++         Enable support for power control in SPL for SPM8XX PMICs.
++
++endif

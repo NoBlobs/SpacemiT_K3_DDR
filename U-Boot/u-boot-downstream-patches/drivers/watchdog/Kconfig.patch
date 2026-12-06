@@ -1,0 +1,25 @@
+diff --git a/drivers/watchdog/Kconfig b/drivers/watchdog/Kconfig
+index 50e6a1efba51c56af0e468784086257e0cfb00d0..fc65d0ac0dac854d015f767a7924bd5396dc03f4 100644
+--- a/drivers/watchdog/Kconfig
++++ b/drivers/watchdog/Kconfig
+@@ -90,6 +90,20 @@ config WDT_APPLE
+ 	  The watchdog will perform a full SoC reset resulting in a
+ 	  reboot of the entire system.
+ 
++config WDT_SPACEMIT
++	bool "SPACEMIT watchdog timer support"
++	depends on WDT
++	help
++	  Enable support for the watchdog timer on SPACEMIT SoCs.
++	  The watchdog will perform a full SoC reset resulting in a
++	  reboot of the entire system.
++
++config WDT_PMIC_SPACEMIT
++	bool "SPACEMIT pmic watchdog timer support"
++	depends on WDT
++	help
++	  Enable support for the watchdog timer on pmic SoC.
++
+ config WDT_ARMADA_37XX
+ 	bool "Marvell Armada 37xx watchdog timer support"
+ 	depends on WDT && ARMADA_3700

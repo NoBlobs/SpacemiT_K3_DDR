@@ -1,0 +1,13 @@
+diff --git a/boot/image-board.c b/boot/image-board.c
+index 4e4d1c157d780159400632ec143f28337c775b03..256d51266ab740765734546d8586fac5b4b08170 100644
+--- a/boot/image-board.c
++++ b/boot/image-board.c
+@@ -618,7 +618,7 @@ int boot_ramdisk_high(struct lmb *lmb, ulong rd_data, ulong rd_len,
+ 				flush_cache((unsigned long)*initrd_start,
+ 					    ALIGN(rd_len, ARCH_DMA_MINALIGN));
+ 			}
+-			puts("OK\n");
++			printf("OK\n");
+ 		}
+ 	} else {
+ 		*initrd_start = 0;

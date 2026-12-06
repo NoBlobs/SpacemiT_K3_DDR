@@ -1,0 +1,141 @@
+diff --git a/arch/riscv/Kconfig b/arch/riscv/Kconfig
+index 78e964db129a251aa9acb0ced000b74bb1ce93a8..1c0b6a5cf666368afa2211ca1feff426a64bdc0a 100644
+--- a/arch/riscv/Kconfig
++++ b/arch/riscv/Kconfig
+@@ -31,8 +31,28 @@ config TARGET_SIPEED_MAIX
+ config TARGET_OPENPITON_RISCV64
+ 	bool "Support RISC-V cores on OpenPiton SoC"
+ 
++config TARGET_SPACEMIT_K1PRO
++	bool "Support Spacemit K1-Pro SoC"
++	select SYS_CACHE_SHIFT_6
++
++config TARGET_SPACEMIT_K1X
++	bool "Support Spacemit K1-X SoC"
++	select SYS_CACHE_SHIFT_6
++
++config TARGET_SPACEMIT_K3
++	bool "Support Spacemit K3 SoC"
++	select SYS_CACHE_SHIFT_6
++
+ endchoice
+ 
++config NOT_RELOC_TEXT_SECTION
++	bool "Don't relocate text section for u-boot debug!!!"
++	depends on TARGET_SPACEMIT_K1PRO || TARGET_SPACEMIT_K1X || TARGET_SPACEMIT_K3
++	default n
++	help
++	  Attention: this feture is just used for u-boot debug,
++	  it will make fatal error when boot kernel.
++
+ config SYS_ICACHE_OFF
+ 	bool "Do not enable icache"
+ 	help
+@@ -45,6 +65,30 @@ config SPL_SYS_ICACHE_OFF
+ 	help
+ 	  Do not enable instruction cache in SPL.
+ 
++config SYS_BRANCH_PREDICT_OFF
++	bool "Do not enable branch predict"
++	help
++	  Do not enable instruction branch predict in U-Boot.
++
++config SPL_SYS_BRANCH_PREDICT_OFF
++	bool "Do not enable branch predict in SPL"
++	depends on SPL
++	default SYS_BRANCH_PREDICT_OFF
++	help
++	  Do not enable instruction branch predict in SPL.
++
++config SYS_PREFETCH_OFF
++	bool "Do not enable prefetch"
++	help
++	  Do not enable instruction prefetch in U-Boot.
++
++config SPL_SYS_PREFETCH_OFF
++	bool "Do not enable prefetch in SPL"
++	depends on SPL
++	default SYS_PREFETCH_OFF
++	help
++	  Do not enable instruction prefetch in SPL.
++
+ config SYS_DCACHE_OFF
+ 	bool "Do not enable dcache"
+ 	help
+@@ -65,12 +109,17 @@ source "board/sifive/unleashed/Kconfig"
+ source "board/sifive/unmatched/Kconfig"
+ source "board/openpiton/riscv64/Kconfig"
+ source "board/sipeed/maix/Kconfig"
++source "board/spacemit/k1-pro/Kconfig"
++source "board/spacemit/k1-x/Kconfig"
++source "board/spacemit/k3/Kconfig"
+ 
+ # platform-specific options below
+ source "arch/riscv/cpu/ax25/Kconfig"
+ source "arch/riscv/cpu/fu540/Kconfig"
+ source "arch/riscv/cpu/fu740/Kconfig"
+ source "arch/riscv/cpu/generic/Kconfig"
++source "arch/riscv/cpu/x60/Kconfig"
++source "arch/riscv/cpu/x100/Kconfig"
+ 
+ # architecture-specific options below
+ 
+@@ -155,6 +204,30 @@ config RISCV_ISA_C
+ config RISCV_ISA_A
+ 	def_bool y
+ 
++config RISCV_ISA_DOUBLE_FLOAT
++	bool "double-precision floating-point instruction"
++	default y
++	help
++	  Choose this option to turn on double-precision floating-point support.
++
++config RISCV_ISA_ZICBOM
++	bool "Zicbom extension support for non-coherent DMA operation"
++	default y
++	help
++	   Adds support to dynamically detect the presence of the ZICBOM
++	   extension (Cache Block Management Operations) and enable its
++	   usage.
++
++	   The Zicbom extension can be used to handle for example
++	   non-coherent DMA support on devices that need it.
++
++	   If you don't know what to do here, say Y.
++
++config RISCV_CBOM_BLOCK_SIZE
++	int
++	depends on RISCV_ISA_ZICBOM
++	default SYS_CACHELINE_SIZE
++
+ config 32BIT
+ 	bool
+ 
+@@ -371,4 +444,27 @@ config TPL_USE_ARCH_MEMSET
+ 
+ endmenu
+ 
++config RISCV_OPTEE_SUPPORT
++	bool "Enable OP-TEE related DTS nodes for RISC-V"
++	depends on OF_LIBFDT && OF_BOARD_SETUP
++	default n
++	help
++	  Enable OP-TEE support for RISC-V: include the OP-TEE/domain nodes
++	  (k3-optee.dtsi) in DTBs and build the k3-optee FDT fixup that copies
++	  the OP-TEE mailbox/domain nodes into the kernel FDT.
++
++config SPACEMIT_SECURE_BOARD
++	bool "Build the board in secure form (OP-TEE boot chain)"
++	depends on TARGET_SPACEMIT_K3
++	depends on OF_LIBFDT && OF_BOARD_SETUP
++	select RISCV_OPTEE_SUPPORT
++	default n
++	help
++	  Build the Spacemit board as a secure variant: SPL loads OP-TEE
++	  (dedicated optee partition) before U-Boot, fastboot flashes the
++	  optee partition, and the secure MTD/NOR layout is used. Selecting
++	  this automatically enables CONFIG_RISCV_OPTEE_SUPPORT for the
++	  OP-TEE DTS/fixup parts. This is orthogonal to FIT image signing
++	  (CONFIG_FIT_SIGNATURE). Non-secure builds skip all OP-TEE logic.
++
+ endmenu

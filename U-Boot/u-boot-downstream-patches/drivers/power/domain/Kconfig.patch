@@ -1,0 +1,20 @@
+diff --git a/drivers/power/domain/Kconfig b/drivers/power/domain/Kconfig
+index 7e1b8c072fa271f0399c0f9a6dbcd08001b07fa9..aa7f63d763da559f090358bb9a9cd92247ccf92c 100644
+--- a/drivers/power/domain/Kconfig
++++ b/drivers/power/domain/Kconfig
+@@ -105,4 +105,15 @@ config ZYNQMP_POWER_DOMAIN
+ 	  configuration and it is extended at run time. Then enabling
+ 	  the driver will ensure that PMUFW enable access to requested IP.
+ 
++config K1X_POWER_DOMAIN
++	bool "Enable the K1X Power domain driver"
++	depends on POWER_DOMAIN
++	help
++	  Generic power domain implementation for K1X devices.
++
++config K3_POWER_DOMAIN
++	bool "Enable the K3 Power domain driver"
++	depends on POWER_DOMAIN
++	help
++	  Generic power domain implementation for K3 devices.
+ endmenu

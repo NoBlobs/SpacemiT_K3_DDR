@@ -1,0 +1,25 @@
+diff --git a/common/main.c b/common/main.c
+index 682f3359ea382088ac6a682fdeff8a09303a2652..a97ec43502cc5177bfeb0cd28b58c73fd3c5d0dc 100644
+--- a/common/main.c
++++ b/common/main.c
+@@ -17,6 +17,7 @@
+ #include <net.h>
+ #include <version_string.h>
+ #include <efi_loader.h>
++#include <hang.h>
+ 
+ static void run_preboot_environment_command(void)
+ {
+@@ -66,6 +67,12 @@ void main_loop(void)
+ 
+ 	autoboot_command(s);
+ 
++#if defined(CONFIG_RSA_VERIFY)
++	/* In FIT signature verification mode, prevent entering shell for security */
++	pr_err("## Verified boot: FIT signature required, CLI disabled for security\n");
++	hang();
++#endif
++
+ 	cli_loop();
+ 	panic("No CLI available");
+ }

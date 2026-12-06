@@ -1,0 +1,44 @@
+diff --git a/net/eth-uclass.c b/net/eth-uclass.c
+index 0f6b45b002c0be52ad15cd08c064d960ed475dd1..12ccbe8db4c01a7070d539f73a9c671ce400cb8e 100644
+--- a/net/eth-uclass.c
++++ b/net/eth-uclass.c
+@@ -356,6 +356,22 @@ int eth_is_active(struct udevice *dev)
+ 	return priv->state == ETH_STATE_ACTIVE;
+ }
+ 
++bool eth_is_running(void)
++{
++    struct udevice *dev;
++    struct eth_device_priv *priv;
++
++    dev = eth_get_dev();
++    if (!dev)
++        return false;
++
++    priv = dev_get_uclass_priv(dev);
++    if (!priv)
++        return false;
++
++    return priv->running;
++}
++
+ int eth_send(void *packet, int length)
+ {
+ 	struct udevice *current;
+@@ -422,6 +438,7 @@ int eth_initialize(void)
+ 	struct udevice *dev;
+ 
+ 	eth_common_init();
++	eth_set_initialized(true);
+ 
+ 	/*
+ 	 * Devices need to write the hwaddr even if not started so that Linux
+@@ -467,7 +484,7 @@ int eth_initialize(void)
+ 
+ 		if (!num_devices)
+ 			log_err("No ethernet found.\n");
+-		putc('\n');
++		printf("\n");
+ 	}
+ 
+ 	return num_devices;

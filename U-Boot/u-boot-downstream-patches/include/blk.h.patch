@@ -1,0 +1,23 @@
+diff --git a/include/blk.h b/include/blk.h
+index 9503369db8397042d1e59ec359da60ceb4537b87..cf886ad2782ee540291f74b0036a400ab614689b 100644
+--- a/include/blk.h
++++ b/include/blk.h
+@@ -38,6 +38,7 @@ enum if_type {
+ 	IF_TYPE_PVBLOCK,
+ 	IF_TYPE_VIRTIO,
+ 	IF_TYPE_EFI_MEDIA,
++	IF_TYPE_NOR,
+ 
+ 	IF_TYPE_COUNT,			/* Number of interface types */
+ };
+@@ -49,6 +50,10 @@ enum if_type {
+ #define PART_FORMAT_PCAT	0x1
+ #define PART_FORMAT_GPT		0x2
+ 
++#ifdef CONFIG_SPINOR_BLOCK_SUPPORT
++#define SPI_NOR_BLOCK_SIZE 512
++#endif /* CONFIG_SPINOR_BLOCK_SUPPORT */
++
+ /*
+  * Identifies the partition table type (ie. MBR vs GPT GUID) signature
+  */

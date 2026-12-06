@@ -1,0 +1,14 @@
+diff --git a/drivers/sysreset/sysreset_watchdog.c b/drivers/sysreset/sysreset_watchdog.c
+index 8a659ee9b972f4bb6084d7429e113647a447b7db..761d7ced80cdda510723a1ee549f707715474210 100644
+--- a/drivers/sysreset/sysreset_watchdog.c
++++ b/drivers/sysreset/sysreset_watchdog.c
+@@ -43,8 +43,7 @@ static int wdt_reboot_of_to_plat(struct udevice *dev)
+ 	struct wdt_reboot_plat *plat = dev_get_plat(dev);
+ 	int err;
+ 
+-	err = uclass_get_device_by_phandle(UCLASS_WDT, dev,
+-					   "wdt", &plat->wdt);
++	err = uclass_get_device(UCLASS_WDT, 0, &plat->wdt);
+ 	if (err) {
+ 		pr_err("unable to find wdt device\n");
+ 		return err;

@@ -1,0 +1,46 @@
+diff --git a/drivers/usb/Kconfig b/drivers/usb/Kconfig
+index 3afb45d5ccb27ebd6a432cd1da8063d046e87444..431f78f0aa7a44d554c1c4e4ecb5e5622bb88237 100644
+--- a/drivers/usb/Kconfig
++++ b/drivers/usb/Kconfig
+@@ -55,14 +55,14 @@ config SPL_DM_USB
+ 
+ config DM_USB_GADGET
+ 	bool "Enable driver model for USB Gadget"
+-	depends on DM_USB
++	depends on DM
+ 	help
+ 	  Enable driver model for USB Gadget (Peripheral
+ 	  mode)
+ 
+ config SPL_DM_USB_GADGET
+ 	bool "Enable driver model for USB Gadget in SPL"
+-	depends on SPL_DM_USB
++	depends on SPL_DM
+ 	help
+ 	  Enable driver model for USB Gadget in SPL
+ 	  (Peripheral mode)
+@@ -85,8 +85,11 @@ source "drivers/usb/emul/Kconfig"
+ 
+ source "drivers/usb/phy/Kconfig"
+ 
++source "drivers/usb/tcpm/Kconfig"
++
+ source "drivers/usb/ulpi/Kconfig"
+ 
++source "drivers/usb/typec/Kconfig"
+ if USB_HOST
+ 
+ comment "USB peripherals"
+@@ -127,6 +130,12 @@ config SYS_USB_EVENT_POLL
+ config SYS_USB_EVENT_POLL_VIA_INT_QUEUE
+     bool "Poll via interrupt queue"
+ 
++config SYS_USB_EVENT_POLL_COMPATIBLE
++	bool "Interrupt polling compatible mode"
++	---help---
++	  Select to poll via interrupt queue if controller supported,
++	  this allow using different mechanisms for different controllers.
++
+ config SYS_USB_EVENT_POLL_VIA_CONTROL_EP
+     bool "Poll via control EP"
+ 

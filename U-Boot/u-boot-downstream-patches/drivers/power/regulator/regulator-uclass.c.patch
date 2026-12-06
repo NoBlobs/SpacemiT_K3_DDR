@@ -1,0 +1,26 @@
+diff --git a/drivers/power/regulator/regulator-uclass.c b/drivers/power/regulator/regulator-uclass.c
+index aca00e56bbefeb35e6f042bbd080849ac4acec73..915c50b547903572eeb0ffbc182afa89cfb529b6 100644
+--- a/drivers/power/regulator/regulator-uclass.c
++++ b/drivers/power/regulator/regulator-uclass.c
+@@ -330,15 +330,15 @@ static void regulator_show(struct udevice *dev, int ret)
+ 
+ 	uc_pdata = dev_get_uclass_plat(dev);
+ 
+-	printf("%s@%s: ", dev->name, uc_pdata->name);
++	pr_debug("%s@%s:", dev->name, uc_pdata->name);
+ 	if (uc_pdata->flags & REGULATOR_FLAG_AUTOSET_UV)
+-		printf("set %d uV", uc_pdata->min_uV);
++		pr_debug(" set %d uV;", uc_pdata->min_uV);
+ 	if (uc_pdata->flags & REGULATOR_FLAG_AUTOSET_UA)
+-		printf("; set %d uA", uc_pdata->min_uA);
+-	printf("; enabling");
++		pr_debug(" set %d uA;", uc_pdata->min_uA);
++	pr_debug(" enabling");
+ 	if (ret)
+-		printf(" (ret: %d)", ret);
+-	printf("\n");
++		pr_debug(" (ret: %d)", ret);
++	pr_debug("\n");
+ }
+ 
+ int regulator_autoset_by_name(const char *platname, struct udevice **devp)

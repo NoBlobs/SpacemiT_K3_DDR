@@ -1,0 +1,9 @@
+diff --git a/drivers/remoteproc/Makefile b/drivers/remoteproc/Makefile
+index fbe9c172bc0432ce79ad261eed2885b95d8889f9..8fd515910cf858a6e2aadeb9cb4760e925d00875 100644
+--- a/drivers/remoteproc/Makefile
++++ b/drivers/remoteproc/Makefile
+@@ -16,3 +16,4 @@ obj-$(CONFIG_REMOTEPROC_TI_K3_R5F) += ti_k3_r5f_rproc.o
+ obj-$(CONFIG_REMOTEPROC_TI_POWER) += ti_power_proc.o
+ obj-$(CONFIG_REMOTEPROC_TI_PRU) += pru_rproc.o
+ obj-$(CONFIG_REMOTEPROC_TI_IPU) += ipu_rproc.o
++obj-$(CONFIG_$(SPL_)REMOTEPROC_K3_PROC) += k3-rproc.o

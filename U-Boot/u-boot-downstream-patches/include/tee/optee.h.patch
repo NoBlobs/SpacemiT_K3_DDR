@@ -1,0 +1,19 @@
+diff --git a/include/tee/optee.h b/include/tee/optee.h
+index 5412bc7386ec90f20f1b5dab1bb621673a5fa524..b873a8cdbb9723c3d7fbf50bd736a46a36552571 100644
+--- a/include/tee/optee.h
++++ b/include/tee/optee.h
+@@ -65,4 +65,14 @@ static inline int optee_copy_fdt_nodes(void *new_blob)
+ }
+ #endif
+ 
++#if defined(CONFIG_RISCV_OPTEE_SUPPORT) && defined(CONFIG_OF_LIBFDT) && \
++	!defined(CONFIG_SPL_BUILD)
++int riscv_optee_copy_fdt_nodes(void *new_blob);
++#else
++static inline int riscv_optee_copy_fdt_nodes(void *new_blob)
++{
++	return 0;
++}
++#endif
++
+ #endif /* _OPTEE_H */

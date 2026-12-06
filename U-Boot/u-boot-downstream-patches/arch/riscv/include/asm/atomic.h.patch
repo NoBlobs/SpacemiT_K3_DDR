@@ -1,0 +1,20 @@
+diff --git a/arch/riscv/include/asm/atomic.h b/arch/riscv/include/asm/atomic.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..f541fb4daa3c4440a18ced9aebfd2692b6fbb36d
+--- /dev/null
++++ b/arch/riscv/include/asm/atomic.h
+@@ -0,0 +1,14 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++/*
++ * Copyright 2023 SiFive, Inc.
++ */
++
++#ifndef __RISCV_ATOMIC_H
++#define __RISCV_ATOMIC_H
++
++/* use the generic asm/atomic.h until we define a better one */
++
++#include <asm/system.h>
++#include <asm-generic/atomic.h>
++
++#endif

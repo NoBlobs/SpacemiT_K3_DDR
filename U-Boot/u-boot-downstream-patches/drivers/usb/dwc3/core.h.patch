@@ -1,0 +1,40 @@
+diff --git a/drivers/usb/dwc3/core.h b/drivers/usb/dwc3/core.h
+index d7cce3a861a7d1f6887856b42b15d78cf871bc13..b821a720c4d28a5660648868897a8f7f364e309b 100644
+--- a/drivers/usb/dwc3/core.h
++++ b/drivers/usb/dwc3/core.h
+@@ -99,6 +99,9 @@
+ #define DWC3_GPRTBIMAP_FS0	0xc188
+ #define DWC3_GPRTBIMAP_FS1	0xc18c
+ 
++#define DWC3_VER_NUMBER		0xc1a0
++#define DWC3_VER_TYPE		0xc1a4
++
+ #define DWC3_GUSB2PHYCFG(n)	(0xc200 + (n * 0x04))
+ #define DWC3_GUSB2I2CCTL(n)	(0xc240 + (n * 0x04))
+ 
+@@ -179,6 +182,7 @@
+ 
+ /* Global User Control 1 Register */
+ #define DWC3_GUCTL1_TX_IPGAP_LINECHECK_DIS	BIT(28)
++#define DWC3_GUCTL1_DEV_FORCE_20_CLK_FOR_30_CLK	BIT(26)
+ #define DWC3_GUCTL1_DEV_L1_EXIT_BY_HW	BIT(24)
+ 
+ /* Global USB2 PHY Configuration Register */
+@@ -190,6 +194,8 @@
+ #define DWC3_GUSB2PHYCFG_PHYIF_MASK	DWC3_GUSB2PHYCFG_PHYIF(1)
+ #define DWC3_GUSB2PHYCFG_USBTRDTIM(n)	((n) << 10)
+ #define DWC3_GUSB2PHYCFG_USBTRDTIM_MASK	DWC3_GUSB2PHYCFG_USBTRDTIM(0xf)
++#define DWC3_GUSB2PHYCFG_TOUTCAL(n)	(n & 7)
++#define DWC3_GUSB2PHYCFG_TOUTCAL_MASK	DWC3_GUSB2PHYCFG_TOUTCAL(0x7)
+ #define USBTRDTIM_UTMI_8_BIT		9
+ #define USBTRDTIM_UTMI_16_BIT		5
+ #define UTMI_PHYIF_16_BIT		1
+@@ -751,7 +757,7 @@ struct dwc3 {
+ 	/* device lock */
+ 	spinlock_t		lock;
+ 
+-#if defined(__UBOOT__) && CONFIG_IS_ENABLED(DM_USB)
++#if defined(__UBOOT__) && (CONFIG_IS_ENABLED(DM_USB) || CONFIG_IS_ENABLED(DM_USB_GADGET))
+ 	struct udevice		*dev;
+ #else
+ 	struct device		*dev;

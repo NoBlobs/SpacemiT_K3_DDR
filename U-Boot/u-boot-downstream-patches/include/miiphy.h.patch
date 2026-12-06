@@ -1,0 +1,13 @@
+diff --git a/include/miiphy.h b/include/miiphy.h
+index c66a1845b58545ec18e9e562f56b08ad0866bb15..4013da178c7db71f9729e5a06b6903bea09fd3bd 100644
+--- a/include/miiphy.h
++++ b/include/miiphy.h
+@@ -34,8 +34,6 @@ int miiphy_is_1000base_x(const char *devname, unsigned char addr);
+ int miiphy_link(const char *devname, unsigned char addr);
+ #endif
+ 
+-void miiphy_init(void);
+-
+ int miiphy_set_current_dev(const char *devname);
+ const char *miiphy_get_current_dev(void);
+ struct mii_dev *mdio_get_current_dev(void);

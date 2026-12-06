@@ -1,0 +1,25 @@
+diff --git a/drivers/mmc/Kconfig b/drivers/mmc/Kconfig
+index 0dcec8adcee88e8ee8fbf37b2c0f08d892d56ca6..8ca86378ac6548f156f495bee311629144dc2f40 100644
+--- a/drivers/mmc/Kconfig
++++ b/drivers/mmc/Kconfig
+@@ -748,6 +748,20 @@ config ZYNQ_HISPD_BROKEN
+ 	help
+ 	  Set if high speed mode is broken.
+ 
++config MMC_SDHCI_SPACEMIT
++	bool "SDHCI support for Spacemit controller"
++	depends on DM_MMC && OF_CONTROL && BLK
++	depends on MMC_SDHCI
++	help
++	  Support for Spacemit SDHCI host controller on RISCV SoCs platform
++
++config MMC_SDHCI_K1X
++	bool "SDHCI support for the Spacemit SD/MMC Controller"
++	depends on DM_MMC && BLK
++	depends on MMC_SDHCI
++	help
++	  Support for Spacemit K1x/K3 SDHCI host controller on RISCV SoCs platform
++
+ config MMC_SUNXI
+ 	bool "Allwinner sunxi SD/MMC Host Controller support"
+ 	depends on ARCH_SUNXI

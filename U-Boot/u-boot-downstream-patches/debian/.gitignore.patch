@@ -1,0 +1,7 @@
+diff --git a/debian/.gitignore b/debian/.gitignore
+new file mode 100644
+index 0000000000000000000000000000000000000000..6d10dce740f77a39c119e00f36bd9b57365a2735
+--- /dev/null
++++ b/debian/.gitignore
+@@ -0,0 +1 @@
++changelog

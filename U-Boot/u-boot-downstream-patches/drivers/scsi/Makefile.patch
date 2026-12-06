@@ -1,0 +1,13 @@
+diff --git a/drivers/scsi/Makefile b/drivers/scsi/Makefile
+index 25194eeec1105c4ae690d32a9f24eed5cf5a678a..532ae6befd50a6f00dbe0df5653167906e5203f4 100644
+--- a/drivers/scsi/Makefile
++++ b/drivers/scsi/Makefile
+@@ -9,7 +9,7 @@ obj-$(CONFIG_SCSI) += scsi.o
+ endif
+ 
+ ifdef CONFIG_SPL_BUILD
+-ifdef CONFIG_SPL_SATA
++ifneq ($(CONFIG_SPL_SATA)$(CONFIG_SPL_UFS),)
+ obj-$(CONFIG_DM_SCSI) += scsi-uclass.o
+ obj-$(CONFIG_SCSI) += scsi.o
+ endif

@@ -1,0 +1,21 @@
+diff --git a/include/splash.h b/include/splash.h
+index 33e45e6941632dcbc93c663d53de6d18426b41b7..d8af444024301daaceac8c1723c655ad317b9a8c 100644
+--- a/include/splash.h
++++ b/include/splash.h
+@@ -31,6 +31,8 @@ enum splash_storage {
+ 	SPLASH_STORAGE_USB,
+ 	SPLASH_STORAGE_SATA,
+ 	SPLASH_STORAGE_VIRTIO,
++	SPLASH_STORAGE_NVME,
++	SPLASH_STORAGE_SCSI,
+ };
+ 
+ enum splash_flags {
+@@ -50,6 +52,7 @@ struct splash_location {
+ };
+ 
+ #ifdef CONFIG_SPLASH_SOURCE
++int splash_video_logo_load(void);
+ int splash_source_load(struct splash_location *locations, uint size);
+ #else
+ static inline int splash_source_load(struct splash_location *locations,

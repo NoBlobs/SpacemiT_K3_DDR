@@ -1,0 +1,15 @@
+diff --git a/board/spacemit/k1-x/Makefile b/board/spacemit/k1-x/Makefile
+new file mode 100644
+index 0000000000000000000000000000000000000000..1a3ac8f4746d28342d084119c056c6f2cbbb712d
+--- /dev/null
++++ b/board/spacemit/k1-x/Makefile
+@@ -0,0 +1,9 @@
++# SPDX-License-Identifier: GPL-2.0+
++#
++# Copyright (c) 2022-2023 Spacemit, Inc
++
++obj-y	+= k1x.o k1x-tlvinfo.o
++obj-$(CONFIG_SPL_BUILD)	+= spl.o k1x-i2c-eeprom.o
++obj-$(CONFIG_SPLASH_SOURCE) +=splash.o
++obj-$(CONFIG_ENV_IS_IN_NFS) +=nfs_env.o
++obj-$(CONFIG_SPACEMIT_SHUTDOWN_CHARGE) += show_battery.o

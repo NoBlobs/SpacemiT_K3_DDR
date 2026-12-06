@@ -1,0 +1,33 @@
+diff --git a/include/net.h b/include/net.h
+index c06b577808b9f198195fdde2b9d81955d4fd91df..f9d50e0338f3eab1c6735b0fba4bdf6e7d11d40f 100644
+--- a/include/net.h
++++ b/include/net.h
+@@ -178,6 +178,7 @@ unsigned char *eth_get_ethaddr(void); /* get the current device MAC */
+ 
+ /* Used only when NetConsole is enabled */
+ int eth_is_active(struct udevice *dev); /* Test device for active state */
++bool eth_is_running(void); /* Test if the current device is running */
+ int eth_init_state_only(void); /* Set active state */
+ void eth_halt_state_only(void); /* Set passive state */
+ #endif
+@@ -223,6 +224,11 @@ static inline unsigned char *eth_get_ethaddr(void)
+ 
+ /* Used only when NetConsole is enabled */
+ int eth_is_active(struct eth_device *dev); /* Test device for active state */
++static __always_inline bool eth_is_running(void)
++{
++	return false;
++}
++
+ /* Set active state */
+ static __always_inline int eth_init_state_only(void)
+ {
+@@ -252,6 +258,8 @@ int usb_eth_initialize(struct bd_info *bi);
+ #endif
+ 
+ int eth_initialize(void);		/* Initialize network subsystem */
++bool eth_is_initialized(void);		/* Network subsystem initialized */
++void eth_set_initialized(bool initialized);
+ void eth_try_another(int first_restart);	/* Change the device */
+ void eth_set_current(void);		/* set nterface to ethcur var */
+ 

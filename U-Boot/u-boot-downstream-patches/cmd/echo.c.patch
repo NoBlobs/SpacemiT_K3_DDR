@@ -1,0 +1,22 @@
+diff --git a/cmd/echo.c b/cmd/echo.c
+index fda844ee9d3524ebeac6d60769cbefa3c7649e52..c50f788e24700ccb3cfafccc883e61f3fbc5388f 100644
+--- a/cmd/echo.c
++++ b/cmd/echo.c
+@@ -23,14 +23,14 @@ static int do_echo(struct cmd_tbl *cmdtp, int flag, int argc,
+ 
+ 	for (; i < argc; ++i) {
+ 		if (space) {
+-			putc(' ');
++			printf(" ");
+ 		}
+-		puts(argv[i]);
++		printf("%s", argv[i]);
+ 		space = true;
+ 	}
+ 
+ 	if (newline)
+-		putc('\n');
++		printf("\n");
+ 
+ 	return 0;
+ }

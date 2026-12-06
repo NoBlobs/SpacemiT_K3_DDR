@@ -1,0 +1,36 @@
+diff --git a/cmd/fastboot.c b/cmd/fastboot.c
+index 033a2c95e8f0b64524204d207874569ca0ccb6be..b784a9d3047b6392088402b76333cecac5d24574 100644
+--- a/cmd/fastboot.c
++++ b/cmd/fastboot.c
+@@ -15,6 +15,7 @@
+ #include <usb.h>
+ #include <watchdog.h>
+ #include <linux/stringify.h>
++#include <usb/tcpm.h>
+ 
+ static int do_fastboot_udp(int argc, char *const argv[],
+ 			   uintptr_t buf_addr, size_t buf_size)
+@@ -42,6 +43,7 @@ static int do_fastboot_usb(int argc, char *const argv[],
+ 	char *usb_controller;
+ 	char *endp;
+ 	int ret;
++	struct udevice *tcpm_dev;
+ 
+ 	if (argc < 2)
+ 		return CMD_RET_USAGE;
+@@ -59,6 +61,15 @@ static int do_fastboot_usb(int argc, char *const argv[],
+ 		return CMD_RET_FAILURE;
+ 	}
+ 
++#if defined(CONFIG_K3_BOARD_ASIC)
++	ret = tcpm_get(0, &tcpm_dev);
++	if (ret && ret != -ENODEV) {
++		pr_err("TCPM init failed: %d\n", ret);
++		ret = CMD_RET_FAILURE;
++		goto exit;
++	}
++#endif
++
+ 	g_dnl_clear_detach();
+ 	ret = g_dnl_register("usb_dnl_fastboot");
+ 	if (ret)

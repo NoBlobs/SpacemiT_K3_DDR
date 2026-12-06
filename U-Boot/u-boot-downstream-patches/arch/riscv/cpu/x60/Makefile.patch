@@ -1,0 +1,13 @@
+diff --git a/arch/riscv/cpu/x60/Makefile b/arch/riscv/cpu/x60/Makefile
+new file mode 100644
+index 0000000000000000000000000000000000000000..c3959a2165f9c958006a8116c45ab5b985b6a593
+--- /dev/null
++++ b/arch/riscv/cpu/x60/Makefile
+@@ -0,0 +1,7 @@
++# SPDX-License-Identifier: GPL-2.0+
++#
++# Copyright (c) 2023 Spacemit, Inc
++
++obj-y += cpu.o
++obj-y += cache.o
++obj-y += dram.o

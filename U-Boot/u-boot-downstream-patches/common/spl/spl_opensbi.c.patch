@@ -1,0 +1,41 @@
+diff --git a/common/spl/spl_opensbi.c b/common/spl/spl_opensbi.c
+index b0f40076c34533bdfa18bc2ae95cc9aead7ce6b4..5082f2475167aadc5009f2a24c49934a538b7000 100644
+--- a/common/spl/spl_opensbi.c
++++ b/common/spl/spl_opensbi.c
+@@ -20,6 +20,16 @@ DECLARE_GLOBAL_DATA_PTR;
+ 
+ struct fw_dynamic_info opensbi_info;
+ 
++/*
++ * Provide a weak hook to allow board-specific logic to load extra FITs
++ * and optionally override U-Boot entry address.
++ */
++__weak int board_load_extra_fits(struct spl_image_info *spl_image, ulong *uboot_entry)
++{
++    /* default: do nothing */
++    return 0;
++}
++
+ static int spl_opensbi_find_uboot_node(void *blob, int *uboot_node)
+ {
+ 	int fit_images_node, node;
+@@ -49,6 +59,8 @@ void spl_invoke_opensbi(struct spl_image_info *spl_image)
+ 	ulong uboot_entry;
+ 	void (*opensbi_entry)(ulong hartid, ulong dtb, ulong info);
+ 
++	board_load_extra_fits(spl_image, &uboot_entry);
++
+ 	if (!spl_image->fdt_addr) {
+ 		pr_err("No device tree specified in SPL image\n");
+ 		hang();
+@@ -57,8 +69,8 @@ void spl_invoke_opensbi(struct spl_image_info *spl_image)
+ 	/* Find U-Boot image in /fit-images */
+ 	ret = spl_opensbi_find_uboot_node(spl_image->fdt_addr, &uboot_node);
+ 	if (ret) {
+-		pr_err("Can't find U-Boot node, %d\n", ret);
+-		hang();
++		// uboot may NOT be combined with opensbi in the same itb image
++		pr_debug("Can't find U-Boot node, %d\n", ret);
+ 	}
+ 
+ 	/* Get U-Boot entry point */

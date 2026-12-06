@@ -1,0 +1,12 @@
+diff --git a/drivers/usb/tcpm/Makefile b/drivers/usb/tcpm/Makefile
+new file mode 100644
+index 0000000000000000000000000000000000000000..f09e5681c6f1d518a388cfe0561c92dfb15e5f26
+--- /dev/null
++++ b/drivers/usb/tcpm/Makefile
+@@ -0,0 +1,6 @@
++# SPDX-License-Identifier: GPL-2.0
++
++obj-$(CONFIG_TYPEC_TCPM) += tcpm.o tcpm-uclass.o
++obj-$(CONFIG_TYPEC_FUSB301) += fusb301.o
++obj-$(CONFIG_TYPEC_SWITCH) += switch-uclass.o
++obj-$(CONFIG_TYPEC_SWITCH_GPIO_SBU) += gpio-sbu-switch.o

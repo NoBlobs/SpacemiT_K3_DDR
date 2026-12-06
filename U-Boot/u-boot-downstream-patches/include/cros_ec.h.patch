@@ -1,0 +1,32 @@
+diff --git a/include/cros_ec.h b/include/cros_ec.h
+index 94c988a7d65226c58778b4088bec097c05c34818..1ce2396d202a3b354151cd30d3b9236b9fe7cbe8 100644
+--- a/include/cros_ec.h
++++ b/include/cros_ec.h
+@@ -41,7 +41,7 @@ struct cros_ec_dev {
+  * would be more correct to call cros_ec_info() at startup and determine the
+  * actual number of keyboard cols from there.
+  */
+-#define CROS_EC_KEYSCAN_COLS 13
++#define CROS_EC_KEYSCAN_COLS 16
+ 
+ /* Information returned by a key scan */
+ struct mbkp_keyscan {
+@@ -93,6 +93,10 @@ int cros_ec_scan_keyboard(struct udevice *dev, struct mbkp_keyscan *scan);
+ int cros_ec_get_next_event(struct udevice *dev,
+ 			   struct ec_response_get_next_event *event);
+ 
++
++int cros_ec_get_next_event_v1(struct udevice *dev,
++			   struct ec_response_get_next_event_v1 *event);
++
+ /**
+  * Read which image is currently running on the CROS-EC device.
+  *
+@@ -113,6 +117,7 @@ int cros_ec_read_current_image(struct udevice *dev,
+  */
+ int cros_ec_read_hash(struct udevice *dev, uint hash_offset,
+ 		      struct ec_response_vboot_hash *hash);
++int cros_ec_invalidate_hash(struct udevice *dev);
+ 
+ /**
+  * Send a reboot command to the CROS-EC device.

@@ -1,0 +1,16 @@
+diff --git a/common/Kconfig b/common/Kconfig
+index ebee856e5676e5c964ad4e74ce463a465ea43133..c35937798f028a8cf5bc1704c5048947e747a8b6 100644
+--- a/common/Kconfig
++++ b/common/Kconfig
+@@ -82,9 +82,10 @@ config LOGLEVEL
+ 	    9 - debug hardware I/O
+ 
+ config SPL_LOGLEVEL
+-	int
++	int "loglevel for spl"
+ 	depends on SPL
+ 	default LOGLEVEL
++	range 0 10
+ 
+ config TPL_LOGLEVEL
+ 	int

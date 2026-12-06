@@ -1,0 +1,15 @@
+diff --git a/drivers/ufs/unipro.h b/drivers/ufs/unipro.h
+index b30b17fa5ad61121ac4f93edf0d1abd9543de54d..a8b425b680e30afb5798d2e7c1f977a62147de86 100644
+--- a/drivers/ufs/unipro.h
++++ b/drivers/ufs/unipro.h
+@@ -193,7 +193,9 @@ enum ufs_unipro_ver {
+ 	UFS_UNIPRO_VER_1_40 = 1, /* UniPro version 1.40 */
+ 	UFS_UNIPRO_VER_1_41 = 2, /* UniPro version 1.41 */
+ 	UFS_UNIPRO_VER_1_6 = 3,  /* UniPro version 1.6 */
+-	UFS_UNIPRO_VER_MAX = 4,  /* UniPro unsupported version */
++	UFS_UNIPRO_VER_1_61 = 4, /* UniPro version 1.61 */
++	UFS_UNIPRO_VER_1_8 = 5,  /* UniPro version 1.8 */
++	UFS_UNIPRO_VER_MAX = 6,  /* UniPro unsupported version */
+ 	/* UniPro version field mask in PA_LOCALVERINFO */
+ 	UFS_UNIPRO_VER_MASK = 0xF,
+ };

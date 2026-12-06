@@ -1,0 +1,46 @@
+diff --git a/include/ec_commands.h b/include/ec_commands.h
+index 36f4a02f936c5035ca0a96f48aedebd2d2694076..e0015f79058f07867c10f5d10797f905aed6d36e 100644
+--- a/include/ec_commands.h
++++ b/include/ec_commands.h
+@@ -3026,12 +3026,41 @@ union __ec_align_offset1 ec_response_get_next_data {
+ 	uint32_t sysrq;
+ };
+ 
++union __ec_align_offset1 ec_response_get_next_data_v1 {
++    uint8_t key_matrix[16];
++
++    /* Unaligned */
++    uint32_t host_event;
++    uint64_t host_event64;
++
++    struct {
++        /* For aligning the fifo_info */
++        uint8_t reserved[3];
++        struct ec_response_motion_sense_fifo_info info;
++    } sensor_fifo;
++
++    uint32_t buttons;
++    uint32_t switches;
++    uint32_t fp_events;
++    uint32_t sysrq;
++    /* CEC events from enum mkbp_cec_event */
++    uint32_t cec_events;
++
++    uint8_t cec_message[16];
++};
++
+ struct __ec_align1 ec_response_get_next_event {
+ 	uint8_t event_type;
+ 	/* Followed by event data if any */
+ 	union ec_response_get_next_data data;
+ };
+ 
++struct __ec_align1 ec_response_get_next_event_v1 {
++	uint8_t event_type;
++	/* Followed by event data if any */
++	union ec_response_get_next_data_v1 data;
++};
++
+ /* Bit indices for buttons and switches.*/
+ /* Buttons */
+ #define EC_MKBP_POWER_BUTTON	0

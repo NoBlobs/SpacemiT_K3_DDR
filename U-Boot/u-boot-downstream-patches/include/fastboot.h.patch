@@ -1,0 +1,66 @@
+diff --git a/include/fastboot.h b/include/fastboot.h
+index 57daaf1298211e1c01f89de944c56913ac8f18ab..5c67e48b7c0d9bc47fde12089c3f6acd0fd6a518 100644
+--- a/include/fastboot.h
++++ b/include/fastboot.h
+@@ -24,9 +24,11 @@
+ enum {
+ 	FASTBOOT_COMMAND_GETVAR = 0,
+ 	FASTBOOT_COMMAND_DOWNLOAD,
++	FASTBOOT_COMMAND_UPLOAD,
+ #if CONFIG_IS_ENABLED(FASTBOOT_FLASH)
+ 	FASTBOOT_COMMAND_FLASH,
+ 	FASTBOOT_COMMAND_ERASE,
++	FASTBOOT_COMMAND_OEM_EC,
+ #endif
+ 	FASTBOOT_COMMAND_BOOT,
+ 	FASTBOOT_COMMAND_CONTINUE,
+@@ -44,11 +46,25 @@ enum {
+ #if CONFIG_IS_ENABLED(FASTBOOT_CMD_OEM_BOOTBUS)
+ 	FASTBOOT_COMMAND_OEM_BOOTBUS,
+ #endif
++#if CONFIG_IS_ENABLED(FASTBOOT_CMD_OEM_READ)
++	FASTBOOT_COMMAND_OEM_READ,
++#endif
++#if CONFIG_IS_ENABLED(FASTBOOT_CMD_OEM_CONFIG_ACCESS)
++	FASTBOOT_COMMAND_CONFIG_ACCESS,
++#endif
++#if CONFIG_IS_ENABLED(FASTBOOT_CMD_OEM_ERASE)
++	FASTBOOT_COMMAND_OEM_ERASE,
++#endif
++#if CONFIG_IS_ENABLED(FASTBOOT_CMD_OEM_ENV_ACCESS)
++	FASTBOOT_COMMAND_ENV_ACCESS,
++#endif
+ #if CONFIG_IS_ENABLED(FASTBOOT_UUU_SUPPORT)
+ 	FASTBOOT_COMMAND_ACMD,
+ 	FASTBOOT_COMMAND_UCMD,
+ #endif
+-
++#if CONFIG_IS_ENABLED(FASTBOOT_CMD_OEM_SPEED)
++	FASTBOOT_COMMAND_OEM_SPEED,
++#endif
+ 	FASTBOOT_COMMAND_COUNT
+ };
+ 
+@@ -164,6 +180,22 @@ u32 fastboot_data_remaining(void);
+ void fastboot_data_download(const void *fastboot_data,
+ 			    unsigned int fastboot_data_len, char *response);
+ 
++/**
++ * fastboot_data_upload() - Copy image data to fastboot_buf_addr.
++ *
++ * @fastboot_data: Pointer to received fastboot data
++ * @fastboot_data_len: Length of received fastboot data
++ * @response: Pointer to fastboot response buffer
++ *
++ * Copies image data from fastboot_data to fastboot_buf_addr. Writes to
++ * response. fastboot_bytes_received is updated to indicate the number
++ * of bytes that have been transferred.
++ */
++void fastboot_data_upload(const void *fastboot_data,
++			    unsigned int fastboot_data_len, char *response);
++
++
++
+ /**
+  * fastboot_data_complete() - Mark current transfer complete
+  *

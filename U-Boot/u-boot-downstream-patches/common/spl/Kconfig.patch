@@ -1,0 +1,123 @@
+diff --git a/common/spl/Kconfig b/common/spl/Kconfig
+index 70d97815f0a1f6bb05cfb5d01d4d542139a229cd..e0e7b99e3523cf019a9fd255145234a1f6a9a624 100644
+--- a/common/spl/Kconfig
++++ b/common/spl/Kconfig
+@@ -690,6 +690,20 @@ config SPL_FS_LOAD_PAYLOAD_NAME
+ 	help
+ 	  Filename to read to load U-Boot when reading from filesystem.
+ 
++config SPL_FS_LOAD_OTHERS_FILES
++	bool "Support onother file to load"
++	depends on SPL_FS_EXT4 || SPL_FS_FAT || SPL_FS_SQUASHFS
++	help
++	  it support that load onother file from the filessystem
++	  independent.
++
++config SPL_FS_LOAD_OTHERS_FILES_NAME
++	string "another File to load for U-Boot from the filesystem"
++	depends on SPL_FS_LOAD_OTHERS_FILES
++	default "u-boot.itb"
++	help
++	  if it has onother file should load independent from filesystem.
++
+ config SPL_FS_LOAD_KERNEL_NAME
+ 	string "File to load for the OS kernel from the filesystem"
+ 	depends on (SPL_FS_EXT4 || SPL_FS_FAT || SPL_FS_SQUASHFS) && SPL_OS_BOOT
+@@ -801,14 +815,6 @@ config SPL_MMC
+ 	  this option to build the drivers in drivers/mmc as part of an SPL
+ 	  build.
+ 
+-config SYS_MMCSD_FS_BOOT_PARTITION
+-	int "MMC Boot Partition"
+-	default 1
+-	help
+-	  Partition on the MMC to load U-Boot from when the MMC is being
+-	  used in fs mode.
+-	  Use -1 as a special value to use the first bootable partition.
+-
+ config SPL_MMC_TINY
+ 	bool "Tiny MMC framework in SPL"
+ 	depends on SPL_MMC
+@@ -1234,6 +1240,40 @@ config SPL_SATA_RAW_U_BOOT_SECTOR
+ 	  Sector on the SATA disk to load U-Boot from, when the SATA disk is being
+ 	  used in raw mode. Units: SATA disk sectors (1 sector = 512 bytes).
+ 
++config SPL_SCSI
++	bool "Support SCSI drivers in SPL"
++	depends on SCSI
++	help
++	  Enable support for SCSI (Small Computer System Interface) in SPL.
++	  This is required for storage devices that use SCSI protocol, such
++	  as UFS and SATA devices. This enables the SCSI subsystem and
++	  drivers in drivers/scsi as part of an SPL build.
++
++config SPL_UFS
++	bool "Support loading from UFS"
++	depends on SPL_SCSI && UFS
++	help
++	  Enable support for UFS (Universal Flash Storage) in SPL. This allows
++	  use of UFS devices for loading U-Boot. UFS is a high-performance
++	  flash storage interface commonly used in mobile and embedded systems.
++	  This enables the UFS drivers in drivers/ufs as part of an SPL build.
++
++config SPL_UFS_RAW_U_BOOT_USE_SECTOR
++	bool "UFS raw mode: by sector"
++	depends on SPL_UFS
++	default y
++	help
++	  Use sector number for specifying U-Boot location on UFS disk in
++	  raw mode.
++
++config SPL_UFS_RAW_U_BOOT_SECTOR
++	hex "Sector on the UFS disk to load U-Boot from"
++	depends on SPL_UFS_RAW_U_BOOT_USE_SECTOR
++	default 0x1000
++	help
++	  Sector on the UFS disk to load U-Boot from, when the UFS disk is being
++	  used in raw mode. Units: UFS disk sectors (1 sector = 4096 bytes typically).
++
+ config SPL_SERIAL
+ 	bool "Support serial"
+ 	select SPL_PRINTF
+@@ -1297,8 +1337,28 @@ config SPL_SPI_LOAD
+ 	  Enable support for loading next stage, U-Boot or otherwise, from
+ 	  SPI NOR in U-Boot SPL.
+ 
++config SPL_MTD_LOAD
++	bool "Support loading from mtd device"
++	help
++	  Enable support for loading next stage, U-Boot or otherwise, from
++	  SPI NOR in U-Boot SPL. it would dynamic to get the current mtd dev.
++
+ endif # SPL_SPI_FLASH_SUPPORT
+ 
++config SYS_BOOTLOADER_FS_PARTITION_NAME
++	string "name of the partition that contain bootloader files"
++	default "bootloader"
++	depends on SPL_FS_EXT4 || SPL_FS_FAT || SPL_FS_SQUASHFS
++	help
++	  Partition name on the block device(such as emmc, sdcard, ufs, nvme)
++	  to load bootloader files from.
++
++config SYS_LOAD_IMAGE_PARTITION_NAME
++	string "Partition name to use to load U-Boot from"
++	depends on SPL_MTD_LOAD || SYS_MMCSD_RAW_MODE_U_BOOT_USE_PARTITION
++	help
++	  Partition name on the storage to load U-Boot from.
++
+ config SYS_SPI_U_BOOT_OFFS
+ 	hex "address of u-boot payload in SPI flash"
+ 	default 0x8000 if ARCH_SUNXI
+@@ -1376,6 +1436,12 @@ config SPL_DFU
+ 	  This feature is useful to flash the binaries to factory or bare-metal
+ 	  boards using USB interface.
+ 
++config SPL_FASTBOOT_LOAD
++	bool "Support fastboot in spl to load image"
++	help
++	  This feature enables fastboot in spl, and it could download image to
++	  ram and run it.
++
+ choice
+ 	bool "DFU device selection"
+ 	depends on SPL_DFU

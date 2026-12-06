@@ -1,0 +1,40 @@
+diff --git a/net/eth_common.c b/net/eth_common.c
+index 82d527abba67f3a49771dd9582e7cc83bbab0b69..ff3ed514e64fe6ab55c35b42af0ec12e48617d5b 100644
+--- a/net/eth_common.c
++++ b/net/eth_common.c
+@@ -13,6 +13,19 @@
+ #include <net.h>
+ #include "eth_internal.h"
+ 
++static bool eth_initialized;
++
++bool eth_is_initialized(void)
++{
++	return eth_initialized;
++}
++
++void eth_set_initialized(bool initialized)
++{
++	eth_initialized = initialized;
++}
++
++
+ int eth_env_get_enetaddr_by_index(const char *base_name, int index,
+ 				 uchar *enetaddr)
+ {
+@@ -32,15 +45,9 @@ int eth_env_set_enetaddr_by_index(const char *base_name, int index,
+ void eth_common_init(void)
+ {
+ 	bootstage_mark(BOOTSTAGE_ID_NET_ETH_START);
+-#if CONFIG_IS_ENABLED(ETH)
+-#if defined(CONFIG_MII) || defined(CONFIG_CMD_MII) || defined(CONFIG_PHYLIB)
+-	miiphy_init();
+-#endif
+-
+ #ifdef CONFIG_PHYLIB
+ 	phy_init();
+ #endif
+-#endif
+ }
+ 
+ int eth_mac_skip(int index)

@@ -1,0 +1,13 @@
+diff --git a/drivers/usb/typec/Kconfig b/drivers/usb/typec/Kconfig
+new file mode 100644
+index 0000000000000000000000000000000000000000..be38441a25696c84fbb998514c5ea44d55b92149
+--- /dev/null
++++ b/drivers/usb/typec/Kconfig
+@@ -0,0 +1,7 @@
++# SPDX-License-Identifier: GPL-2.0+
++#
++
++comment "USB TYPEC"
++
++config TYPEC_HUSB239
++	bool "HUSB239 typec controller"

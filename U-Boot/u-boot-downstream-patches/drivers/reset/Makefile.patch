@@ -1,0 +1,11 @@
+diff --git a/drivers/reset/Makefile b/drivers/reset/Makefile
+index 97e3a782c0d804240d563e306ac5243dbd080989..0f7788879f582b4cff5596fe194227b391b6ea25 100644
+--- a/drivers/reset/Makefile
++++ b/drivers/reset/Makefile
+@@ -31,3 +31,6 @@ obj-$(CONFIG_RESET_RASPBERRYPI) += reset-raspberrypi.o
+ obj-$(CONFIG_RESET_SCMI) += reset-scmi.o
+ obj-$(CONFIG_RESET_ZYNQMP) += reset-zynqmp.o
+ obj-$(CONFIG_RESET_DRA7) += reset-dra7.o
++obj-$(CONFIG_RESET_SPACEMIT_K1PRO) += reset-spacemit-k1pro.o
++obj-$(CONFIG_RESET_SPACEMIT_K1X) += reset-spacemit-k1x.o
++obj-$(CONFIG_RESET_SPACEMIT_K3) += reset-spacemit-k3.o

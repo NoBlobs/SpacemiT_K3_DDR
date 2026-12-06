@@ -1,0 +1,23 @@
+diff --git a/common/spl/spl_ufs.c b/common/spl/spl_ufs.c
+index 0000000000000000000000000000000000000000..1111111111111111111111111111111111111111 100644
+--- a/common/spl/spl_ufs.c
++++ b/common/spl/spl_ufs.c
+@@ -6,6 +6,7 @@
+ #include <spl.h>
+ #include <spl_load.h>
+ #include <scsi.h>
++#include <ufs.h>
+ #include <errno.h>
+ #include <image.h>
+ #include <linux/compiler.h>
+@@ -30,6 +31,10 @@ static int spl_ufs_load_image(struct spl_image_info *spl_image,
+ 	int err;
+ 
+ 	/* try to recognize storage devices immediately */
++	err = ufs_probe();
++	if (err)
++		return err;
++
+ 	scsi_scan(false);
+ 	bd = blk_get_devnum_by_uclass_id(UCLASS_SCSI, devnum);
+ 	if (!bd)

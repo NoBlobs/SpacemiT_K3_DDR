@@ -1,0 +1,15 @@
+diff --git a/drivers/espi/Makefile b/drivers/espi/Makefile
+new file mode 100755
+index 0000000000000000000000000000000000000000..e8ebfdb667b54e56333f6a9143bffeb46c74f0c5
+--- /dev/null
++++ b/drivers/espi/Makefile
+@@ -0,0 +1,8 @@
++# SPDX-License-Identifier: GPL-2.0+
++#
++# Copyright (c) 2025 SpacemiT Technology Co., Ltd.
++#
++
++# Use CONFIG_$(SPL_) pattern to automatically handle both U-Boot proper and SPL
++obj-$(CONFIG_$(SPL_)ESPI) += espi-uclass.o
++obj-$(CONFIG_$(SPL_)ESPI_SPACEMIT_K3) += espi-spacemit.o espi-spacemit-lib.o
+\ No newline at end of file

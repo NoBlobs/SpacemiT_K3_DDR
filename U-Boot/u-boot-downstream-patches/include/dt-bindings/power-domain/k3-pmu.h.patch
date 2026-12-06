@@ -1,0 +1,18 @@
+diff --git a/include/dt-bindings/power-domain/k3-pmu.h b/include/dt-bindings/power-domain/k3-pmu.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..4c76368fd42fc0ca189b217863b27a60b4f97456
+--- /dev/null
++++ b/include/dt-bindings/power-domain/k3-pmu.h
+@@ -0,0 +1,12 @@
++/* SPDX-License-Identifier: GPL-2.0+ */
++
++#ifndef __DT_BINDINGS_POWER_DOMAIN_K3_H
++#define __DT_BINDINGS_POWER_DOMAIN_K3_H
++
++#define K3_PMU_VPU_PWR_DOMAIN  0
++#define K3_PMU_GPU_PWR_DOMAIN  1
++#define K3_PMU_AUD_PWR_DOMAIN  2
++#define K3_PMU_LCD0_PWR_DOMAIN  3
++#define K3_PMU_LCD1_PWR_DOMAIN  4
++
++#endif /* __DT_BINDINGS_POWER_DOMAIN_K3_H */

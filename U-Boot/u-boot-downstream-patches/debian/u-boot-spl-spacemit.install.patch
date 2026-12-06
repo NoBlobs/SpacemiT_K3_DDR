@@ -1,0 +1,10 @@
+diff --git a/debian/u-boot-spl-spacemit.install b/debian/u-boot-spl-spacemit.install
+new file mode 100644
+index 0000000000000000000000000000000000000000..b64e5b5482ad2b987e41dd277601ebc512f4f3b0
+--- /dev/null
++++ b/debian/u-boot-spl-spacemit.install
+@@ -0,0 +1,4 @@
++FSBL.bin usr/lib/u-boot/spacemit
++bootinfo*.bin usr/lib/u-boot/spacemit
++env.bin usr/lib/u-boot/spacemit
++debian/spacemit-boot-device.sh usr/share/u-boot-spl-spacemit

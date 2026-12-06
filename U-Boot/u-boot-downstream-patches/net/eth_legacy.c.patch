@@ -1,0 +1,12 @@
+diff --git a/net/eth_legacy.c b/net/eth_legacy.c
+index 0b282d918bec382d2aae28f8b396249cf9c2553c..6d7992a0c4a8d711b17680aba3ae3f6520dc5294 100644
+--- a/net/eth_legacy.c
++++ b/net/eth_legacy.c
+@@ -249,6 +249,7 @@ int eth_initialize(void)
+ 	eth_devices = NULL;
+ 	eth_current = NULL;
+ 	eth_common_init();
++	eth_set_initialized(true);
+ 	/*
+ 	 * If board-specific initialization exists, call it.
+ 	 * If not, call a CPU-specific one

@@ -1,0 +1,45 @@
+diff --git a/net/net.c b/net/net.c
+index 81905f631592ae8f97fd34927185a53aa07251bc..00daaf9dfe1d730f580c153da3730937fc78d70e 100644
+--- a/net/net.c
++++ b/net/net.c
+@@ -396,6 +396,19 @@ int net_init(void)
+  *	Main network processing loop.
+  */
+ 
++static void net_lazy_eth_init(void)
++{
++	if (eth_is_initialized())
++		return;
++
++	printf("Net:   ");
++	eth_initialize();
++#if defined(CONFIG_RESET_PHY_R)
++	debug("Reset Ethernet PHY\n");
++	reset_phy();
++#endif
++}
++
+ int net_loop(enum proto_t protocol)
+ {
+ 	int ret = -EINVAL;
+@@ -410,9 +423,10 @@ int net_loop(enum proto_t protocol)
+ 	net_try_count = 1;
+ 	debug_cond(DEBUG_INT_STATE, "--- net_loop Entry\n");
+ 
++	net_lazy_eth_init();
+ 	bootstage_mark_name(BOOTSTAGE_ID_ETH_START, "eth_start");
+ 	net_init();
+-	if (eth_is_on_demand_init()) {
++	if (eth_is_on_demand_init() && !eth_is_running()) {
+ 		eth_halt();
+ 		eth_set_current();
+ 		ret = eth_init();
+@@ -637,7 +651,7 @@ restart:
+ 				env_set_hex("filesize", net_boot_file_size);
+ 				env_set_hex("fileaddr", image_load_addr);
+ 			}
+-			if (protocol != NETCONS)
++			if (protocol != NETCONS && protocol != NFS && protocol != TFTPGET && protocol != DHCP)
+ 				eth_halt();
+ 			else
+ 				eth_halt_state_only();

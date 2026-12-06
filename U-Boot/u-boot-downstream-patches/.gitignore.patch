@@ -1,0 +1,17 @@
+diff --git a/.gitignore b/.gitignore
+index eb769f144c3d3a19e772db238b5d152363748742..1b2b45dab365ca95e37c6d60fb709e8c769a64f1 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -47,6 +47,12 @@ fit-dtb.blob*
+ /boards.cfg
+ /*.log
+ 
++/key/
++
++itb.fit.fit
++itb.fit.itb
++itb.map
++
+ #
+ # git files that we don't want to ignore even it they are dot-files
+ #

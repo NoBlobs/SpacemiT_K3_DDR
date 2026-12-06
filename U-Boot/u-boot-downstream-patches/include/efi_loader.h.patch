@@ -1,0 +1,14 @@
+diff --git a/include/efi_loader.h b/include/efi_loader.h
+index 545ba06d9466dbe48d7c16860b906d84a634209a..1567de19d8f2254224daa668a0c8147f394142ac 100644
+--- a/include/efi_loader.h
++++ b/include/efi_loader.h
+@@ -721,6 +721,9 @@ efi_status_t efi_allocate_pool(enum efi_memory_type pool_type,
+ 			       efi_uintn_t size, void **buffer);
+ /* EFI pool memory free function. */
+ efi_status_t efi_free_pool(void *buffer);
++/* Allocate and retrieve EFI memory map */
++efi_status_t efi_get_memory_map_alloc(efi_uintn_t *map_size,
++				      struct efi_mem_desc **memory_map);
+ /* Returns the EFI memory map */
+ efi_status_t efi_get_memory_map(efi_uintn_t *memory_map_size,
+ 				struct efi_mem_desc *memory_map,

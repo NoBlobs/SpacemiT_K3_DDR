@@ -1,0 +1,23 @@
+diff --git a/drivers/spi/Kconfig b/drivers/spi/Kconfig
+index 75b794548b224a9df43716b9cbd0640afcaba8ab..48a34b3436272fdfd9b8eab4ff367d4ff8576d60 100644
+--- a/drivers/spi/Kconfig
++++ b/drivers/spi/Kconfig
+@@ -156,6 +156,18 @@ config DAVINCI_SPI
+ 	help
+ 	  Enable the Davinci SPI driver
+ 
++config K1X_QSPI
++	tristate "Spacemit K1X QuadSPI driver"
++	depends on SPI_MEM
++	help
++	  Enable the Spacemit K1X Quad-SPI (QSPI) driver.
++	  This driver support spi flash single, quad and memory reads.
++
++config K1X_SPI
++	bool "Spacemit K1X SPI driver"
++	help
++	  Enable the Spacemit K1X SPI driver.
++
+ config DESIGNWARE_SPI
+ 	bool "Designware SPI driver"
+ 	help

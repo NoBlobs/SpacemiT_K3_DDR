@@ -1,0 +1,12 @@
+diff --git a/drivers/phy/Makefile b/drivers/phy/Makefile
+index d95439c4257b7cb41abf4c55078444477ed28699..a9e259c62217cd27c739016f7b6d6ed34be2c72f 100644
+--- a/drivers/phy/Makefile
++++ b/drivers/phy/Makefile
+@@ -7,6 +7,7 @@ obj-y += allwinner/
+ obj-y += marvell/
+ obj-y += rockchip/
+ obj-y += socionext/
++obj-y += spacemit/
+ 
+ obj-$(CONFIG_$(SPL_)PHY) += phy-uclass.o
+ obj-$(CONFIG_$(SPL_)NOP_PHY) += nop-phy.o

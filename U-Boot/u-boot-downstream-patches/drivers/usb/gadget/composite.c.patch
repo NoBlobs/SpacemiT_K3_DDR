@@ -1,0 +1,12 @@
+diff --git a/drivers/usb/gadget/composite.c b/drivers/usb/gadget/composite.c
+index 2a309e624e10784fc0aa461d06384d0151fcf3ad..d9239d2dc893c4ac06bacb91bf1b4c470c8c1e93 100644
+--- a/drivers/usb/gadget/composite.c
++++ b/drivers/usb/gadget/composite.c
+@@ -1507,6 +1507,7 @@ int usb_composite_register(struct usb_composite_driver *driver)
+ 	if (!driver->name)
+ 		driver->name = "composite";
+ 	composite = driver;
++	composite_driver.speed = driver->max_speed;
+ 
+ 	res = usb_gadget_register_driver(&composite_driver);
+ 	if (res != 0)

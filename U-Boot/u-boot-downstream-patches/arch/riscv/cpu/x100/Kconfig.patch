@@ -1,0 +1,25 @@
+diff --git a/arch/riscv/cpu/x100/Kconfig b/arch/riscv/cpu/x100/Kconfig
+new file mode 100644
+index 0000000000000000000000000000000000000000..9251d97b97247b19ca4a79c14cb156450e137ace
+--- /dev/null
++++ b/arch/riscv/cpu/x100/Kconfig
+@@ -0,0 +1,19 @@
++# SPDX-License-Identifier: GPL-2.0+
++#
++# Copyright (c) 2025 Spacemit, Inc
++
++config SPACEMIT_X100
++	bool
++	select SUPPORT_SPL
++	select RAM
++	select SPL_RAM if SPL
++	select ARCH_EARLY_INIT_R
++	imply CPU
++	imply CPU_RISCV
++	imply RISCV_TIMER if (RISCV_SMODE || SPL_RISCV_SMODE)
++	imply SIFIVE_CLINT if RISCV_MMODE
++	imply SPL_SIFIVE_CLINT if SPL_RISCV_MMODE
++	imply CMD_CPU
++	imply SPL_CPU
++	imply SPL_OPENSBI
++	imply SPL_LOAD_FIT

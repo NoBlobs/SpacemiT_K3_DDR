@@ -1,0 +1,10 @@
+diff --git a/drivers/mtd/nand/Makefile b/drivers/mtd/nand/Makefile
+index 96e186600a185e81b827f447a81ff3ec865afa98..ba935cbda5c69f8c34eb20f03fbc832e8f1b09d9 100644
+--- a/drivers/mtd/nand/Makefile
++++ b/drivers/mtd/nand/Makefile
+@@ -7,4 +7,5 @@ obj-$(CONFIG_MTD_RAW_NAND) += raw/
+ obj-$(CONFIG_MTD_SPI_NAND) += spi/
+ else
+ obj-$(CONFIG_$(SPL_TPL_)NAND_SUPPORT) += raw/
++obj-$(CONFIG_SPL_NAND_DRIVERS) += core.o bbt.o spi/
+ endif

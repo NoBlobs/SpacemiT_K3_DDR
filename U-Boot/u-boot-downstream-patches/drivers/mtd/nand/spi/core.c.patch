@@ -1,0 +1,27 @@
+diff --git a/drivers/mtd/nand/spi/core.c b/drivers/mtd/nand/spi/core.c
+index e5330958c7e135b6ecac7e06b862d43b1b5cdfb2..b3782e1a986e9e39a8055a9884e52aa939bd16bd 100644
+--- a/drivers/mtd/nand/spi/core.c
++++ b/drivers/mtd/nand/spi/core.c
+@@ -829,11 +829,22 @@ static const struct nand_ops spinand_ops = {
+ };
+ 
+ static const struct spinand_manufacturer *spinand_manufacturers[] = {
++#ifdef CONFIG_SPI_NAND_GIGADEVICE
+ 	&gigadevice_spinand_manufacturer,
++#endif
++#ifdef CONFIG_SPI_NAND_MACRONIX
+ 	&macronix_spinand_manufacturer,
++#endif
++#ifdef CONFIG_SPI_NAND_MICRON
+ 	&micron_spinand_manufacturer,
++#endif
++#ifdef CONFIG_SPI_NAND_TOSHIBA
+ 	&toshiba_spinand_manufacturer,
++#endif
++#ifdef CONFIG_SPI_NAND_WINBOND
+ 	&winbond_spinand_manufacturer,
++#endif
++	&other_spinand_manufacturer,
+ };
+ 
+ static int spinand_manufacturer_detect(struct spinand_device *spinand)

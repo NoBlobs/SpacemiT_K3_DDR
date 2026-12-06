@@ -1,0 +1,11 @@
+diff --git a/drivers/net/spacemit/Makefile b/drivers/net/spacemit/Makefile
+new file mode 100644
+index 0000000000000000000000000000000000000000..5eac9b523dadb1d51f98454ac0a3965690b4b25c
+--- /dev/null
++++ b/drivers/net/spacemit/Makefile
+@@ -0,0 +1,5 @@
++# SPDX-License-Identifier: GPL-2.0+
++#
++# (C) Copyright 2023 Spacemit
++
++obj-$(CONFIG_SPACEMIT_K1X_EMAC) += k1x_emac.o

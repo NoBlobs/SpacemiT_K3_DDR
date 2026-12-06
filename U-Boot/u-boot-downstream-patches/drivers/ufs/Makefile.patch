@@ -1,0 +1,19 @@
+diff --git a/drivers/ufs/Makefile b/drivers/ufs/Makefile
+index 62ed01660846528324c27c9958a93f16647cee4f..743aea7892630f3888498331f02e6afdab943b54 100644
+--- a/drivers/ufs/Makefile
++++ b/drivers/ufs/Makefile
+@@ -3,6 +3,14 @@
+ # Copyright (C) 2019 Texas Instruments Incorporated - http://www.ti.com
+ #
+ 
++ifdef CONFIG_SPL_BUILD
++ifdef CONFIG_SPL_UFS
++obj-$(CONFIG_UFS) += ufs.o ufs-uclass.o
++obj-$(CONFIG_SPACEMIT_K3_UFS) += ufs-spacemit-k3.o
++endif
++else
+ obj-$(CONFIG_UFS) += ufs.o ufs-uclass.o
+ obj-$(CONFIG_CADENCE_UFS) += cdns-platform.o
+ obj-$(CONFIG_TI_J721E_UFS) += ti-j721e-ufs.o
++obj-$(CONFIG_SPACEMIT_K3_UFS) += ufs-spacemit-k3.o
++endif

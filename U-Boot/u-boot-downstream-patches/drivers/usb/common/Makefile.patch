@@ -1,0 +1,12 @@
+diff --git a/drivers/usb/common/Makefile b/drivers/usb/common/Makefile
+index 2e9353b76a6e9a6818428c5d86fdf8f6c85b33c6..a7027c80373528045c977ce5ac401cefc9c738ec 100644
+--- a/drivers/usb/common/Makefile
++++ b/drivers/usb/common/Makefile
+@@ -4,6 +4,7 @@
+ #
+ 
+ obj-$(CONFIG_$(SPL_)DM_USB) += common.o
++obj-$(CONFIG_$(SPL_)DM_USB_GADGET) += common.o
+ obj-$(CONFIG_USB_ISP1760) += usb_urb.o
+ obj-$(CONFIG_USB_MUSB_HOST) += usb_urb.o
+ obj-$(CONFIG_USB_MUSB_GADGET) += usb_urb.o

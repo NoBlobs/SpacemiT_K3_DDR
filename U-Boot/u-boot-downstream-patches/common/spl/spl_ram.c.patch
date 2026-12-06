@@ -1,0 +1,12 @@
+diff --git a/common/spl/spl_ram.c b/common/spl/spl_ram.c
+index d64710878cf25620f7c6350673e0e56c70dc8c5d..c046c617c3592b8e0ae2a88768adb50b3acbcf13 100644
+--- a/common/spl/spl_ram.c
++++ b/common/spl/spl_ram.c
+@@ -94,6 +94,7 @@ static int spl_ram_load_image(struct spl_image_info *spl_image,
+ 
+ 	return 0;
+ }
++
+ #if CONFIG_IS_ENABLED(RAM_DEVICE)
+ SPL_LOAD_IMAGE_METHOD("RAM", 0, BOOT_DEVICE_RAM, spl_ram_load_image);
+ #endif

@@ -1,0 +1,107 @@
+diff --git a/cmd/Kconfig b/cmd/Kconfig
+index 0e0be94f41f1e6d4763e925d58ff961f7109638b..99bf07fdb9a485b80c2887b480fbcb78a0365671 100644
+--- a/cmd/Kconfig
++++ b/cmd/Kconfig
+@@ -181,6 +181,13 @@ config CMD_REGINFO
+ 	help
+ 	  Register dump
+ 
++config CMD_TCPM
++	bool "tcpm"
++	depends on TYPEC_TCPM
++	help
++	  Show voltage and current negotiated via USB PD as well as the
++	  current state of the Type C Port Manager (TCPM) state machine.
++
+ config CMD_TLV_EEPROM
+ 	bool "tlv_eeprom"
+ 	depends on I2C_EEPROM
+@@ -943,6 +950,13 @@ config CMD_BCB
+ 	    https://android.googlesource.com/platform/bootable/recovery
+ 	  - Inspect/dump the contents of the BCB fields
+ 
++config CMD_BATTERY
++	bool "battery - information about batteries"
++	depends on DM_BATTERY
++	default y
++	help
++	  Provides access to information regarding batteries present on the system.
++
+ config CMD_BIND
+ 	bool "bind/unbind - Bind or unbind a device to/from a driver"
+ 	depends on DM
+@@ -992,6 +1006,12 @@ config CMD_DM
+ 	  can be useful to see the state of driver model for debugging or
+ 	  interest.
+ 
++config CMD_DRV
++	bool "drv - Driver management tools"
++	default y
++	help
++	  Driver management tools.Used to remove,unbind and probe devices.
++
+ config CMD_FASTBOOT
+ 	bool "fastboot - Android fastboot support"
+ 	depends on FASTBOOT
+@@ -1435,6 +1455,13 @@ config CMD_SPI
+ 	help
+ 	  SPI utility command.
+ 
++config CMD_ESPI
++	bool "espi - Command to access eSPI device"
++	depends on DM_ESPI
++	help
++	  eSPI (Enhanced SPI) utility command. This provides commands for
++	  initializing, testing, and debugging eSPI controllers and devices.
++
+ config DEFAULT_SPI_BUS
+ 	int "default spi bus used by sspi command"
+ 	depends on CMD_SPI
+@@ -2405,16 +2432,23 @@ config JFFS2_DEV
+ 	help
+ 	  The default device to use with the jffs2 command.
+ 
++config JFFS2_MTDPARTS
++    bool "Enable JFFS2 MTD partition options"
++    depends on CMD_JFFS2
++    help
++      Enable specifying default offset and size for JFFS2 partition
++      through configuration.
++
+ config JFFS2_PART_OFFSET
+ 	hex "Default offset within flash to locate the JFFS2 image"
+-	depends on CMD_JFFS2
++	depends on JFFS2_MTDPARTS
+ 	default 0x0
+ 	help
+ 	  The default offset within flash to locate the JFFS2 image.
+ 
+ config JFFS2_PART_SIZE
+ 	hex "Default size of JFFS2 partition"
+-	depends on CMD_JFFS2
++	depends on JFFS2_MTDPARTS
+ 	default 0xFFFFFFFF
+ 	help
+ 	  The default size of the JFFS2 partition
+@@ -2625,4 +2659,21 @@ config MMC_SPEED_MODE_SET
+ 	  and is indicated using the index from enum bus_mode in
+ 	  include/mmc.h. A speed mode can be set only if it has already
+ 	  been enabled in the device tree.
++
++menu "spacemit commands"
++
++config SPACEMIT_FLASH
++	bool "enable spacemit flash behavior"
++	default n
++	help
++	  enable spacemit flash behavior, use for flashing function.
++
++config SPL_FASTBOOT
++	bool "Enable SPL Fastboot Mode"
++	default n
++	help
++	  Enable this option to enable fastboot in spl
++
++endmenu
++
+ endmenu

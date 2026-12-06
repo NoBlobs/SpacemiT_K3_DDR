@@ -1,0 +1,12 @@
+diff --git a/doc/usage/index.rst b/doc/usage/index.rst
+index f1beeec59c914aa9590a29c5d8131f8a2e1b58c2..0d8070e63d48cbf7d28453be36299bfef636bcdf 100644
+--- a/doc/usage/index.rst
++++ b/doc/usage/index.rst
+@@ -63,6 +63,7 @@ Shell commands
+    cmd/scp03
+    cmd/setexpr
+    cmd/size
++   cmd/tcpm
+    cmd/tftpput
+    cmd/true
+    cmd/ums

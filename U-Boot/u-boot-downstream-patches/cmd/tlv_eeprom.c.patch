@@ -1,0 +1,95 @@
+diff --git a/cmd/tlv_eeprom.c b/cmd/tlv_eeprom.c
+index bf8d453dc5b659c41dd6925a4113eca4faffe9b7..014c7a1e51b66290d53bf558c7011fdc520b03fb 100644
+--- a/cmd/tlv_eeprom.c
++++ b/cmd/tlv_eeprom.c
+@@ -36,7 +36,7 @@ static void update_crc(u8 *eeprom);
+ static int prog_eeprom(u8 *eeprom);
+ static bool tlvinfo_find_tlv(u8 *eeprom, u8 tcode, int *eeprom_index);
+ static bool tlvinfo_delete_tlv(u8 *eeprom, u8 code);
+-static bool tlvinfo_add_tlv(u8 *eeprom, int tcode, char *strval);
++bool tlvinfo_add_tlv(u8 *eeprom, int tcode, char *strval);
+ static int set_mac(char *buf, const char *string);
+ static int set_date(char *buf, const char *string);
+ static int set_bytes(char *buf, const char *string, int *converted_accum);
+@@ -231,6 +231,8 @@ static struct tlv_code_desc tlv_code_list[] = {
+ 	{ TLV_CODE_PART_NUMBER,    "Part Number"},
+ 	{ TLV_CODE_SERIAL_NUMBER,  "Serial Number"},
+ 	{ TLV_CODE_MAC_BASE,       "Base MAC Address"},
++	{ TLV_CODE_WIFI_MAC_ADDR,  "Wifi MAC Address"},
++	{ TLV_CODE_BLUETOOTH_ADDR, "Bluetooth Address"},
+ 	{ TLV_CODE_MANUF_DATE,     "Manufacture Date"},
+ 	{ TLV_CODE_DEVICE_VERSION, "Device Version"},
+ 	{ TLV_CODE_LABEL_REVISION, "Label Revision"},
+@@ -243,7 +245,11 @@ static struct tlv_code_desc tlv_code_list[] = {
+ 	{ TLV_CODE_DIAG_VERSION,   "Diag Version"},
+ 	{ TLV_CODE_SERVICE_TAG,    "Service Tag"},
+ 	{ TLV_CODE_VENDOR_EXT,     "Vendor Extension"},
+-	{ TLV_CODE_CRC_32,         "CRC-32"},
++	{ TLV_CODE_DDR_TX_ODT,     "DDR tx odt"},
++	{ TLV_CODE_DDR_PARTNUMBER, "DDR Part Number"},
++	{ TLV_CODE_PMIC_TYPE,      "PMIC Type"},
++	{ TLV_CODE_SECOND_BOOT_DEV,"Second Boot Device"},
++	{ TLV_CODE_CRC_32,         "CRC-32"}
+ };
+ 
+ /**
+@@ -309,10 +315,15 @@ static void decode_tlv(struct tlvinfo_tlv *tlv)
+ 	case TLV_CODE_VENDOR_NAME:
+ 	case TLV_CODE_DIAG_VERSION:
+ 	case TLV_CODE_SERVICE_TAG:
++	case TLV_CODE_DDR_PARTNUMBER:
++	case TLV_CODE_PMIC_TYPE:
++	case TLV_CODE_SECOND_BOOT_DEV:
+ 		memcpy(value, tlv->value, tlv->length);
+ 		value[tlv->length] = 0;
+ 		break;
+ 	case TLV_CODE_MAC_BASE:
++	case TLV_CODE_WIFI_MAC_ADDR:
++	case TLV_CODE_BLUETOOTH_ADDR:
+ 		sprintf(value, "%02X:%02X:%02X:%02X:%02X:%02X",
+ 			tlv->value[0], tlv->value[1], tlv->value[2],
+ 			tlv->value[3], tlv->value[4], tlv->value[5]);
+@@ -321,6 +332,7 @@ static void decode_tlv(struct tlvinfo_tlv *tlv)
+ 		sprintf(value, "%u", tlv->value[0]);
+ 		break;
+ 	case TLV_CODE_MAC_SIZE:
++	case TLV_CODE_DDR_DATARATE:
+ 		sprintf(value, "%u", (tlv->value[0] << 8) | tlv->value[1]);
+ 		break;
+ 	case TLV_CODE_VENDOR_EXT:
+@@ -609,7 +621,7 @@ static bool tlvinfo_delete_tlv(u8 *eeprom, u8 code)
+  *  the format in which it will be stored in the EEPROM.
+  */
+ #define MAX_TLV_VALUE_LEN   256
+-static bool tlvinfo_add_tlv(u8 *eeprom, int tcode, char *strval)
++bool tlvinfo_add_tlv(u8 *eeprom, int tcode, char *strval)
+ {
+ 	struct tlvinfo_header *eeprom_hdr = to_header(eeprom);
+ 	struct tlvinfo_tlv *eeprom_tlv;
+@@ -631,6 +643,9 @@ static bool tlvinfo_add_tlv(u8 *eeprom, int tcode, char *strval)
+ 	case TLV_CODE_VENDOR_NAME:
+ 	case TLV_CODE_DIAG_VERSION:
+ 	case TLV_CODE_SERVICE_TAG:
++	case TLV_CODE_DDR_PARTNUMBER:
++	case TLV_CODE_PMIC_TYPE:
++	case TLV_CODE_SECOND_BOOT_DEV:
+ 		strncpy(data, strval, MAX_TLV_VALUE_LEN);
+ 		new_tlv_len = min_t(size_t, MAX_TLV_VALUE_LEN, strlen(strval));
+ 		break;
+@@ -645,6 +660,7 @@ static bool tlvinfo_add_tlv(u8 *eeprom, int tcode, char *strval)
+ 		new_tlv_len = 1;
+ 		break;
+ 	case TLV_CODE_MAC_SIZE:
++	case TLV_CODE_DDR_DATARATE:
+ 		value = simple_strtoul(strval, NULL, 0);
+ 		if (value >= 65536) {
+ 			printf("ERROR: MAC Size must be 65535 or less. Value supplied: %u",
+@@ -661,6 +677,8 @@ static bool tlvinfo_add_tlv(u8 *eeprom, int tcode, char *strval)
+ 		new_tlv_len = 19;
+ 		break;
+ 	case TLV_CODE_MAC_BASE:
++	case TLV_CODE_WIFI_MAC_ADDR:
++	case TLV_CODE_BLUETOOTH_ADDR:
+ 		if (set_mac(data, strval) != 0)
+ 			return false;
+ 		new_tlv_len = 6;

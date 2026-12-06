@@ -1,0 +1,16 @@
+diff --git a/arch/riscv/lib/reset.c b/arch/riscv/lib/reset.c
+index 8779c619cc5abd1ab4f388bac9054b6786281ecc..2c97f38ebf2cb19520aa2f9f067123f6f9abcf9e 100644
+--- a/arch/riscv/lib/reset.c
++++ b/arch/riscv/lib/reset.c
+@@ -9,9 +9,9 @@
+ 
+ int do_reset(struct cmd_tbl *cmdtp, int flag, int argc, char *const argv[])
+ {
+-	printf("resetting ...\n");
++	pr_info("resetting ...\n");
+ 
+-	printf("reset not supported yet\n");
++	pr_info("reset not supported yet\n");
+ 	hang();
+ 
+ 	return 0;

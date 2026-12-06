@@ -1,0 +1,18 @@
+diff --git a/drivers/power/pmic/Kconfig b/drivers/power/pmic/Kconfig
+index 66b16b06e0bb0ab235bbe81e2f17ee6451a9b617..1fac5e5b2da96f960cc5e6d5b758bda47114dea1 100644
+--- a/drivers/power/pmic/Kconfig
++++ b/drivers/power/pmic/Kconfig
+@@ -79,6 +79,13 @@ config SPL_PMIC_AXP
+ 	  This config enables driver-model PMIC uclass features in the SPL for
+ 	  X-Powers AXP152, AXP2xx, and AXP8xx PMICs.
+ 
++config PMIC_SPM8XX
++	bool "Enable Driver Model for SPM8XX PMICs"
++	depends on DM_I2C
++	help
++	  This config enables driver-model PMIC uclass features for
++	  spm8821, pm853 PMICs.
++
+ config DM_PMIC_DA9063
+ 	bool "Enable Driver Model for the Dialog DA9063 PMIC"
+ 	help

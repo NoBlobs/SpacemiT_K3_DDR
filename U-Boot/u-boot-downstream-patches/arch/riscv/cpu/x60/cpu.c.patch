@@ -1,0 +1,31 @@
+diff --git a/arch/riscv/cpu/x60/cpu.c b/arch/riscv/cpu/x60/cpu.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..d432517aa6027f1dd9e590382bf7c0befec70248
+--- /dev/null
++++ b/arch/riscv/cpu/x60/cpu.c
+@@ -0,0 +1,25 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Copyright (c) 2023 Spacemit, Inc
++ */
++
++#include <common.h>
++#include <irq_func.h>
++#include <asm/cache.h>
++
++
++/*
++ * cleanup_before_linux() is called just before we call linux
++ * it prepares the processor for linux
++ *
++ * we disable interrupt and caches.
++ */
++int cleanup_before_linux(void)
++{
++	disable_interrupts();
++
++	cache_flush();
++
++	return 0;
++}
++

@@ -1,0 +1,23 @@
+diff --git a/include/ufs.h b/include/ufs.h
+index 0000000000000000000000000000000000000000..1111111111111111111111111111111111111111 100644
+--- a/include/ufs.h
++++ b/include/ufs.h
+@@ -20,6 +20,18 @@ int ufs_probe(void);
+  */
+ int ufs_probe_dev(int index);
+ 
++/**
++ * ufs_prepare_dev_for_flash() - prepare a UFS device for flashing
++ *
++ * The default implementation only probes the controller. Platform drivers may
++ * override this to enforce provisioning requirements before flashing starts.
++ *
++ * @index: index in the UFS uclass sequence
++ *
++ * Return: 0 if the device is ready for flashing, -ve on error
++ */
++int ufs_prepare_dev_for_flash(int index);
++
+ #define UFS_RPMB_CID_SIZE	16
+ #define UFS_RPMB_NUM_REGIONS	4
+ 

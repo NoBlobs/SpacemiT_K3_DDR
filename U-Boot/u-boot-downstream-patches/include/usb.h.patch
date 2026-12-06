@@ -1,0 +1,25 @@
+diff --git a/include/usb.h b/include/usb.h
+index 7e3796bd5baaec665c2bd0687cef81c959d43dd2..39e31fbfe9f3a61666adbf6453a6a1a3e1a3f634 100644
+--- a/include/usb.h
++++ b/include/usb.h
+@@ -46,6 +46,12 @@
+  */
+ #define USB_TIMEOUT_MS(pipe) (usb_pipebulk(pipe) ? 5000 : 1000)
+ 
++/*
++ * The xhcd hcd driver prepares only a limited number interfaces / endpoints.
++ * Define this limit so that drivers do not exceed it.
++ */
++#define USB_MAX_ACTIVE_INTERFACES	2
++
+ /* device request (setup) */
+ struct devrequest {
+ 	__u8	requesttype;
+@@ -255,6 +261,7 @@ int usb_kbd_deregister(int force);
+ #endif
+ /* routines */
+ int usb_init(void); /* initialize the USB Controller */
++int usb_init_name(const char *name); /* initialize the USB Controller specificing controller name */
+ int usb_stop(void); /* stop the USB Controller */
+ int usb_detect_change(void); /* detect if a USB device has been (un)plugged */
+ 

@@ -1,0 +1,13 @@
+diff --git a/drivers/fastboot/fb_nand.c b/drivers/fastboot/fb_nand.c
+index 6d3a900c772884e00af166ebcfedb8d829772a99..7866141a3897f7d24c938a3db12667591108f49d 100644
+--- a/drivers/fastboot/fb_nand.c
++++ b/drivers/fastboot/fb_nand.c
+@@ -189,7 +189,7 @@ void fastboot_nand_flash_write(const char *cmd, void *download_buffer,
+ 
+ 	if (is_sparse_image(download_buffer)) {
+ 		struct fb_nand_sparse sparse_priv;
+-		struct sparse_storage sparse;
++		struct sparse_storage sparse = { .erase = NULL };
+ 
+ 		sparse_priv.mtd = mtd;
+ 		sparse_priv.part = part;

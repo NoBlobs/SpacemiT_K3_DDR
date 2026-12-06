@@ -1,0 +1,25 @@
+diff --git a/arch/riscv/lib/cache.c b/arch/riscv/lib/cache.c
+index 686e699efbcde2d9ad90a2bf814263118a38592e..60f9c622203ab833efaa05f8766390cbdd975bdd 100644
+--- a/arch/riscv/lib/cache.c
++++ b/arch/riscv/lib/cache.c
+@@ -74,3 +74,20 @@ __weak int dcache_status(void)
+ __weak void enable_caches(void)
+ {
+ }
++
++
++__weak void branch_predict_enable(void)
++{
++}
++
++__weak void branch_predict_disable(void)
++{
++}
++
++__weak void prefetch_enable(void)
++{
++}
++
++__weak void prefetch_disable(void)
++{
++}

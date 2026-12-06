@@ -1,0 +1,18 @@
+diff --git a/arch/riscv/lib/bootm.c b/arch/riscv/lib/bootm.c
+index 670d9c9ebcfb665b5cf2e791f342695d711d631f..db59196da72c710021156997afbc554318fb3fc3 100644
+--- a/arch/riscv/lib/bootm.c
++++ b/arch/riscv/lib/bootm.c
+@@ -67,11 +67,11 @@ static void boot_prep_linux(bootm_headers_t *images)
+ 	if (CONFIG_IS_ENABLED(OF_LIBFDT) && CONFIG_IS_ENABLED(LMB) && images->ft_len) {
+ 		debug("using: FDT\n");
+ 		if (image_setup_linux(images)) {
+-			printf("FDT creation failed! hanging...");
++			pr_info("FDT creation failed! hanging...");
+ 			hang();
+ 		}
+ 	} else {
+-		printf("Device tree not found or missing FDT support\n");
++		pr_info("Device tree not found or missing FDT support\n");
+ 		hang();
+ 	}
+ }

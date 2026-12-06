@@ -1,0 +1,13 @@
+diff --git a/arch/riscv/include/asm/dma-mapping.h b/arch/riscv/include/asm/dma-mapping.h
+index 6ecadab41cd9cc61b129c8ee378f67aba13976f3..0ed65f4fef225f1c655d23d768a4ec01e8f7539c 100644
+--- a/arch/riscv/include/asm/dma-mapping.h
++++ b/arch/riscv/include/asm/dma-mapping.h
+@@ -18,7 +18,7 @@
+ 
+ static inline void *dma_alloc_coherent(size_t len, unsigned long *handle)
+ {
+-	*handle = (unsigned long)memalign(ARCH_DMA_MINALIGN, len);
++	*handle = (unsigned long)memalign(ARCH_DMA_MINALIGN, ROUND(len, ARCH_DMA_MINALIGN));
+ 	return (void *)*handle;
+ }
+ 

@@ -1,0 +1,13 @@
+diff --git a/include/dwc3-uboot.h b/include/dwc3-uboot.h
+index e08530ec4e5894365afefb25599683801b00084c..c47216088011d307353252bbab1919cedaf92c39 100644
+--- a/include/dwc3-uboot.h
++++ b/include/dwc3-uboot.h
+@@ -47,7 +47,7 @@ void dwc3_uboot_exit(int index);
+ void dwc3_uboot_handle_interrupt(int index);
+ 
+ struct phy;
+-#if CONFIG_IS_ENABLED(PHY) && CONFIG_IS_ENABLED(DM_USB)
++#if CONFIG_IS_ENABLED(PHY) && (CONFIG_IS_ENABLED(DM_USB) || CONFIG_IS_ENABLED(DM_USB_GADGET))
+ int dwc3_setup_phy(struct udevice *dev, struct phy_bulk *phys);
+ int dwc3_shutdown_phy(struct udevice *dev, struct phy_bulk *phys);
+ #else

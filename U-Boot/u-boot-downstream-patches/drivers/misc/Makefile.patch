@@ -1,0 +1,30 @@
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+index d494639cd9509143180d267a718ca1c53235f936..8e51ba5d529b44d564cbeeb953019cda689fc8a3 100644
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -14,6 +14,7 @@ ifndef CONFIG_SPL_BUILD
+ obj-$(CONFIG_SANDBOX) += sandbox_adder.o
+ obj-$(CONFIG_CROS_EC_I2C) += cros_ec_i2c.o
+ obj-$(CONFIG_CROS_EC_SPI) += cros_ec_spi.o
++obj-$(CONFIG_CROS_EC_ESPI) += cros_ec_espi.o
+ obj-$(CONFIG_SANDBOX) += p2sb_sandbox.o p2sb_emul.o
+ obj-$(CONFIG_SANDBOX) += swap_case.o
+ endif
+@@ -33,6 +34,9 @@ obj-$(CONFIG_ALI152X) += ali512x.o
+ obj-$(CONFIG_ALTERA_SYSID) += altera_sysid.o
+ obj-$(CONFIG_ATSHA204A) += atsha204a-i2c.o
+ obj-$(CONFIG_CBMEM_CONSOLE) += cbmem_console.o
++ifndef CONFIG_SPL_BUILD
++obj-$(CONFIG_HWMON_SENSORS_CTF2301) += ctf2301-i2c.o
++endif
+ obj-$(CONFIG_DS4510)  += ds4510.o
+ obj-$(CONFIG_FSL_DEVICE_DISABLE) += fsl_devdis.o
+ obj-$(CONFIG_FSL_IFC) += fsl_ifc.o
+@@ -89,3 +93,7 @@ obj-$(CONFIG_K3_AVS0) += k3_avs.o
+ obj-$(CONFIG_ESM_K3) += k3_esm.o
+ obj-$(CONFIG_ESM_PMIC) += esm_pmic.o
+ obj-$(CONFIG_SL28CPLD) += sl28cpld.o
++obj-$(CONFIG_MCP4725) += mcp4725.o
++obj-$(CONFIG_$(SPL_)SPACEMIT_K1X_EFUSE) += spacemit_k1x_efuse.o
++obj-$(CONFIG_$(SPL_)SPACEMIT_SHUTDOWN_CHARGE) += spacemit_shutdown_charging.o
++obj-$(CONFIG_RT7451_RETIMER) += rt7451.o

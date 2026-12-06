@@ -1,0 +1,10 @@
+diff --git a/drivers/power/battery/Makefile b/drivers/power/battery/Makefile
+index 370923a6ed95baf28f20d115804080d81a9b7944..095147116ac90729ceef1af7a1fe95a676744bc1 100644
+--- a/drivers/power/battery/Makefile
++++ b/drivers/power/battery/Makefile
+@@ -5,3 +5,5 @@
+ 
+ obj-$(CONFIG_POWER_BATTERY_TRATS) += bat_trats.o
+ obj-$(CONFIG_POWER_BATTERY_TRATS2) += bat_trats2.o
++obj-$(CONFIG_DM_BATTERY) += battery-uclass.o
++obj-$(CONFIG_$(SPL_)CW2015_BATTERY) += spacemit_cw2015.o

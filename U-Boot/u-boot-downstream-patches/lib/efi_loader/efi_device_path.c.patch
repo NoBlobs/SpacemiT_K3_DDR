@@ -1,0 +1,217 @@
+diff --git a/lib/efi_loader/efi_device_path.c b/lib/efi_loader/efi_device_path.c
+index ebffb771228f3ff1ccae89ba4ab4eb280ed72e7a..7a63f58dd685a6a5c38644de1463b1e8fde9d51c 100644
+--- a/lib/efi_loader/efi_device_path.c
++++ b/lib/efi_loader/efi_device_path.c
+@@ -10,6 +10,7 @@
+ #include <common.h>
+ #include <blk.h>
+ #include <dm.h>
++#include <dm/root.h>
+ #include <log.h>
+ #include <net.h>
+ #include <usb.h>
+@@ -36,16 +37,6 @@ const struct efi_device_path END = {
+ 	.length   = sizeof(END),
+ };
+ 
+-/* template ROOT node: */
+-static const struct efi_device_path_vendor ROOT = {
+-	.dp = {
+-		.type     = DEVICE_PATH_TYPE_HARDWARE_DEVICE,
+-		.sub_type = DEVICE_PATH_SUB_TYPE_VENDOR,
+-		.length   = sizeof(ROOT),
+-	},
+-	.guid = U_BOOT_GUID,
+-};
+-
+ #if defined(CONFIG_MMC)
+ /*
+  * Determine if an MMC device is an SD card.
+@@ -148,7 +139,7 @@ struct efi_device_path *efi_dp_shorten(struct efi_device_path *dp)
+ 		 * in practice fallback.efi just uses MEDIA:HARD_DRIVE
+ 		 * so not sure when we would see these other cases.
+ 		 */
+-		if (EFI_DP_TYPE(dp, MESSAGING_DEVICE, MSG_USB_CLASS) ||
++		if (EFI_DP_TYPE(dp, MESSAGING_DEVICE, MSG_USB) ||
+ 		    EFI_DP_TYPE(dp, MEDIA_DEVICE, HARD_DRIVE_PATH) ||
+ 		    EFI_DP_TYPE(dp, MEDIA_DEVICE, FILE_PATH))
+ 			return dp;
+@@ -518,13 +509,12 @@ bool efi_dp_is_multi_instance(const struct efi_device_path *dp)
+ __maybe_unused static unsigned int dp_size(struct udevice *dev)
+ {
+ 	if (!dev || !dev->driver)
+-		return sizeof(ROOT);
++		return sizeof(struct efi_device_path_udevice);
+ 
+ 	switch (device_get_uclass_id(dev)) {
+ 	case UCLASS_ROOT:
+-	case UCLASS_SIMPLE_BUS:
+ 		/* stop traversing parents at this point: */
+-		return sizeof(ROOT);
++		return sizeof(struct efi_device_path_udevice);
+ 	case UCLASS_ETH:
+ 		return dp_size(dev->parent) +
+ 			sizeof(struct efi_device_path_mac_addr);
+@@ -565,6 +555,11 @@ __maybe_unused static unsigned int dp_size(struct udevice *dev)
+ 			return dp_size(dev->parent)
+ 				+ sizeof(struct efi_device_path_vendor) + 1;
+ #endif
++#ifdef CONFIG_USB
++		case UCLASS_MASS_STORAGE:
++			return dp_size(dev->parent)
++				+ sizeof(struct efi_device_path_controller);
++#endif
+ #ifdef CONFIG_VIRTIO_BLK
+ 		case UCLASS_VIRTIO:
+ 			 /*
+@@ -586,7 +581,7 @@ __maybe_unused static unsigned int dp_size(struct udevice *dev)
+ 	case UCLASS_MASS_STORAGE:
+ 	case UCLASS_USB_HUB:
+ 		return dp_size(dev->parent) +
+-			sizeof(struct efi_device_path_usb_class);
++			sizeof(struct efi_device_path_usb);
+ 	default:
+ 		/* just skip over unknown classes: */
+ 		return dp_size(dev->parent);
+@@ -606,13 +601,6 @@ __maybe_unused static void *dp_fill(void *buf, struct udevice *dev)
+ 		return buf;
+ 
+ 	switch (device_get_uclass_id(dev)) {
+-	case UCLASS_ROOT:
+-	case UCLASS_SIMPLE_BUS: {
+-		/* stop traversing parents at this point: */
+-		struct efi_device_path_vendor *vdp = buf;
+-		*vdp = ROOT;
+-		return &vdp[1];
+-	}
+ #ifdef CONFIG_NET
+ 	case UCLASS_ETH: {
+ 		struct efi_device_path_mac_addr *dp =
+@@ -638,9 +626,7 @@ __maybe_unused static void *dp_fill(void *buf, struct udevice *dev)
+ 			struct efi_device_path_vendor *dp;
+ 			struct blk_desc *desc = dev_get_uclass_plat(dev);
+ 
+-			dp_fill(buf, dev->parent);
+-			dp = buf;
+-			++dp;
++			dp = dp_fill(buf, dev->parent);
+ 			dp->dp.type = DEVICE_PATH_TYPE_HARDWARE_DEVICE;
+ 			dp->dp.sub_type = DEVICE_PATH_SUB_TYPE_VENDOR;
+ 			dp->dp.length = sizeof(*dp) + 1;
+@@ -655,9 +641,7 @@ __maybe_unused static void *dp_fill(void *buf, struct udevice *dev)
+ 			struct efi_device_path_vendor *dp;
+ 			struct blk_desc *desc = dev_get_uclass_plat(dev);
+ 
+-			dp_fill(buf, dev->parent);
+-			dp = buf;
+-			++dp;
++			dp = dp_fill(buf, dev->parent);
+ 			dp->dp.type = DEVICE_PATH_TYPE_HARDWARE_DEVICE;
+ 			dp->dp.sub_type = DEVICE_PATH_SUB_TYPE_VENDOR;
+ 			dp->dp.length = sizeof(*dp) + 1;
+@@ -742,6 +726,19 @@ __maybe_unused static void *dp_fill(void *buf, struct udevice *dev)
+ 			memcpy(&dp->ns_id, &ns_id, sizeof(ns_id));
+ 			return &dp[1];
+ 			}
++#endif
++#if defined(CONFIG_USB)
++		case UCLASS_MASS_STORAGE: {
++			struct blk_desc *desc = desc = dev_get_uclass_plat(dev);
++			struct efi_device_path_controller *dp =
++				dp_fill(buf, dev->parent);
++
++			dp->dp.type	= DEVICE_PATH_TYPE_HARDWARE_DEVICE;
++			dp->dp.sub_type = DEVICE_PATH_SUB_TYPE_CONTROLLER;
++			dp->dp.length	= sizeof(*dp);
++			dp->controller_number = desc->lun;
++			return &dp[1];
++		}
+ #endif
+ 		default:
+ 			debug("%s(%u) %s: unhandled parent class: %s (%u)\n",
+@@ -768,27 +765,53 @@ __maybe_unused static void *dp_fill(void *buf, struct udevice *dev)
+ #endif
+ 	case UCLASS_MASS_STORAGE:
+ 	case UCLASS_USB_HUB: {
+-		struct efi_device_path_usb_class *udp =
+-			dp_fill(buf, dev->parent);
+-		struct usb_device *udev = dev_get_parent_priv(dev);
+-		struct usb_device_descriptor *desc = &udev->descriptor;
++		struct efi_device_path_usb *udp = dp_fill(buf, dev->parent);
+ 
++		switch (device_get_uclass_id(dev->parent)) {
++		case UCLASS_USB_HUB: {
++			struct usb_device *udev = dev_get_parent_priv(dev);
++
++			udp->parent_port_number = udev->portnr;
++			break;
++		}
++		default:
++			udp->parent_port_number = 0;
++		}
+ 		udp->dp.type     = DEVICE_PATH_TYPE_MESSAGING_DEVICE;
+-		udp->dp.sub_type = DEVICE_PATH_SUB_TYPE_MSG_USB_CLASS;
++		udp->dp.sub_type = DEVICE_PATH_SUB_TYPE_MSG_USB;
+ 		udp->dp.length   = sizeof(*udp);
+-		udp->vendor_id   = desc->idVendor;
+-		udp->product_id  = desc->idProduct;
+-		udp->device_class    = desc->bDeviceClass;
+-		udp->device_subclass = desc->bDeviceSubClass;
+-		udp->device_protocol = desc->bDeviceProtocol;
++		udp->usb_interface = 0;
+ 
+ 		return &udp[1];
+ 	}
+-	default:
+-		/* If the uclass driver is missing, this will show NULL */
+-		log_debug("unhandled device class: %s (%s)\n", dev->name,
+-			  dev_get_uclass_name(dev));
+-		return dp_fill(buf, dev->parent);
++#if defined(CONFIG_SPINOR_BLOCK_SUPPORT)
++	case UCLASS_SPI_FLASH:
++	case UCLASS_SPI: {
++		struct efi_device_path_vendor *dp = dp_fill(buf, dev->parent);
++		dp->dp.type = DEVICE_PATH_TYPE_HARDWARE_DEVICE;
++		dp->dp.sub_type = DEVICE_PATH_SUB_TYPE_VENDOR;
++		dp->dp.length = sizeof(*dp);
++		return &dp[1];
++	}
++#endif
++	default: {
++		struct efi_device_path_udevice *vdp;
++		enum uclass_id uclass_id = device_get_uclass_id(dev);
++
++		if (uclass_id == UCLASS_ROOT)
++			vdp = buf;
++		else
++			vdp = dp_fill(buf, dev->parent);
++
++		vdp->dp.type = DEVICE_PATH_TYPE_HARDWARE_DEVICE;
++		vdp->dp.sub_type = DEVICE_PATH_SUB_TYPE_VENDOR;
++		vdp->dp.length = sizeof(*vdp);
++		memcpy(&vdp->guid, &efi_u_boot_guid, sizeof(efi_guid_t));
++		vdp->uclass_id = uclass_id;
++		vdp->dev_number = dev->seq_;
++
++		return &vdp[1];
++	    }
+ 	}
+ }
+ 
+@@ -1033,14 +1056,12 @@ struct efi_device_path *efi_dp_from_uart(void)
+ {
+ 	void *buf, *pos;
+ 	struct efi_device_path_uart *uart;
+-	size_t dpsize = sizeof(ROOT) + sizeof(*uart) + sizeof(END);
++	size_t dpsize = dp_size(dm_root()) + sizeof(*uart) + sizeof(END);
+ 
+ 	buf = dp_alloc(dpsize);
+ 	if (!buf)
+ 		return NULL;
+-	pos = buf;
+-	memcpy(pos, &ROOT, sizeof(ROOT));
+-	pos += sizeof(ROOT);
++	pos = dp_fill(buf, dm_root());
+ 	uart = pos;
+ 	uart->dp.type = DEVICE_PATH_TYPE_MESSAGING_DEVICE;
+ 	uart->dp.sub_type = DEVICE_PATH_SUB_TYPE_MSG_UART;

@@ -1,0 +1,13 @@
+diff --git a/drivers/Kconfig b/drivers/Kconfig
+index 8b6fead3510835bf05f5523a276b050acda3caa3..954e3165ef4181dcfa74596b70f35aa0e8d5ea13 100644
+--- a/drivers/Kconfig
++++ b/drivers/Kconfig
+@@ -36,6 +36,8 @@ source "drivers/dfu/Kconfig"
+ 
+ source "drivers/dma/Kconfig"
+ 
++source "drivers/espi/Kconfig"
++
+ source "drivers/fastboot/Kconfig"
+ 
+ source "drivers/firmware/Kconfig"

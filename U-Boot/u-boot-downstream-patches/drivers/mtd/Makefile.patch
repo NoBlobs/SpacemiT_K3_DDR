@@ -1,0 +1,11 @@
+diff --git a/drivers/mtd/Makefile b/drivers/mtd/Makefile
+index 3a78590aaaa1d03d66cc598b706e606516a49ef4..27e371b304d53d85bc7da97ddec8642dbe453633 100644
+--- a/drivers/mtd/Makefile
++++ b/drivers/mtd/Makefile
+@@ -36,5 +36,6 @@ obj-$(CONFIG_$(SPL_TPL_)NAND_SUPPORT) += nand/
+ obj-$(CONFIG_SPL_ONENAND_SUPPORT) += onenand/
+ obj-$(CONFIG_$(SPL_TPL_)SPI_FLASH_SUPPORT) += spi/
+ obj-$(CONFIG_SPL_UBI) += ubispl/
++obj-$(CONFIG_SPL_NAND_DRIVERS) += mtdcore.o nand/
+ 
+ endif

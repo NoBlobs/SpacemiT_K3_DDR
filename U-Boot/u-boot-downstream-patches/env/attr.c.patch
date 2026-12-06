@@ -1,0 +1,13 @@
+diff --git a/env/attr.c b/env/attr.c
+index a958c714828315ad069b831a84992d152abe1a9f..b6231e8e110c75c0d08b7518f503e19a9aa98fcd 100644
+--- a/env/attr.c
++++ b/env/attr.c
+@@ -155,7 +155,7 @@ static int regex_callback(const char *name, const char *attributes, void *priv)
+ 			}
+ 		}
+ 	} else {
+-		printf("Error compiling regex: %s\n", slre.err_str);
++		pr_err("Error compiling regex: %s\n", slre.err_str);
+ 		retval = -EINVAL;
+ 	}
+ done:

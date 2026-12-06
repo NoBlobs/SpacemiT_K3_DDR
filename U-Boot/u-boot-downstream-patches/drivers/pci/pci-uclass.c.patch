@@ -1,0 +1,19 @@
+diff --git a/drivers/pci/pci-uclass.c b/drivers/pci/pci-uclass.c
+index 16a6a699f922e9599f1b55ecb95929a458ea7660..ac6b6fb1c807809eed56c16d29b20d7a97e326ae 100644
+--- a/drivers/pci/pci-uclass.c
++++ b/drivers/pci/pci-uclass.c
+@@ -894,6 +894,14 @@ int pci_bind_bus_devices(struct udevice *bus)
+ 				    PCI_SIZE_16);
+ 		pci_bus_read_config(bus, bdf, PCI_CLASS_REVISION, &class,
+ 				    PCI_SIZE_32);
++
++#if defined(CONFIG_TARGET_SPACEMIT_K1X)
++		if(vendor == 0x144d && device == 0xa808) {
++			debug("delay 2s for device 144d:a808\n");
++			mdelay(2000);
++		}
++#endif
++
+ 		class >>= 8;
+ 
+ 		/* Find this device in the device tree */

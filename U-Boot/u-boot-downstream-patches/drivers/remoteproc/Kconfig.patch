@@ -1,0 +1,17 @@
+diff --git a/drivers/remoteproc/Kconfig b/drivers/remoteproc/Kconfig
+index 27e4a60ff5b1f9ad9d7ea04eccb8102233249b3e..48a4218c0bb899a8eb013eb123c7bd450091752f 100644
+--- a/drivers/remoteproc/Kconfig
++++ b/drivers/remoteproc/Kconfig
+@@ -102,4 +102,12 @@ config REMOTEPROC_TI_IPU
+ 	help
+ 	  Say 'y' here to add support for TI' K3 remoteproc driver.
+ 
++config SPL_REMOTEPROC_K3_PROC
++	bool "Support for K3 Power processor"
++	select SPL_REMOTEPROC
++	depends on SPL
++	depends on DM
++	depends on OF_CONTROL
++	help
++	  Say 'y' here to add support for K1X power processors.
+ endmenu

@@ -1,0 +1,17 @@
+diff --git a/drivers/power/charger/Kconfig b/drivers/power/charger/Kconfig
+new file mode 100644
+index 0000000000000000000000000000000000000000..ef967e1ca33463a52a36f89fc247b4f123f24b72
+--- /dev/null
++++ b/drivers/power/charger/Kconfig
+@@ -0,0 +1,11 @@
++config DM_CHARGER
++	bool "Enable Driver Model for charger drivers (UCLASS_CHARGER)"
++	depends on DM
++	---help---
++	This config enables driver model charger support.
++
++config SGM41515_CHARGER
++	bool "Enable Driver Model for SPACEMIT sgm41515 charger"
++	depends on DM_CHARGER
++	help
++	This config enables driver model for sgm41515 charger.

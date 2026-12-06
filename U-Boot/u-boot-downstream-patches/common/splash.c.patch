@@ -1,0 +1,22 @@
+diff --git a/common/splash.c b/common/splash.c
+index 0e520cc1030df205baf7af50d19c1e2e6fcef43c..d91779519ee30cb624d2fdfc3a029ffe5b4c4cf7 100644
+--- a/common/splash.c
++++ b/common/splash.c
+@@ -57,7 +57,7 @@ static struct splash_location default_splash_locations[] = {
+ 
+ #include <bmp_logo_data.h>
+ 
+-static int splash_video_logo_load(void)
++int splash_video_logo_load(void)
+ {
+ 	char *splashimage;
+ 	ulong bmp_load_addr;
+@@ -78,7 +78,7 @@ static int splash_video_logo_load(void)
+ 	return 0;
+ }
+ #else
+-static inline int splash_video_logo_load(void) { return -ENOSYS; }
++inline int splash_video_logo_load(void) { return -ENOSYS; }
+ #endif
+ 
+ __weak int splash_screen_prepare(void)

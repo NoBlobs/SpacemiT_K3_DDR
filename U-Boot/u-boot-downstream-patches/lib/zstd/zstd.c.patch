@@ -1,0 +1,13 @@
+diff --git a/lib/zstd/zstd.c b/lib/zstd/zstd.c
+index bf9cd19cfa34265f889c091de074cd17a7ea6926..53ba1cbc7559bcbcb83e3f22d41cd76f6165b9ac 100644
+--- a/lib/zstd/zstd.c
++++ b/lib/zstd/zstd.c
+@@ -23,7 +23,7 @@ int zstd_decompress(struct abuf *in, struct abuf *out)
+ 	wsize = ZSTD_DStreamWorkspaceBound(abuf_size(in));
+ 	workspace = malloc(wsize);
+ 	if (!workspace) {
+-		debug("%s: cannot allocate workspace of size %zu\n", __func__,
++		pr_err("%s: cannot allocate workspace of size %zu\n", __func__,
+ 			wsize);
+ 		return -ENOMEM;
+ 	}

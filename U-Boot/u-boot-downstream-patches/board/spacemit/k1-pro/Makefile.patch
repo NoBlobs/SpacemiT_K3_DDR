@@ -1,0 +1,11 @@
+diff --git a/board/spacemit/k1-pro/Makefile b/board/spacemit/k1-pro/Makefile
+new file mode 100644
+index 0000000000000000000000000000000000000000..ffce9de38a2e2628cbd76ec025afa32512bafd54
+--- /dev/null
++++ b/board/spacemit/k1-pro/Makefile
+@@ -0,0 +1,5 @@
++# SPDX-License-Identifier: GPL-2.0+
++#
++# Copyright (c) 2022-2023 Spacemit, Inc
++
++obj-y	+= k1pro.o

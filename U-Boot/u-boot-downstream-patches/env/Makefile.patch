@@ -1,0 +1,12 @@
+diff --git a/env/Makefile b/env/Makefile
+index c4ad65432865ac301b8323407d719869529dfc8a..95df6a409c8ed62563ea3a68b38c9e39179cd796 100644
+--- a/env/Makefile
++++ b/env/Makefile
+@@ -29,5 +29,7 @@ obj-$(CONFIG_$(SPL_TPL_)ENV_IS_IN_EXT4) += ext4.o
+ obj-$(CONFIG_$(SPL_TPL_)ENV_IS_IN_NAND) += nand.o
+ obj-$(CONFIG_$(SPL_TPL_)ENV_IS_IN_SPI_FLASH) += sf.o
+ obj-$(CONFIG_$(SPL_TPL_)ENV_IS_IN_FLASH) += flash.o
++obj-$(CONFIG_$(SPL_TPL_)ENV_IS_IN_MTD) += mtd.o
++obj-$(CONFIG_$(SPL_TPL_)ENV_IS_IN_UFS) += ufs.o
+ 
+ CFLAGS_embedded.o := -Wa,--no-warn -DENV_CRC=$(shell tools/envcrc 2>/dev/null)

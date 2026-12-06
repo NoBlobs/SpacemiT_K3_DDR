@@ -1,0 +1,13 @@
+diff --git a/common/menu.c b/common/menu.c
+index 3e876b55b34a49c83f2f379d3c9f612bdd7c1fdd..7d74d50f49f58c77236f64326288b70c3846ca88 100644
+--- a/common/menu.c
++++ b/common/menu.c
+@@ -513,7 +513,7 @@ void bootmenu_loop(struct bootmenu_data *menu,
+ 			*key = KEY_NONE;
+ 		} else {
+ 		/* Alone ESC key was pressed */
+-			*key = KEY_QUIT;
++			*key = KEY_NONE;
+ 			*esc = (c == '\e') ? 1 : 0;
+ 		}
+ 		break;

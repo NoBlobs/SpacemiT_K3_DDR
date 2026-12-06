@@ -1,0 +1,79 @@
+diff --git a/env/mmc.c b/env/mmc.c
+index 0c498d9a46b51b9661327a5c9cef1b61a006ae4d..e633e3d8a2ee3f5caaa1ea699a170c6e9ecbef59 100644
+--- a/env/mmc.c
++++ b/env/mmc.c
+@@ -209,7 +209,7 @@ static int env_mmc_save(void)
+ 
+ 	errmsg = init_mmc_for_env(mmc);
+ 	if (errmsg) {
+-		printf("%s\n", errmsg);
++		pr_info("%s\n", errmsg);
+ 		return 1;
+ 	}
+ 
+@@ -234,7 +234,7 @@ static int env_mmc_save(void)
+ 		goto fini;
+ 	}
+ 
+-	printf("Writing to %sMMC(%d)... ", copy ? "redundant " : "", dev);
++	pr_info("Writing to %sMMC(%d)... ", copy ? "redundant " : "", dev);
+ 	if (write_env(mmc, CONFIG_ENV_SIZE, offset, (u_char *)env_new)) {
+ 		puts("failed\n");
+ 		ret = 1;
+@@ -264,7 +264,7 @@ static inline int erase_env(struct mmc *mmc, unsigned long size,
+ 	blk_cnt = ALIGN(size, erase_size) / desc->blksz;
+ 
+ 	n = blk_derase(desc, blk_start, blk_cnt);
+-	printf("%d blocks erased at 0x%x: %s\n", n, blk_start,
++	pr_info("%d blocks erased at 0x%x: %s\n", n, blk_start,
+ 	       (n == blk_cnt) ? "OK" : "ERROR");
+ 
+ 	return (n == blk_cnt) ? 0 : 1;
+@@ -280,7 +280,7 @@ static int env_mmc_erase(void)
+ 
+ 	errmsg = init_mmc_for_env(mmc);
+ 	if (errmsg) {
+-		printf("%s\n", errmsg);
++		pr_info("%s\n", errmsg);
+ 		return 1;
+ 	}
+ 
+@@ -289,7 +289,7 @@ static int env_mmc_erase(void)
+ 		goto fini;
+ 	}
+ 
+-	printf("\n");
++	pr_info("\n");
+ 	ret = erase_env(mmc, CONFIG_ENV_SIZE, offset);
+ 
+ #ifdef CONFIG_ENV_OFFSET_REDUND
+@@ -391,13 +391,18 @@ err:
+ static int env_mmc_load(void)
+ {
+ #if !defined(ENV_IS_EMBEDDED)
+-	ALLOC_CACHE_ALIGN_BUFFER(char, buf, CONFIG_ENV_SIZE);
++	char *buf = malloc_cache_aligned(CONFIG_ENV_SIZE);
+ 	struct mmc *mmc;
+ 	u32 offset;
+ 	int ret;
+ 	int dev = mmc_get_env_dev();
+ 	const char *errmsg;
+ 	env_t *ep = NULL;
++#if CONFIG_IS_ENABLED(DM_MMC)
++	ret = mmc_init_device(dev);
++#else
++	ret = mmc_initialize(NULL);
++#endif /* DM_MMC */
+ 
+ 	mmc = find_mmc_device(dev);
+ 
+@@ -429,6 +434,9 @@ fini:
+ err:
+ 	if (ret)
+ 		env_set_default(errmsg, 0);
++#endif
++#if !defined(ENV_IS_EMBEDDED)
++	free(buf);
+ #endif
+ 	return ret;
+ }

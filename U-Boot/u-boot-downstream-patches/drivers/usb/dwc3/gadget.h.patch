@@ -1,0 +1,13 @@
+diff --git a/drivers/usb/dwc3/gadget.h b/drivers/usb/dwc3/gadget.h
+index 7806ce59a27f8ad3bb5ce0d9be13c7a23298db92..13183eeadef81fa11c1daf06ab6f8caeca2ba9fa 100644
+--- a/drivers/usb/dwc3/gadget.h
++++ b/drivers/usb/dwc3/gadget.h
+@@ -43,7 +43,7 @@ struct dwc3;
+ #define DWC3_DEPCFG_EP_TYPE(n)		((n) << 1)
+ #define DWC3_DEPCFG_MAX_PACKET_SIZE(n)	((n) << 3)
+ #define DWC3_DEPCFG_FIFO_NUMBER(n)	((n) << 17)
+-#define DWC3_DEPCFG_BURST_SIZE(n)	((n) << 22)
++#define DWC3_DEPCFG_BURST_SIZE(n)	(((n) & 0xf) << 22)
+ #define DWC3_DEPCFG_DATA_SEQ_NUM(n)	((n) << 26)
+ /* This applies for core versions earlier than 1.94a */
+ #define DWC3_DEPCFG_IGN_SEQ_NUM		(1 << 31)

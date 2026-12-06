@@ -1,0 +1,12 @@
+diff --git a/include/g_dnl.h b/include/g_dnl.h
+index 836ee602c8da02c1bc9082250c5ba88f6ec1f96d..6c556d0ebf615e32cf30e07afd0123aa3803b0f2 100644
+--- a/include/g_dnl.h
++++ b/include/g_dnl.h
+@@ -39,6 +39,7 @@ int g_dnl_register(const char *s);
+ void g_dnl_unregister(void);
+ void g_dnl_set_serialnumber(char *);
+ void g_dnl_set_product(const char *s);
++void g_dnl_set_max_speed(enum usb_device_speed);
+ 
+ bool g_dnl_detach(void);
+ void g_dnl_trigger_detach(void);

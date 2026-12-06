@@ -1,0 +1,10 @@
+diff --git a/drivers/power/regulator/Makefile b/drivers/power/regulator/Makefile
+index bc736068bca7feef4796831b6961ca0bb95160ee..514d4128ec65501618d46766a35a66ec9e5baeef 100644
+--- a/drivers/power/regulator/Makefile
++++ b/drivers/power/regulator/Makefile
+@@ -34,3 +34,5 @@ obj-$(CONFIG_DM_REGULATOR_TPS65941) += tps65941_regulator.o
+ obj-$(CONFIG_DM_REGULATOR_SCMI) += scmi_regulator.o
+ obj-$(CONFIG_$(SPL_)DM_REGULATOR_ANATOP) += anatop_regulator.o
+ obj-$(CONFIG_DM_REGULATOR_TPS65219) += tps65219_regulator.o
++obj-$(CONFIG_$(SPL_)DM_REGULATOR_SPM8XX) += spacemit_regulator.o
++obj-$(CONFIG_$(SPL_)DM_REGULATOR_SPACEMIT_HUB) += spacemit-hub-regulator.o

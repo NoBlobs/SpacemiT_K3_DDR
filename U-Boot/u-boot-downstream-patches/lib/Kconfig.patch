@@ -1,0 +1,32 @@
+diff --git a/lib/Kconfig b/lib/Kconfig
+index 6121c80dc818da621d37850e46e70872bfe3abfe..211b8f2697da0c0034be5e1a830f355c5f836b5a 100644
+--- a/lib/Kconfig
++++ b/lib/Kconfig
+@@ -130,6 +130,13 @@ config IMAGE_SPARSE_FILLBUF_SIZE
+ 	  Set the size of the fill buffer used when processing CHUNK_TYPE_FILL
+ 	  chunks.
+ 
++config IMAGE_SPARSE_TRANSFER_BLK_NUM
++	hex "Android sparse image transfer buffer block num"
++	default 0x400
++	depends on IMAGE_SPARSE
++	help
++	  Set the size of the transfer buffer used when transfer data to storage.
++
+ config USE_PRIVATE_LIBGCC
+ 	bool "Use private libgcc"
+ 	depends on HAVE_PRIVATE_LIBGCC
+@@ -147,6 +154,13 @@ config SYS_HZ
+ 	  get_timer() must operate in milliseconds and this option must be
+ 	  set to 1000.
+ 
++config PRINT_TIMESTAMP
++	bool "Show timing information on printf"
++	depends on TARGET_SPACEMIT_K1X || TARGET_SPACEMIT_K3
++	help
++	  Selecting this option causes time stamps of the printf()
++	  messages to be added to the output at the console.
++
+ config SPL_USE_TINY_PRINTF
+ 	bool "Enable tiny printf() version in SPL"
+ 	depends on SPL

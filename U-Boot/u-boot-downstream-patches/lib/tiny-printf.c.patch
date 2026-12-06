@@ -1,0 +1,22 @@
+diff --git a/lib/tiny-printf.c b/lib/tiny-printf.c
+index f661fc65054ae88e60684c235d689053c84de85c..edf049d341b1d6267e0de3266f1c294ec62e1cd0 100644
+--- a/lib/tiny-printf.c
++++ b/lib/tiny-printf.c
+@@ -378,7 +378,7 @@ int sprintf(char *buf, const char *fmt, ...)
+ 	return ret;
+ }
+ 
+-#if CONFIG_IS_ENABLED(LOG)
++// #if CONFIG_IS_ENABLED(LOG)
+ /* Note that size is ignored */
+ int vsnprintf(char *buf, size_t size, const char *fmt, va_list va)
+ {
+@@ -392,7 +392,7 @@ int vsnprintf(char *buf, size_t size, const char *fmt, va_list va)
+ 
+ 	return ret;
+ }
+-#endif
++// #endif
+ 
+ /* Note that size is ignored */
+ int snprintf(char *buf, size_t size, const char *fmt, ...)

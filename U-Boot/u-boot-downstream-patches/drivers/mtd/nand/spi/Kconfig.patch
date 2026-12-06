@@ -1,0 +1,42 @@
+diff --git a/drivers/mtd/nand/spi/Kconfig b/drivers/mtd/nand/spi/Kconfig
+index 0777dfdf0a7028fd815b57bedc539e153d47caa5..7eed5264ac2166481506018c4a2d73cee7e18e9b 100644
+--- a/drivers/mtd/nand/spi/Kconfig
++++ b/drivers/mtd/nand/spi/Kconfig
+@@ -5,3 +5,37 @@ menuconfig MTD_SPI_NAND
+ 	select SPI_MEM
+ 	help
+ 	  This is the framework for the SPI NAND device drivers.
++
++if MTD_SPI_NAND
++
++config SPI_NAND_GIGADEVICE
++	bool "GigaDevice spi nand flash support"
++	default n
++	help
++	 Enable this if want to use GigaDevice spi nand flash.
++
++config SPI_NAND_MACRONIX
++	bool "Macronix spi nand flash support"
++	default n
++	help
++	 Enable this if want to use Macronix spi nand flash.
++
++config SPI_NAND_MICRON
++	bool "Micron spi nand flash support"
++	default n
++	help
++	 Enable this if want to use Micron spi nand flash.
++
++config SPI_NAND_TOSHIBA
++	bool "Toshiba spi nand flash support"
++	default n
++	help
++	 Enable this if want to use TOSHIBA spi nand flash.
++
++config SPI_NAND_WINBOND
++	bool "Winbond spi nand flash support"
++	default n
++	help
++	 Enable this if want to use Winbond spi nand flash.
++
++endif # MTD_SPI_NAND

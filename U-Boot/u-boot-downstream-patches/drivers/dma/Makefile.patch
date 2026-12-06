@@ -1,0 +1,11 @@
+diff --git a/drivers/dma/Makefile b/drivers/dma/Makefile
+index a75572fe5dec31073363f09dbae4ee4bf4b3fdf5..9626118b962e13250ad15224f428bfd7338abac5 100644
+--- a/drivers/dma/Makefile
++++ b/drivers/dma/Makefile
+@@ -14,5 +14,6 @@ obj-$(CONFIG_TI_KSNAV) += keystone_nav.o keystone_nav_cfg.o
+ obj-$(CONFIG_TI_EDMA3) += ti-edma3.o
+ obj-$(CONFIG_DMA_LPC32XX) += lpc32xx_dma.o
+ obj-$(CONFIG_XILINX_DPDMA) += xilinx_dpdma.o
++obj-$(CONFIG_AXI_DMA) += axi-dma.o
+ 
+ obj-y += ti/

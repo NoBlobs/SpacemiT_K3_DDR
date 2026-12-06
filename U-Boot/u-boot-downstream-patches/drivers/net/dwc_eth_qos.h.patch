@@ -1,0 +1,23 @@
+diff --git a/drivers/net/dwc_eth_qos.h b/drivers/net/dwc_eth_qos.h
+index b35e7742634e5b6f4ac3f6f08757549a14a578a5..70415e626d2920a9055e0820e4cb4ba2bb689999 100644
+--- a/drivers/net/dwc_eth_qos.h
++++ b/drivers/net/dwc_eth_qos.h
+@@ -192,8 +192,8 @@ struct eqos_tegra186_regs {
+ #define EQOS_AUTO_CAL_STATUS_ACTIVE			BIT(31)
+ 
+ /* Descriptors */
+-#define EQOS_DESCRIPTORS_TX	4
+-#define EQOS_DESCRIPTORS_RX	4
++#define EQOS_DESCRIPTORS_TX	64
++#define EQOS_DESCRIPTORS_RX	64
+ #define EQOS_DESCRIPTORS_NUM	(EQOS_DESCRIPTORS_TX + EQOS_DESCRIPTORS_RX)
+ #define EQOS_BUFFER_ALIGN	ARCH_DMA_MINALIGN
+ #define EQOS_MAX_PACKET_SIZE	ALIGN(1568, ARCH_DMA_MINALIGN)
+@@ -282,3 +282,7 @@ void eqos_flush_buffer_generic(void *buf, size_t size);
+ int eqos_null_ops(struct udevice *dev);
+ 
+ extern struct eqos_config eqos_imx_config;
++#if IS_ENABLED(CONFIG_DWC_ETH_QOS_SPACEMIT)
++extern struct eqos_config eqos_spacemit_k1pro_config;
++extern struct eqos_config eqos_spacemit_k3_config;
++#endif

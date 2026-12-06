@@ -1,0 +1,30 @@
+diff --git a/fs/jffs2/Kconfig b/fs/jffs2/Kconfig
+index 0e79c340906258d6ceb042c19f08b98c278e1b77..ef7f5c0d6e99bf69998ed17975b3769f5ce35347 100644
+--- a/fs/jffs2/Kconfig
++++ b/fs/jffs2/Kconfig
+@@ -17,3 +17,25 @@ config JFFS2_NAND
+ 	depends on FS_JFFS2
+ 	help
+ 	  Enable support for NAND flash as the backing store for JFFS2.
++
++config JFFS2_NOR
++	bool "Enable JFFS2 support for NOR flash"
++	depends on FS_JFFS2
++	help
++	  Enable support for NOR flash as the backing store for JFFS2.
++
++choice
++	prompt "Method for reading from NOR flash"
++	depends on JFFS2_NOR
++
++config JFFS2_USE_MEMMAP_READ
++	bool "Use memcopy for reading from NOR flash"
++	help
++	  Use the memcopy function to read data from NOR flash.
++
++config JFFS2_USE_MTD_READ
++	bool "Use mtd.read for reading from NOR flash"
++	help
++	  Use the mtd.read function to read data from NOR flash.
++
++endchoice

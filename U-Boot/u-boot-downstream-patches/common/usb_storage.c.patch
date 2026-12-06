@@ -1,0 +1,29 @@
+diff --git a/common/usb_storage.c b/common/usb_storage.c
+index eaa31374ef73364775fb0a13a8296cc46882122e..a73ae3b30fb89d8b4687821148ae38d5fc6fbc4c 100644
+--- a/common/usb_storage.c
++++ b/common/usb_storage.c
+@@ -148,8 +148,16 @@ int usb_stor_info(void)
+ 	     dev;
+ 	     blk_next_device(&dev)) {
+ 		struct blk_desc *desc = dev_get_uclass_plat(dev);
++#if CONFIG_IS_ENABLED(DM_USB)
++		struct usb_device *udev = dev_get_parent_priv(dev_get_parent(dev));
++
++		printf("  Device %d: Bus: %s Spd: %s ", desc->devnum,
++		       udev->controller_dev->name,
++		       usb_speed_string(udev->speed));
++#else
+ 
+ 		printf("  Device %d: ", desc->devnum);
++#endif
+ 		dev_print(desc);
+ 		count++;
+ 	}
+@@ -239,6 +247,7 @@ static int usb_stor_probe_device(struct usb_device *udev)
+ 			ret = device_unbind(dev);
+ 			if (ret)
+ 				return ret;
++			continue;
+ 		}
+ 
+ 		ret = blk_probe_or_unbind(dev);

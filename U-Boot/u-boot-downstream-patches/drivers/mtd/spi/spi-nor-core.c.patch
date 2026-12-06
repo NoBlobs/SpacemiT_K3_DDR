@@ -1,0 +1,344 @@
+diff --git a/drivers/mtd/spi/spi-nor-core.c b/drivers/mtd/spi/spi-nor-core.c
+index e3c86e080a1dead1a460723578eae5a4943315e6..106ea082b4ff87cfe86e56f3722b314593fd2a38 100644
+--- a/drivers/mtd/spi/spi-nor-core.c
++++ b/drivers/mtd/spi/spi-nor-core.c
+@@ -503,7 +503,8 @@ static int read_fsr(struct spi_nor *nor)
+  * location. Return the configuration register value.
+  * Returns negative if error occurred.
+  */
+-#if defined(CONFIG_SPI_FLASH_SPANSION) || defined(CONFIG_SPI_FLASH_WINBOND)
++#if defined(CONFIG_SPI_FLASH_SPANSION) || defined(CONFIG_SPI_FLASH_WINBOND) || \
++    defined(CONFIG_SPI_FLASH_GIGADEVICE)
+ static int read_cr(struct spi_nor *nor)
+ {
+ 	int ret;
+@@ -879,14 +880,77 @@ static int read_bar(struct spi_nor *nor, const struct flash_info *info)
+ }
+ #endif
+ 
++/*
++ * spi_nor_can_erase_block() - can this run use the native block erase?
++ * @nor: the flash
++ * @addr: absolute address of the run
++ * @len: length of the run
++ */
++static bool spi_nor_can_erase_block(const struct spi_nor *nor, u32 addr,
++				    u64 len)
++{
++	u32 block = nor->info->sector_size;
++
++	/*
++	 * Only a 4K erasesize that came from spi_nor_select_erase() taking
++	 * the SECT_4K branch is handled: block is info->sector_size, which
++	 * is defined as the size SPINOR_OP_SE erases. A 4K erasesize from
++	 * SFDP, or a part with no larger block, keeps the 4K opcode.
++	 */
++	if (nor->mtd.erasesize != SZ_4K || block <= SZ_4K)
++		return false;
++
++	/* The driver callback reimplements erase and ignores op/chunk. */
++	if (nor->erase)
++		return false;
++
++	/*
++	 * Confirm the current opcode is really a 4K one. An SFDP erasesize
++	 * also has erase_opcode = whatever the BFPT reported, which is not
++	 * in this set, so it is rejected here.
++	 */
++	if (nor->erase_opcode != SPINOR_OP_BE_4K &&
++	    nor->erase_opcode != SPINOR_OP_BE_4K_4B &&
++	    nor->erase_opcode != SPINOR_OP_BE_4K_PMC)
++		return false;
++
++	/*
++	 * SPINOR_OP_SE erases the whole block containing addr and ignores
++	 * the low address bits, so the run has to cover a whole block and
++	 * start on its boundary. mtd_erase() only guarantees erasesize
++	 * alignment, and part_erase() adds the partition offset first.
++	 */
++	return len >= block && !(addr % block);
++}
++
++/*
++ * spi_nor_block_erase_opcode() - opcode for the native block erase
++ * @nor: the flash
++ */
++static u8 spi_nor_block_erase_opcode(const struct spi_nor *nor)
++{
++	/*
++	 * The 4-byte opcode needs both the 4-byte command set and the flag,
++	 * matching when spi_nor_scan() calls spi_nor_set_4byte_opcodes().
++	 * A part above 16MiB without SPI_NOR_4B_OPCODES only enables the
++	 * EN4B extended address mode: its erase opcode stays 3-byte, so
++	 * 0xdc would be an unsupported command.
++	 */
++	if (nor->addr_width == 4 && (nor->info->flags & SPI_NOR_4B_OPCODES))
++		return SPINOR_OP_SE_4B;
++
++	return SPINOR_OP_SE;
++}
++
+ /*
+  * Initiate the erasure of a single sector. Returns the number of bytes erased
+  * on success, a negative error code on error.
+  */
+-static int spi_nor_erase_sector(struct spi_nor *nor, u32 addr)
++static int spi_nor_erase_sector(struct spi_nor *nor, u32 addr, u8 opcode,
++				u32 sector_size)
+ {
+ 	struct spi_mem_op op =
+-		SPI_MEM_OP(SPI_MEM_OP_CMD(nor->erase_opcode, 0),
++		SPI_MEM_OP(SPI_MEM_OP_CMD(opcode, 0),
+ 			   SPI_MEM_OP_ADDR(nor->addr_width, addr, 0),
+ 			   SPI_MEM_OP_NO_DUMMY,
+ 			   SPI_MEM_OP_NO_DATA);
+@@ -905,7 +969,7 @@ static int spi_nor_erase_sector(struct spi_nor *nor, u32 addr)
+ 	if (ret)
+ 		return ret;
+ 
+-	return nor->mtd.erasesize;
++	return sector_size;
+ }
+ 
+ /*
+@@ -935,6 +999,20 @@ static int spi_nor_erase(struct mtd_info *mtd, struct erase_info *instr)
+ 	addr_known = true;
+ 
+ 	while (len) {
++		u8 op = nor->erase_opcode;
++		u32 chunk = mtd->erasesize;
++
++		/*
++		 * With 4K sectors enabled the erasesize is 4096, so a large
++		 * erase would become one sub-sector erase per 4K. Use the
++		 * native block opcode for full aligned blocks and leave only
++		 * the trailing remainder on the small-sector opcode.
++		 */
++		if (spi_nor_can_erase_block(nor, addr, len)) {
++			op = spi_nor_block_erase_opcode(nor);
++			chunk = nor->info->sector_size;
++		}
++
+ 		WATCHDOG_RESET();
+ 		if (!IS_ENABLED(CONFIG_SPL_BUILD) && ctrlc()) {
+ 			addr_known = false;
+@@ -950,7 +1028,7 @@ static int spi_nor_erase(struct mtd_info *mtd, struct erase_info *instr)
+ 		if (ret < 0)
+ 			goto erase_err;
+ 
+-		ret = spi_nor_erase_sector(nor, addr);
++		ret = spi_nor_erase_sector(nor, addr, op, chunk);
+ 		if (ret < 0)
+ 			goto erase_err;
+ 
+@@ -1050,11 +1128,28 @@ static int spansion_erase_non_uniform(struct spi_nor *nor, u32 addr,
+ static int write_sr_and_check(struct spi_nor *nor, u8 status_new, u8 mask)
+ {
+ 	int ret;
++	u8 sr_cr[2];
+ 
+-	write_enable(nor);
+-	ret = write_sr(nor, status_new);
+-	if (ret)
+-		return ret;
++	/*
++	 * For GigaDevice and other flash chips, writing only SR1 may clear SR2
++	 * (which contains the QE bit). To preserve SR2, we need to read it
++	 * first and write both SR1 and SR2 together using 2-byte write.
++	 */
++	ret = read_cr(nor);
++	if (ret < 0) {
++		/* If reading CR fails, fall back to writing only SR1 */
++		write_enable(nor);
++		ret = write_sr(nor, status_new);
++		if (ret)
++			return ret;
++	} else {
++		sr_cr[0] = status_new;
++		sr_cr[1] = ret;  /* Preserve CR (SR2) including QE bit */
++		write_enable(nor);
++		ret = nor->write_reg(nor, SPINOR_OP_WRSR, sr_cr, 2);
++		if (ret)
++			return ret;
++	}
+ 
+ 	ret = spi_nor_wait_till_ready(nor);
+ 	if (ret)
+@@ -1835,7 +1930,8 @@ static int spansion_quad_enable_volatile(struct spi_nor *nor, u32 addr_base,
+ }
+ #endif
+ 
+-#if defined(CONFIG_SPI_FLASH_SPANSION) || defined(CONFIG_SPI_FLASH_WINBOND)
++#if defined(CONFIG_SPI_FLASH_SPANSION) || defined(CONFIG_SPI_FLASH_WINBOND) || \
++    defined(CONFIG_SPI_FLASH_GIGADEVICE)
+ /*
+  * Write status Register and configuration register with 2 bytes
+  * The first byte will be written to the status register, while the
+@@ -2315,7 +2411,8 @@ static int spi_nor_parse_bfpt(struct spi_nor *nor,
+ 		params->quad_enable = macronix_quad_enable;
+ 		break;
+ #endif
+-#if defined(CONFIG_SPI_FLASH_SPANSION) || defined(CONFIG_SPI_FLASH_WINBOND)
++#if defined(CONFIG_SPI_FLASH_SPANSION) || defined(CONFIG_SPI_FLASH_WINBOND) || \
++    defined(CONFIG_SPI_FLASH_GIGADEVICE)
+ 	case BFPT_DWORD15_QER_SR2_BIT1:
+ 		params->quad_enable = spansion_read_cr_quad_enable;
+ 		break;
+@@ -2759,7 +2856,8 @@ static int spi_nor_init_params(struct spi_nor *nor,
+ 			break;
+ 
+ 		default:
+-#if defined(CONFIG_SPI_FLASH_SPANSION) || defined(CONFIG_SPI_FLASH_WINBOND)
++#if defined(CONFIG_SPI_FLASH_SPANSION) || defined(CONFIG_SPI_FLASH_WINBOND) || \
++    defined(CONFIG_SPI_FLASH_GIGADEVICE)
+ 			/* Kept only for backward compatibility purpose. */
+ 			params->quad_enable = spansion_read_cr_quad_enable;
+ #endif
+@@ -3700,8 +3798,20 @@ static int spi_nor_init(struct spi_nor *nor)
+ 	     JEDEC_MFR(nor->info) == SNOR_MFR_INTEL ||
+ 	     JEDEC_MFR(nor->info) == SNOR_MFR_SST ||
+ 	     nor->info->flags & SPI_NOR_HAS_LOCK)) {
+-		write_enable(nor);
+-		write_sr(nor, 0);
++		u8 sr_cr[2] = {0};
++
++		/* Read CR to preserve QE bit on GigaDevice and similar flash */
++		err = nor->read_reg(nor, SPINOR_OP_RDCR, &sr_cr[1], 1);
++		if (err < 0) {
++			/* Fallback to 1-byte write if read fails */
++			write_enable(nor);
++			write_sr(nor, 0);
++		} else {
++			sr_cr[0] = 0;  /* Clear SR1 protection bits */
++			/* sr_cr[1] preserves QE bit from read */
++			write_enable(nor);
++			nor->write_reg(nor, SPINOR_OP_WRSR, sr_cr, 2);
++		}
+ 		spi_nor_wait_till_ready(nor);
+ 	}
+ 
+@@ -3837,6 +3947,111 @@ void spi_nor_set_fixups(struct spi_nor *nor)
+ #endif /* SPI_FLASH_MACRONIX */
+ }
+ 
++
++/*clear CMP and LB in order to unlock the protect area*/
++static int generic_unlock(struct spi_nor *nor, loff_t ofs, uint64_t len)
++{
++	int ret;
++	u8 sr_cr[2] = {0};
++
++	/*if not define SPI_NOR_HAS_LOCK flag, it should not clear the protect bit*/
++	if (!(nor->info->flags & SPI_NOR_HAS_LOCK))
++		return 0;
++
++	/*read register 1 (SR1)*/
++	ret = nor->read_reg(nor, SPINOR_OP_RDSR, &sr_cr[0], 1);
++	if (ret < 0) {
++		dev_dbg(nor->dev, "error %d reading SR\n", ret);
++		return ret;
++	}
++
++	/*read register 2 (CR/SR2) to preserve QE bit*/
++	ret = nor->read_reg(nor, SPINOR_OP_RDCR, &sr_cr[1], 1);
++	if (ret < 0) {
++		dev_dbg(nor->dev, "error %d reading CR\n", ret);
++		return ret;
++	}
++
++	/*clear block protect bits in SR1*/
++	sr_cr[0] &= ~(SR_BP0 | SR_BP1 | SR_BP2 | SR_TB | SR_SP);
++	/*clear CMP and LB bits in CR/SR2, but preserve QE bit*/
++	sr_cr[1] &= ~(SR_LB1 | SR_LB2 | SR_LB3 | SR_CMP);
++
++	/*
++	 * Write both SR1 and CR/SR2 together using 2-byte write.
++	 * This preserves the QE bit in SR2 for GigaDevice and similar flashes.
++	 */
++	write_enable(nor);
++	ret = nor->write_reg(nor, SPINOR_OP_WRSR, sr_cr, 2);
++	if (ret < 0) {
++		dev_dbg(nor->dev, "error while writing status registers\n");
++		return ret;
++	}
++
++	ret = spi_nor_wait_till_ready(nor);
++	if (ret) {
++		dev_dbg(nor->dev, "timeout while writing status registers\n");
++		return ret;
++	}
++
++	return 0;
++}
++
++/* set protect area */
++static int generic_lock(struct spi_nor *nor, loff_t ofs, uint64_t len)
++{
++	/* TODO: should protect area by offset and len*/
++
++	int ret;
++	u8 sr_cr[2] = {0};
++
++	/*if not define SPI_NOR_HAS_LOCK flag, it should not clear the protect bit*/
++	if (!(nor->info->flags & SPI_NOR_HAS_LOCK))
++		return 0;
++
++	/*if unlock size is not equal to all size, return*/
++	if (nor->size != len && ofs != 0)
++		return 0;
++
++	/*read register 1 (SR1)*/
++	ret = nor->read_reg(nor, SPINOR_OP_RDSR, &sr_cr[0], 1);
++	if (ret < 0) {
++		dev_dbg(nor->dev, "error %d reading SR\n", ret);
++		return ret;
++	}
++
++	/*read register 2 (CR/SR2) to preserve QE bit*/
++	ret = nor->read_reg(nor, SPINOR_OP_RDCR, &sr_cr[1], 1);
++	if (ret < 0) {
++		dev_dbg(nor->dev, "error %d reading CR\n", ret);
++		return ret;
++	}
++
++	/*clear block protect bits in SR1*/
++	sr_cr[0] &= ~(SR_BP0 | SR_BP1 | SR_BP2);
++	/*set CMP bit in CR/SR2, but preserve QE bit*/
++	sr_cr[1] |= SR_CMP;
++
++	/*
++	 * Write both SR1 and CR/SR2 together using 2-byte write.
++	 * This preserves the QE bit in SR2 for GigaDevice and similar flashes.
++	 */
++	write_enable(nor);
++	ret = nor->write_reg(nor, SPINOR_OP_WRSR, sr_cr, 2);
++	if (ret < 0) {
++		dev_dbg(nor->dev, "error while writing status registers\n");
++		return ret;
++	}
++
++	ret = spi_nor_wait_till_ready(nor);
++	if (ret) {
++		dev_dbg(nor->dev, "timeout while writing status registers\n");
++		return ret;
++	}
++
++	return 0;
++}
++
+ int spi_nor_scan(struct spi_nor *nor)
+ {
+ 	struct spi_nor_flash_parameter params;
+@@ -3940,6 +4155,12 @@ int spi_nor_scan(struct spi_nor *nor)
+ 	}
+ #endif
+ 
++	/* if not define flash_unlock, use generic clear func*/
++	if (!nor->flash_unlock){
++		nor->flash_unlock = generic_unlock;
++		nor->flash_lock = generic_lock;
++	}
++
+ 	if (info->flags & USE_FSR)
+ 		nor->flags |= SNOR_F_USE_FSR;
+ 	if (info->flags & SPI_NOR_HAS_TB)

@@ -1,0 +1,8 @@
+diff --git a/drivers/pinctrl/spacemit/Makefile b/drivers/pinctrl/spacemit/Makefile
+new file mode 100644
+index 0000000000000000000000000000000000000000..d1155677bc9832e8617e5c6a0ffad9e0afe72531
+--- /dev/null
++++ b/drivers/pinctrl/spacemit/Makefile
+@@ -0,0 +1,2 @@
++obj-$(CONFIG_PINCTRL_SPACEMIT)		+= pinctrl-spacemit.o
++obj-$(CONFIG_PINCTRL_K1PRO)		+= pinctrl-k1pro.o

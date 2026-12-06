@@ -1,0 +1,174 @@
+diff --git a/common/splash_source.c b/common/splash_source.c
+index 2c03cbdf928b30ba35f806a0f17239394542d029..df2bdba1f747c1609a095fab11ca9cf3e96b0816 100644
+--- a/common/splash_source.c
++++ b/common/splash_source.c
+@@ -22,12 +22,13 @@
+ #include <usb.h>
+ #include <virtio.h>
+ #include <asm/global_data.h>
++#include <stdint.h>
+ 
+ DECLARE_GLOBAL_DATA_PTR;
+ 
+ #ifdef CONFIG_SPI_FLASH
+ static struct spi_flash *sf;
+-static int splash_sf_read_raw(u32 bmp_load_addr, int offset, size_t read_size)
++static int splash_sf_read_raw(ulong bmp_load_addr, int offset, size_t read_size)
+ {
+ 	if (!sf) {
+ 		sf = spi_flash_probe(CONFIG_SF_DEFAULT_BUS,
+@@ -41,7 +42,7 @@ static int splash_sf_read_raw(u32 bmp_load_addr, int offset, size_t read_size)
+ 	return spi_flash_read(sf, offset, read_size, (void *)(uintptr_t)bmp_load_addr);
+ }
+ #else
+-static int splash_sf_read_raw(u32 bmp_load_addr, int offset, size_t read_size)
++static int splash_sf_read_raw(ulong bmp_load_addr, int offset, size_t read_size)
+ {
+ 	debug("%s: sf support not available\n", __func__);
+ 	return -ENOSYS;
+@@ -49,16 +50,16 @@ static int splash_sf_read_raw(u32 bmp_load_addr, int offset, size_t read_size)
+ #endif
+ 
+ #ifdef CONFIG_CMD_NAND
+-static int splash_nand_read_raw(u32 bmp_load_addr, int offset, size_t read_size)
++static int splash_nand_read_raw(ulong bmp_load_addr, int offset, size_t read_size)
+ {
+ 	struct mtd_info *mtd = get_nand_dev_by_index(nand_curr_device);
+ 	return nand_read_skip_bad(mtd, offset,
+ 				  &read_size, NULL,
+ 				  mtd->size,
+-				  (u_char *)bmp_load_addr);
++				  (u_char *)(uintptr_t)bmp_load_addr);
+ }
+ #else
+-static int splash_nand_read_raw(u32 bmp_load_addr, int offset, size_t read_size)
++static int splash_nand_read_raw(ulong bmp_load_addr, int offset, size_t read_size)
+ {
+ 	debug("%s: nand support not available\n", __func__);
+ 	return -ENOSYS;
+@@ -66,7 +67,7 @@ static int splash_nand_read_raw(u32 bmp_load_addr, int offset, size_t read_size)
+ #endif
+ 
+ static int splash_storage_read_raw(struct splash_location *location,
+-			       u32 bmp_load_addr, size_t read_size)
++			       ulong bmp_load_addr, size_t read_size)
+ {
+ 	u32 offset;
+ 
+@@ -86,7 +87,7 @@ static int splash_storage_read_raw(struct splash_location *location,
+ 	return -EINVAL;
+ }
+ 
+-static int splash_load_raw(struct splash_location *location, u32 bmp_load_addr)
++static int splash_load_raw(struct splash_location *location, ulong bmp_load_addr)
+ {
+ 	struct bmp_header *bmp_hdr;
+ 	int res;
+@@ -127,6 +128,12 @@ static int splash_select_fs_dev(struct splash_location *location)
+ 	case SPLASH_STORAGE_SATA:
+ 		res = fs_set_blk_dev("sata", location->devpart, FS_TYPE_ANY);
+ 		break;
++	case SPLASH_STORAGE_NVME:
++		res = fs_set_blk_dev("nvme", location->devpart, FS_TYPE_ANY);
++		break;
++	case SPLASH_STORAGE_SCSI:
++		res = fs_set_blk_dev("scsi", location->devpart, FS_TYPE_ANY);
++		break;
+ 	case SPLASH_STORAGE_NAND:
+ 		if (location->ubivol != NULL)
+ 			res = fs_set_blk_dev("ubi", NULL, FS_TYPE_UBIFS);
+@@ -145,13 +152,17 @@ static int splash_select_fs_dev(struct splash_location *location)
+ }
+ 
+ #ifdef CONFIG_USB_STORAGE
++extern char usb_started;
+ static int splash_init_usb(void)
+ {
+ 	int err;
+ 
+-	err = usb_init();
+-	if (err)
+-		return err;
++	if (!usb_started) {
++		err = usb_init();
++		if (err)
++			return err;
++	} else
++		err = 0;
+ 
+ #ifndef CONFIG_DM_USB
+ 	err = usb_stor_scan(1) < 0 ? -ENODEV : 0;
+@@ -201,7 +212,7 @@ static int splash_mount_ubifs(struct splash_location *location)
+ 	if (res)
+ 		return res;
+ 
+-	sprintf(cmd, "ubifsmount %s", location->ubivol);
++	sprintf(cmd, "ubifsmount ubi0:%s", location->ubivol);
+ 	res = run_command(cmd, 0);
+ 
+ 	return res;
+@@ -227,7 +238,7 @@ static inline int splash_umount_ubifs(void)
+ 
+ #define SPLASH_SOURCE_DEFAULT_FILE_NAME		"splash.bmp"
+ 
+-static int splash_load_fs(struct splash_location *location, u32 bmp_load_addr)
++static int splash_load_fs(struct splash_location *location, ulong bmp_load_addr)
+ {
+ 	int res = 0;
+ 	loff_t bmp_size;
+@@ -263,6 +274,10 @@ static int splash_load_fs(struct splash_location *location, u32 bmp_load_addr)
+ 		goto out;
+ 	}
+ 
++	res = splash_select_fs_dev(location);
++	if (res)
++		goto out;
++
+ 	if (bmp_load_addr + bmp_size >= gd->start_addr_sp) {
+ 		printf("Error: splashimage address too high. Data overwrites U-Boot and/or placed beyond DRAM boundaries.\n");
+ 		res = -EFAULT;
+@@ -317,7 +332,7 @@ static struct splash_location *select_splash_location(
+ }
+ 
+ #ifdef CONFIG_FIT
+-static int splash_load_fit(struct splash_location *location, u32 bmp_load_addr)
++static int splash_load_fit(struct splash_location *location, ulong bmp_load_addr)
+ {
+ 	int res;
+ 	int node_offset;
+@@ -337,7 +352,7 @@ static int splash_load_fit(struct splash_location *location, u32 bmp_load_addr)
+ 	if (res < 0)
+ 		return res;
+ 
+-	img_header = (struct image_header *)bmp_load_addr;
++	img_header = (struct image_header *)(uintptr_t)bmp_load_addr;
+ 	if (image_get_magic(img_header) != FDT_MAGIC) {
+ 		printf("Could not find FDT magic\n");
+ 		return -EINVAL;
+@@ -347,7 +362,7 @@ static int splash_load_fit(struct splash_location *location, u32 bmp_load_addr)
+ 
+ 	/* Read in entire FIT */
+ 	fit_header = (const u32 *)(bmp_load_addr + header_size);
+-	res = splash_storage_read_raw(location, (u32)fit_header, fit_size);
++	res = splash_storage_read_raw(location, (uintptr_t)fit_header, fit_size);
+ 	if (res < 0)
+ 		return res;
+ 
+@@ -372,7 +387,7 @@ static int splash_load_fit(struct splash_location *location, u32 bmp_load_addr)
+ 	/* Extract the splash data from FIT */
+ 	/* 1. Test if splash is in FIT internal data. */
+ 	if (!fit_image_get_data(fit_header, node_offset, &internal_splash_data, &internal_splash_size))
+-		memmove((void *)bmp_load_addr, internal_splash_data, internal_splash_size);
++		memmove((void *)(uintptr_t)bmp_load_addr, internal_splash_data, internal_splash_size);
+ 	/* 2. Test if splash is in FIT external data with fixed position. */
+ 	else if (!fit_image_get_data_position(fit_header, node_offset, &external_splash_addr))
+ 		is_splash_external = true;
+@@ -422,7 +437,7 @@ int splash_source_load(struct splash_location *locations, uint size)
+ {
+ 	struct splash_location *splash_location;
+ 	char *env_splashimage_value;
+-	u32 bmp_load_addr;
++	ulong bmp_load_addr;
+ 
+ 	env_splashimage_value = env_get("splashimage");
+ 	if (env_splashimage_value == NULL)

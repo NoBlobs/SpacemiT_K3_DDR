@@ -1,0 +1,30 @@
+diff --git a/common/miiphyutil.c b/common/miiphyutil.c
+index 194c84e7e89d1c2515e6dec34ca55283ec9801fe..392b60512c9d865239d0f1e183681b0943fa9015 100644
+--- a/common/miiphyutil.c
++++ b/common/miiphyutil.c
+@@ -31,7 +31,7 @@
+ #define debug(fmt, args...)
+ #endif /* MII_DEBUG */
+ 
+-static struct list_head mii_devs;
++static LIST_HEAD(mii_devs);
+ static struct mii_dev *current_mii;
+ 
+ /*
+@@ -56,16 +56,6 @@ struct mii_dev *miiphy_get_dev_by_name(const char *devname)
+ 	return NULL;
+ }
+ 
+-/*****************************************************************************
+- *
+- * Initialize global data. Need to be called before any other miiphy routine.
+- */
+-void miiphy_init(void)
+-{
+-	INIT_LIST_HEAD(&mii_devs);
+-	current_mii = NULL;
+-}
+-
+ struct mii_dev *mdio_alloc(void)
+ {
+ 	struct mii_dev *bus;

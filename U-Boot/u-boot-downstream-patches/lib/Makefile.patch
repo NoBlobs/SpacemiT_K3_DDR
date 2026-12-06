@@ -1,0 +1,12 @@
+diff --git a/lib/Makefile b/lib/Makefile
+index e3deb1528794f484bd3ec4d0d17ecbf634f1d881..d6be61b66bca47ca15f359b9323fb9df60f71812 100644
+--- a/lib/Makefile
++++ b/lib/Makefile
+@@ -124,6 +124,7 @@ obj-$(CONFIG_TRACE) += trace.o
+ obj-$(CONFIG_LIB_UUID) += uuid.o
+ obj-$(CONFIG_LIB_RAND) += rand.o
+ obj-y += panic.o
++obj-y += cJSON.o
+ 
+ ifeq ($(CONFIG_$(SPL_TPL_)BUILD),y)
+ # SPL U-Boot may use full-printf, tiny-printf or none at all

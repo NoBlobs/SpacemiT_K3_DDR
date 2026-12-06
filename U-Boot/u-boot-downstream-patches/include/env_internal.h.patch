@@ -1,0 +1,18 @@
+diff --git a/include/env_internal.h b/include/env_internal.h
+index f30fd6159d87b8ad282583c3c2cd55ae75548289..972e3ba7e407928c4da297d104212c637d496208 100644
+--- a/include/env_internal.h
++++ b/include/env_internal.h
+@@ -131,11 +131,13 @@ enum env_location {
+ 	ENVL_FLASH,
+ 	ENVL_MMC,
+ 	ENVL_NAND,
++	ENVL_MTD,
+ 	ENVL_NVRAM,
+ 	ENVL_ONENAND,
+ 	ENVL_REMOTE,
+ 	ENVL_SPI_FLASH,
+ 	ENVL_UBI,
++	ENVL_UFS,
+ 	ENVL_NOWHERE,
+ 
+ 	ENVL_COUNT,
