@@ -50,6 +50,7 @@ in `build/bench/` (not versioned).
 | 035 | [planb-baseline-mainline](035-planb-baseline-mainline/readme.md) | done | Plan B baseline on mainline: `SequenceCtrl` override only lands when the whole message block is rewritten in increasing order (`docsClean/06`; r77/r78 dropped, r79 ok); DevInit + LPCA only, DDRC up, reads DRAM-dependent but unstable with a 64-byte period, writes do not land, bus stalls (as `025`) |
 | 036 | [planb-rxen-stability](036-planb-rxen-stability/) | in progress | Plan B RxEn sweep by read stability (r80): reads of unwritten DRAM nearly stable at every `0x01f020` value, bus stall at `0xe80`; CSR read-back invalid (needs `0xd0000 = 0`) |
 | 037 | [comparator-live-d9daa53](037-comparator-live-d9daa53/readme.md) | done | Plan A: with the docsClean `d9daa53` contract (`b9 = ba = 1`, routing on) the PHY compare responds for the first time: `0bc = 0x1ff` (data captured), `b7`/`b8` read counts summing to 180, all lanes fail at every RdDQS tap (RxEn not trained yet) (r81) |
+| 038 | [rxen-mode0-c2f4224](038-rxen-mode0-c2f4224/readme.md) | in progress | Plan A: RxEn mode 0 runs with status 0; with the substitute burst (r82) `b7` is 0 from the first pass; with the documented bursts of `e56f1e7` (r83) dbytes 0/2/3 never match a beat in 40 coarse steps (`b7 != 0`, `b8 = 0`), gate not found; WrLvl was skipped (`0x100d`) |
 
 Scope: only DDR PMU firmware work and U-Boot patches for the free DDR
 firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in

@@ -131,6 +131,53 @@ static inline void acsm_pack_burst_1d_rdc(unsigned int cs, uint16_t out[10][4])
 }
 
 /*
+ * RxEn mode 0 slot-0 bursts (docsClean/07 e56f1e7). phase 1: 34 slots
+ * (0..33); phase 2: 36 slots (0..35, RDC #3/#4 one slot later). Rank 0 is
+ * cs = 1 (S0 0x40xx); rank 1 is cs = 2 (S0 0x80xx) with S3 |= 0x0010 on
+ * the CS-asserted slots. Returns the slot count.
+ */
+#define ACSM_RXEN_SLOTS_MAX	36u
+
+static inline unsigned int acsm_pack_rxen_burst(int phase2, unsigned int cs,
+						uint16_t out[ACSM_RXEN_SLOTS_MAX][4])
+{
+	/* phase 1 slots 10..33 (the tail, shared with phase 2 slots 12..35) */
+	static const uint16_t tail[24][4] = {
+		{ 0, 0, 0, 0x2e00 }, { 0, 0, 0, 0x0400 }, { 0, 0, 0, 0x0400 }, { 0, 0, 0, 0 },
+		{ 0, 0, 0, 0x0500 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0x0480 }, { 0, 0, 0, 0 },
+		{ 0, 0, 0, 0x0400 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0x0400 }, { 0, 0, 0, 0 },
+		{ 0, 0, 0, 0x2f00 }, { 0, 0, 0, 0 }, { 0, 0, 0, 0x0400 }, { 0, 0, 0, 0 },
+		{ 0, 0, 0, 0x0400 }, { 0, 0, 0, 0 }, { 0x407c, 0, 0, 0 }, { 0, 0, 0, 0 },
+		{ 0, 0, 0, 0 }, { 0, 0, 0, 0 }, { 0x4000, 0, 0x0001, 0 }, { 0, 0, 0, 0 },
+	};
+	static const uint16_t head1[10][4] = {
+		{ 0, 0, 0, 0 }, { 0x404c, 0xd000, 0x0001, 0 }, { 0x4050, 0, 0, 0x0400 },
+		{ 0, 0, 0, 0 }, { 0x4050, 0, 0, 0x0400 }, { 0, 0, 0, 0 },
+		{ 0x4050, 0x0003, 0, 0x0400 }, { 0, 0, 0, 0 }, { 0x4050, 0, 0, 0x0400 },
+		{ 0, 0, 0, 0 },
+	};
+	static const uint16_t head2[12][4] = {
+		{ 0, 0, 0, 0 }, { 0x404c, 0xd000, 0x0001, 0 }, { 0x4050, 0, 0, 0x0400 },
+		{ 0, 0, 0, 0 }, { 0x4050, 0, 0, 0x0400 }, { 0, 0, 0, 0 },
+		{ 0, 0, 0, 0x0400 }, { 0x4050, 0x0003, 0, 0 }, { 0, 0, 0, 0x0400 },
+		{ 0x4050, 0, 0, 0 }, { 0, 0, 0, 0x0400 }, { 0, 0, 0, 0 },
+	};
+	unsigned int nh = phase2 ? 12u : 10u, n = nh + 24u, e, k;
+
+	for (e = 0; e < n; e++) {
+		const uint16_t *src = e < nh ? (phase2 ? head2[e] : head1[e]) : tail[e - nh];
+
+		for (k = 0; k < 4; k++)
+			out[e][k] = src[k];
+		if ((out[e][0] & 0xc000u) == 0x4000u && cs == 2u) {
+			out[e][0] = (uint16_t)((out[e][0] & 0x3fffu) | 0x8000u);
+			out[e][3] |= 0x0010u;
+		}
+	}
+	return n;
+}
+
+/*
  * CSR[0x020027] burst repeat count (docsClean/07 BitTimeControl contract).
  */
 static inline uint16_t acsm_repeat_20027(uint8_t msg_misc, uint8_t bit_time_ctrl,
@@ -158,5 +205,7 @@ int acsm_mrw_burst(uint8_t ps, uint8_t shift, unsigned int cs,
 unsigned int acsm_load_burst_p0(uint8_t ps, unsigned int cs);
 unsigned int acsm_load_burst_1d_rdc(unsigned int cs);
 unsigned int acsm_load_burst_1d_rdc_ps(uint8_t ps, unsigned int cs);
+unsigned int acsm_load_rxen_burst(uint8_t ps, int phase2, unsigned int cs,
+				  unsigned int *nslots);
 
 #endif

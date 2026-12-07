@@ -165,3 +165,14 @@ unsigned int acsm_load_burst_1d_rdc_ps(uint8_t ps, unsigned int cs)
 	acsm_pack_burst_1d_rdc(cs, buf);
 	return acsm_write_verified(ps, ACSM_BURST_ENTRY, &buf[0][0], 40);
 }
+
+/* RxEn mode 0 slot-0 burst (verified write; the contract writes it ungated) */
+unsigned int acsm_load_rxen_burst(uint8_t ps, int phase2, unsigned int cs,
+				  unsigned int *nslots)
+{
+	uint16_t buf[ACSM_RXEN_SLOTS_MAX][4];
+	unsigned int n = acsm_pack_rxen_burst(phase2, cs, buf);
+
+	*nslots = n;
+	return acsm_write_verified(ps, 0, &buf[0][0], 4u * n);
+}

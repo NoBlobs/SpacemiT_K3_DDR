@@ -56,5 +56,25 @@ int main(void)
 	CHECK(acsm_repeat_20027(0x01, 0x03, 0) == 0x000fu);
 	CHECK(acsm_repeat_20027(0x05, 0x03, 1) == 0x0000u);
 
+	{
+		uint16_t rb[ACSM_RXEN_SLOTS_MAX][4];
+
+		/* docsClean/07 e56f1e7 RxEn mode 0 slot-0 bursts */
+		CHECK(acsm_pack_rxen_burst(0, 1, rb) == 34);
+		CHECK(rb[1][0] == 0x404cu && rb[1][1] == 0xd000u && rb[1][2] == 1u && rb[1][3] == 0);
+		CHECK(rb[6][0] == 0x4050u && rb[6][1] == 3u && rb[6][3] == 0x0400u);
+		CHECK(rb[10][3] == 0x2e00u && rb[16][3] == 0x0480u && rb[22][3] == 0x2f00u);
+		CHECK(rb[28][0] == 0x407cu && rb[32][0] == 0x4000u && rb[32][2] == 1u);
+		CHECK(rb[33][0] == 0 && rb[33][3] == 0);
+		CHECK(acsm_pack_rxen_burst(0, 2, rb) == 34);
+		CHECK(rb[1][0] == 0x804cu && rb[1][3] == 0x0010u && rb[6][3] == 0x0410u);
+		CHECK(rb[28][3] == 0x0010u && rb[32][3] == 0x0010u && rb[10][3] == 0x2e00u);
+		CHECK(acsm_pack_rxen_burst(1, 2, rb) == 36);
+		CHECK(rb[6][0] == 0 && rb[6][3] == 0x0400u);
+		CHECK(rb[7][0] == 0x8050u && rb[7][1] == 3u && rb[7][3] == 0x0010u);
+		CHECK(rb[9][0] == 0x8050u && rb[9][3] == 0x0010u);
+		CHECK(rb[12][3] == 0x2e00u && rb[30][0] == 0x807cu && rb[34][0] == 0x8000u);
+	}
+
 	CHECK_DONE("test_acsm");
-}
+}	

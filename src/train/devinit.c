@@ -16,7 +16,7 @@
  *            3.7 period latch and frequency buckets;
  *   phase 6  6.1 ACSM dividers and one-shot NOP flush, block disable;
  *            6.2 MemResetL release and the one-shot MRW burst;
- *            6.3 lane state, channel commit, 0x01<d>00c/00d = 0x001e, 0x000a4;
+ *            6.3 lane state, channel commit, DQ swizzle saved and set to identity;
  *                0x2006e = 0 and the restore of 0x20011, 0x01<r>0a3,
  *                0x20072/73, 0x90808/13 run later, in devinit_epilogue(),
  *                after every training stage (docsClean 34dc559).
@@ -684,8 +684,9 @@ static int devinit_phase6_2(struct devinit *d)
 /* state the post-training epilogue restores (set at the end of DevInit) */
 static struct {
 	uint8_t pending, ps, nranks, cs_a, cs_b, ver;
-	uint16_t cal_ctrl;
+	uint16_t cal_ctrl, r20009;
 	uint16_t a3[MAX_RANKS];
+	uint16_t swz[4][8];	/* DQ bit swizzle 0x01<d>080..087 */
 } epi;
 
 static void devinit_phase6_3(struct devinit *d)
@@ -704,12 +705,19 @@ static void devinit_phase6_3(struct devinit *d)
 	 * 0x000f during the stages. Save what the epilogue needs.
 	 */
 	if (!MB_GET(Quickboot)) {
+		unsigned int db, i;
+
 		/*
-		 * Write-leveling start value (docsClean 34dc559: DevInit sets
-		 * 0x01<d>00c/00d = 0x001e; the step is not given yet, AF1).
+		 * docsClean c2f4224: save the DQ bit swizzle and program the
+		 * identity 0..7 for the training stages; the epilogue restores
+		 * it. (0x01<d>00c/00d are not written by DevInit: they come
+		 * from the WCK2DQI oscillator in WrDq.)
 		 */
-		csr_wr(BCAST_CSR(0x00c), 0x001e);
-		csr_wr(BCAST_CSR(0x00d), 0x001e);
+		for (db = 0; db < 4; db++)
+			for (i = 0; i < 8; i++) {
+				epi.swz[db][i] = csr_rd(RANK_CSR(db, 0x080 + i));
+				csr_wr(RANK_CSR(db, 0x080 + i), (uint16_t)i);
+			}
 		epi.pending = 1;
 		epi.ps = d->ps;
 		epi.cal_ctrl = d->cal_ctrl;
@@ -720,28 +728,42 @@ static void devinit_phase6_3(struct devinit *d)
 		epi.cs_b = d->c->cs_b;
 		epi.ver = d->ver;
 	}
-	csr_wr(0x000a4, 1);
+	/* 0x000a4 = 1 belongs to the WCK2DQI/WCK2DQO oscillator, not DevInit (c2f4224) */
 	report_state(d, 0x63);
 }
 
-/* Global post-training epilogue (docsClean/07 Step 6.3 as of 34dc559). */
+/*
+ * Global post-training epilogue (docsClean/07 Step 6.3 as of e56f1e7).
+ * Not done yet: item 1, the per-rank re-emission of the final MRs and the
+ * CAS(WS_OFF) / PDE / DES flush.
+ */
 void devinit_epilogue(void)
 {
-	unsigned int r;
+	unsigned int r, db, i;
 
 	if (!epi.pending)
 		return;
 	epi.pending = 0;
+	/* item 1 */
 	csr_wr(0x2006e, 0);
+	/* item 2 (Quickboot == 0) */
+	csr_wr(0x20072, epi.cs_a);
+	csr_wr(0x20073, epi.cs_b);
 	csr_wr(CSR_CAL_CTRL + epi.ps, epi.cal_ctrl);
 	for (r = 0; r < epi.nranks; r++)
 		csr_wr(RANK_CSR(r, 0x0a3), epi.a3[r]);
-	csr_wr(0x20072, epi.cs_a);
-	csr_wr(0x20073, epi.cs_b);
 	if (epi.ver >= 8) {
 		csr_wr(0x90808, (uint16_t)((csr_rd(0x20314) << 8) | 1));
 		csr_wr(0x90813, (uint16_t)((csr_rd(0x20315) << 8) | 1));
 	}
+	/* item 3: compare block off; the channel masks are already final */
+	csr_wr(BCAST_CSR(0x0b3), 0);
+	csr_wr(BCAST_CSR(0x0b4), 0);
+	/* item 4: DQ bit swizzle */
+	for (db = 0; db < 4; db++)
+		for (i = 0; i < 8; i++)
+			csr_wr(RANK_CSR(db, 0x080 + i), epi.swz[db][i]);
+	csr_wr(0x2f009 + epi.ps, epi.r20009);
 }
 
 /*
@@ -1098,6 +1120,8 @@ enum train_status stage_devinit(struct train_ctx *c)
 	report_state(&d, 0x00);
 	if (MB_GET(Quickboot))
 		return quickboot_run(&d);
+	/* saved before DevInit, restored by the epilogue (docsClean e56f1e7) */
+	epi.r20009 = csr_rd(0x20009 + d.ps);
 	if (devinit_phase0(&d))
 		return TRAIN_FAIL;
 	devinit_phase1(&d);

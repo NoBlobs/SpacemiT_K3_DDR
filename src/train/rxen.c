@@ -24,6 +24,209 @@ static uint16_t rxen_encode_aa(unsigned int step)
 	return (uint16_t)((coarse << 10) | (fine << 5));
 }
 
+static void rxen_sticky_clear_init(uint32_t pb)
+{
+	static const uint16_t seq[5] = { 0x0000, 0x01ff, 0x03ff, 0x01ff, 0x0000 };
+	unsigned int i;
+
+	for (i = 0; i < 5; i++)
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), seq[i]);
+}
+
+static void rxen_sticky_clear(uint32_t pb)
+{
+	csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0x03ffu);
+	csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0);
+}
+
+static void rxen_commit_triad(void)
+{
+	csr_wr(0x20028u, 1);
+	csr_wr(0x2f0a5u, 1);
+	csr_wr(0x2f077u, 0);
+}
+
+/* +0x20 fine step of 0x01<d>0aa (fine [5:0], coarse [15:10]), carry to coarse */
+static uint16_t aa_fine_step(uint16_t aa)
+{
+	uint16_t n = (uint16_t)(aa + 0x20u);
+
+	return (n & 0x03c0u) ? (uint16_t)(aa - 0x20u + 0x0400u) : n;
+}
+
+static void aa_step_all(uint32_t pb)
+{
+	unsigned int d;
+
+	for (d = 0; d < 4; d++)
+		csr_wr(DB_CSR(pb, d, 0, 0xaa), aa_fine_step(csr_rd(DB_CSR(pb, d, 0, 0xaa))));
+}
+
+/*
+ * RxEn mode 0 (MR20_A0[1:0] != 0, the K3 path), docsClean/07 e56f1e7
+ * "complete register sequence", with the slot-0 bursts of phases 1 and 2.
+ * The bursts go through the verified (gated) SRAM write of experiment 020.
+ */
+static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps,
+				    uint8_t shift)
+{
+	static const uint8_t pat_ma[4] = { 33, 34, 31, 32 };
+	static const uint8_t pat_op[4] = { 0, 0, 0, 0 };
+	uint8_t tmp_ma[3] = { 10, 46, 18 };
+	uint8_t tmp_op[3] = { 0x59, 0x00, (uint8_t)(mb_rd8(MB_MR18_A0) | 0x10u) };
+	uint32_t polls = 0;
+	unsigned int r, d, l, s, pass, n1, n2;
+
+	/* 1. routing and pattern generator */
+	csr_wr(0x3f084u, 0);
+	csr_wr(DB_CSR(pb, 0xf, 0, 0x0a), 0);
+	csr_wr(0x2002au + ps, 1);
+	csr_wr(0x20041u + ps, 1);
+	for (s = 0x61; s <= 0x64; s++)
+		csr_wr(0x70000u | s, 0);
+	for (l = 0; l < NLANES; l++)
+		for (s = 0x24; s <= 0x2b; s++)
+			csr_wr(0x70000u | (l << 8) | s, 0);
+
+	/* 3. temporary MRs, then the pattern MRs */
+	if (acsm_mrw_burst(ps, shift, 3, tmp_ma, tmp_op, 3, &polls) ||
+	    acsm_mrw_burst(ps, shift, 3, pat_ma, pat_op, 4, &polls)) {
+		log_words(0, LOG_ID_ASSERT, 3, __LINE__, polls, csr_rd(0x20021u));
+		return TRAIN_FAIL;
+	}
+
+	for (r = 0; r < 2; r++) {
+		uint16_t aa[4], p1[4], p2[4], p3[4], cm[4];
+		uint32_t b7b8 = 0;
+		uint8_t hist[4] = { 0xff, 0xff, 0xff, 0xff };
+		unsigned int done = 0, bad;
+
+		if (!(c->cs_a & (1u << r)) && !(c->cs_b & (1u << r)))
+			continue;
+		/* 2. the 16-entry setup table */
+		csr_wr(0x2f059u, 0x0003);
+		csr_wr(DB_CSR(pb, 0xf, 0xf, 0xb5), 0);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xb5), 1);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xb3), 0);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xb4), 0);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xb0), 0x0030);
+		csr_wr(0x7f060u, 0x0001);
+		csr_wr(0x7f065u, 0x01ff);
+		csr_wr(0x7ff26u, 0);
+		csr_wr(0x7ff27u, 0);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 0x0182);
+		csr_wr(DB_CSR(pb, 0xf, 0xf, 0xaa), 0x0800);
+		csr_wr(DB_CSR(pb, 0xf, 0xf, 0xbe), 0);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xbe), 1);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xa7), 0x0200);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xa2), 0x0002);
+		rxen_sticky_clear_init(pb);
+		csr_wr(0x20079u, 1);
+		csr_wr(0x20079u, 0);
+
+		/* 4. phase 1: preamble sync, burst slots 0..33 */
+		bad = acsm_load_rxen_burst(ps, 0, 1u << r, &n1);
+		if (bad) {
+			log_words(0, LOG_ID_ASSERT, 3, __LINE__, r, bad);
+			return TRAIN_FAIL;
+		}
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xb9), 1);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xba), 1);
+		if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0x0060, shift, &polls))
+			goto acsm_fail;
+		for (d = 0; d < 4; d++)
+			p1[d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
+		aa_step_all(pb);
+		if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0, shift, &polls))
+			goto acsm_fail;
+		rxen_sticky_clear(pb);
+
+		/* 5. phase 2: coarse gate search, 3 consecutive b7 == 0; slots 0..35 */
+		bad = acsm_load_rxen_burst(ps, 1, 1u << r, &n2);
+		if (bad) {
+			log_words(0, LOG_ID_ASSERT, 3, __LINE__, r, bad);
+			return TRAIN_FAIL;
+		}
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xb3), 0x01ff);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xb4), 0x01ff);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 0x0081);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xb0), 0x0030);
+		for (pass = 0; pass < 40 && done != 0xfu; pass++) {
+			if (acsm_run_oneshot(ps, 0, (uint16_t)(n2 - 1u), 0, shift, &polls))
+				goto acsm_fail;
+			if (pass < 16)
+				b7b8 |= (uint32_t)(csr_rd(DB_CSR(pb, 0, 0, 0xb7)) != 0) << pass |
+					(uint32_t)(csr_rd(DB_CSR(pb, 0, 0, 0xb8)) != 0) << (16 + pass);
+			for (d = 0; d < 4; d++) {
+				if (done & (1u << d))
+					continue;
+				hist[d] = (uint8_t)((hist[d] << 1) |
+						    (csr_rd(DB_CSR(pb, d, 0, 0xb7)) != 0));
+				if (hist[d] & 0x07u)
+					csr_wr(DB_CSR(pb, d, 0, 0xaa),
+					       (uint16_t)(csr_rd(DB_CSR(pb, d, 0, 0xaa)) + 0x400u));
+				else
+					done |= 1u << d;
+			}
+			rxen_sticky_clear(pb);
+		}
+		for (d = 0; d < 4; d++)
+			p2[d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
+
+		/* 6. phase 3: offset, fine settle, commit */
+		for (d = 0; d < 4; d++)
+			csr_wr(DB_CSR(pb, d, 0, 0xaa), (uint16_t)(p2[d] + 0x800u));
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xb3), 0);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xb4), 0);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xb0), 0);
+		aa_step_all(pb);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xb5), 0);
+		for (d = 0; d < 4; d++)
+			csr_wr(DB_CSR(pb, d, 0, 0xb5), 1);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 0x0081);
+		if (acsm_run_oneshot(ps, 0, (uint16_t)(n2 - 1u), 0x0040, shift, &polls))
+			goto acsm_fail;
+		for (d = 0; d < 4; d++) {
+			uint16_t v;
+
+			aa[d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
+			p3[d] = aa[d];
+			v = (uint16_t)(((aa[d] >> 4) & 0x0fc0u) + (aa[d] & 0x03ffu));
+			cm[d] = v > 0x80u ? (uint16_t)(v - 0x80u) : 0;
+			csr_wr(DB_CSR(pb, d, 0, 0x20u + r), cm[d]);
+		}
+		rxen_commit_triad();
+		/*
+		 * tag 0x380 | rank: passes, b7 history, per dbyte phase 2/3 aa and
+		 * the commit; tag 0x390 | rank: dbyte 0 phase-1 aa, b7/b8 != 0 per
+		 * phase-2 pass (bits 0..15 / 16..31), phase-1 aa of dbytes 1..3
+		 */
+		log_words(0, LOG_ID_ASSERT, 5, 0x390u | r, p1[0], b7b8,
+			  ((uint32_t)p1[1] << 16) | p1[2], p1[3]);
+		log_words(0, LOG_ID_ASSERT, 11, 0x380u | r, (pass << 16) | done,
+			  (uint32_t)hist[0] | ((uint32_t)hist[1] << 8) |
+			  ((uint32_t)hist[2] << 16) | ((uint32_t)hist[3] << 24),
+			  ((uint32_t)p2[0] << 16) | p3[0], cm[0],
+			  ((uint32_t)p2[1] << 16) | p3[1], cm[1],
+			  ((uint32_t)p2[2] << 16) | p3[2], cm[2],
+			  ((uint32_t)p2[3] << 16) | p3[3], cm[3]);
+	}
+
+	/* teardown */
+	csr_wr(DB_CSR(pb, 0xf, 0, 0xa7), 0);
+	csr_wr(DB_CSR(pb, 0xf, 0, 0xa2), 0x0020);
+	csr_wr(DB_CSR(pb, 0xf, 0, 0xa2), 0);
+	csr_wr(0x2f059u, 0);
+	csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 0);
+	csr_wr(0x3f084u, 1);
+	csr_wr(DB_CSR(pb, 0xf, 0, 0x0a), 1);
+	return TRAIN_OK;
+
+acsm_fail:
+	log_words(0, LOG_ID_ASSERT, 3, __LINE__, polls, csr_rd(0x20021u));
+	return TRAIN_FAIL;
+}
+
 enum train_status stage_rxen(struct train_ctx *c)
 {
 	static const uint8_t pat_ma[4] = { 33, 34, 31, 32 };
@@ -36,6 +239,9 @@ enum train_status stage_rxen(struct train_ctx *c)
 	uint8_t mr20_bit0 = mb_rd8(MB_MR20_A0) & 1u;
 	unsigned int r, l, d, s;
 	uint32_t polls = 0;
+
+	if (mb_rd8(MB_MR20_A0) & 3u)
+		return rxen_mode0(c, pb, ps, shift);
 
 	/* Ensure PLL clock mode and pattern generator setup */
 	csr_wr(0x200f8u, 0);
