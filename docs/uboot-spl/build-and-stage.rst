@@ -3,18 +3,61 @@
 Build and stage
 ===============
 
+Apply the patches on a clean checkout of the pinned commit (never on top of
+an earlier apply, no local branches in the submodule); the exact list and
+order is in ``U-Boot/u-boot-upstream-patches/README.md``:
+
 .. code-block:: sh
 
-   make                          # PMU firmware images in build/<fw>/
-   make fsbl FW=probe            # FSBL with the probe firmware
-   tools/bench.sh build/fsbl-probe/FSBL.bin probe-run   # stage + log
+   cd U-Boot/u-boot-upstream
+   git am --abort 2>/dev/null
+   git checkout -f --detach 3257d2b37be
+   git clean -fd
+   git am ../u-boot-upstream-patches/patches-community/...   # see the README
+   git am ../u-boot-upstream-patches/patches-ddr/000[1-4]*.patch
+   # ufs, usb, video as needed; for the quickboot experiments:
+   find ../u-boot-upstream-patches/patches-experimental -name '*.patch' | sort | xargs -n1 git apply
 
-``tools/build_fsbl.sh`` builds U-Boot **in tree** (the vendor packaging in
-``board/spacemit/k3/config.mk`` only supports in-tree builds), merges the
-fragment, sets ``K3_DDR_LP5_FREE_FW_PREFIX`` and copies ``FSBL.bin``,
-``.config``, the U-Boot revision and SHA-256 sums to ``build/fsbl-<fw>/``.
+Build out of tree, with the ARC toolchain in ``PATH`` (the U-Boot build
+compiles the PMU firmware from ``src/``):
 
-Host toolchain notes
-   ``riscv64-linux-gnu-`` cross compiler. U-Boot host tools use the OpenSSL
-   ENGINE API removed in OpenSSL 4; the script uses the ``openssl-3``
-   compatibility package (``/usr/include/openssl-3``, ``/usr/lib/openssl-3``).
+.. code-block:: sh
+
+   export PATH="$(realpath ../../tools/toolchain/arc_gnu_prebuilt_elf32_le_linux_install/arc-multilib-elf32/bin):$PATH"
+   O=../../build/uboot-ddr-test
+   make ARCH=riscv CROSS_COMPILE=riscv64-linux-gnu- O=$O DTC=/usr/bin/dtc spacemit_k3_defconfig
+   scripts/kconfig/merge_config.sh -m -O $O $O/.config ../configs/k3_freeqb_storage_upstream.config
+   make ARCH=riscv CROSS_COMPILE=riscv64-linux-gnu- O=$O DTC=/usr/bin/dtc olddefconfig < /dev/null
+   make ARCH=riscv CROSS_COMPILE=riscv64-linux-gnu- O=$O DTC=/usr/bin/dtc BINMAN_ALLOW_MISSING=1 -j$(nproc) < /dev/null
+
+Notes
+   ``DTC=/usr/bin/dtc`` uses the system pylibfdt (no ``swig``).
+   ``BINMAN_ALLOW_MISSING=1`` lets binman finish without OpenSBI when only
+   the SPL is needed; for ``u-boot.itb`` build ``fw_dynamic.bin`` from
+   ``U-Boot/opensbi-upstream``. Always pass ``< /dev/null``: a Kconfig value
+   without a default otherwise prompts forever. Run ``make check && make
+   test`` in the repository root first: the firmware in the image is built
+   from the same ``src/``.
+
+Outputs
+   ``$O/spl/u-boot-spl-mkimage.bin`` — the BootROM image (``mkimage -T
+   smtimage``), staged over FDL like the old ``FSBL.bin``;
+   ``$O/u-boot.itb`` — U-Boot proper with OpenSBI, for the second stage.
+
+Stage
+   SPL only, with the serial log and mailbox decoding:
+
+   .. code-block:: sh
+
+      SERIAL_PORT=/dev/ttyUSB1 tools/bench.sh build/uboot-ddr-test/spl/u-boot-spl-mkimage.bin <run> 60 "halting|U-Boot 20"
+
+   Full chain over USB (BootROM → SPL fastboot → U-Boot proper):
+   ``tools/fastboot_chain.py`` (``U-Boot/logs/spl-fastboot-uboot``). Every
+   run needs a power cycle into FDL first (:doc:`../hardware/board-access`).
+
+Host toolchain
+   ``riscv64-linux-gnu-`` cross compiler for U-Boot; ``arc-elf32-`` from
+   ``tools/toolchain/`` for the PMU firmware.
+
+The old ``make fsbl`` target and ``tools/build_fsbl.sh`` build the SpacemiT
+tree (:doc:`spacemit-tree`).

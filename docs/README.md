@@ -12,7 +12,7 @@ Sphinx. It complements, and never modifies, the clean-room specification in
 docs/
 ├── index.rst            entry point and evidence labels
 ├── hardware/            the K3 DDR hardware as the firmware sees it
-├── uboot-spl/           role of the vendor U-Boot SPL and our changes to it
+├── uboot-spl/           role of the mainline U-Boot SPL and our patches to it
 ├── firmware/            implementation of the free PMU firmware
 ├── conf.py              Sphinx configuration (Read the Docs theme)
 ├── Makefile             build entry points
@@ -22,7 +22,7 @@ docs/
 | Part | Contents |
 |---|---|
 | `hardware/` | System architecture, address views, DDRC/DPLL, PMU core (BCRs, RTC), message block, mailbox, PHY CSR map, results/persistence, bench access to the board. Restates and extends `docsClean/` with our measurements. |
-| `uboot-spl/` | What the SPL does around the PMU run, the Kconfig options and code changes on the `k3-free-ddr-fw` branch of `u-boot_SpacemiT_K3`, the host mailbox receiver, how to build and stage `FSBL.bin`. |
+| `uboot-spl/` | What the mainline SPL (community K3 DDR driver) does around the PMU run, our `patches-ddr` and `patches-experimental`, the host mailbox receiver, how to build and stage `u-boot-spl-mkimage.bin`; the earlier SpacemiT 2022.10 integration as a record. |
 | `firmware/` | Toolchain and flags, memory layout, runtime (startup, exceptions, timer), PMU mailbox, streaming IDs, DevInit, training engine and stages, quickboot, verification and the clean-room record. |
 
 ### Evidence labels

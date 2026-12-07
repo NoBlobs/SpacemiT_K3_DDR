@@ -4,9 +4,10 @@ Experiment firmwares
 ====================
 
 Besides ``train``, the build produces small firmwares used to learn about the
-hardware. They run with the SPL fragment ``configs/k3_freefw_probe.config`` (or
-a dedicated one), which stops the SPL after the PMU run without activating the
-DDRC:
+hardware. They run on the SpacemiT tree (:doc:`../uboot-spl/spacemit-tree`;
+the stop-after-PMU hooks are not ported to mainline yet) with the SPL fragment
+``configs/k3_freefw_probe.config`` (or a dedicated one), which stops the SPL
+after the PMU run without activating the DDRC:
 
 .. code-block:: sh
 

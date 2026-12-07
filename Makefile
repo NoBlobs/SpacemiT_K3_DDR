@@ -6,7 +6,8 @@
 #   make [CROSS_COMPILE=arc-elf32-]   build all firmware images
 #   make check                         audit ELF images (docsClean BR-10)
 #   make test                          native unit tests
-#   make fsbl [FW=probe|train]         build vendor U-Boot FSBL with that firmware
+#   make fsbl [FW=probe|train]         build the legacy SpacemiT-tree FSBL with that
+#                                      firmware (mainline: docs/uboot-spl/build-and-stage.rst)
 
 TOOLCHAIN_DIRS := $(wildcard $(CURDIR)/tools/toolchain/*/bin $(CURDIR)/tools/toolchain/*/*/bin \
 	/opt/zephyr-sdk*/gnu/arc-zephyr-elf/bin \
@@ -27,7 +28,7 @@ NM      := $(CROSS_COMPILE)nm
 PYTHON  ?= python3 -I
 HOSTCC  ?= gcc
 
-UBOOT_DIR ?= /home/thalles/0-git/NoBlobs/u-boot_SpacemiT_K3
+UBOOT_DIR ?= $(abspath ../u-boot_SpacemiT_K3)
 FW        ?= train
 
 B := build

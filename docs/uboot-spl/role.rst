@@ -3,31 +3,45 @@
 Role of the SPL in this project
 ===============================
 
-All DDR code lives in ``drivers/ddr/spacemit/k3/``. Per controller,
-``init_snps_lp5_ddrc()`` (``lpddr5_init.c``) does:
+The K3 DDR driver of mainline U-Boot lives in ``drivers/ram/spacemit/k3/``
+(community DDR series; SPL only, ``SPL_SPACEMIT_K3_DDR``). The board code
+(``board/spacemit/k3/spl.c``) reads the DDR part number from the EEPROM and
+probes the ``UCLASS_RAM`` device; ``k3_ddr_probe()`` (``k3_ddr.c``) maps
+both controllers, their ``cfg`` and PHY windows, picks the profile of the
+part (``k3_ddr_profile.c``), finds the PMU images placed by binman and runs
+``k3_ddr_lpddr5_init()`` (``k3_ddr_lpddr5.c``). Per controller:
 
-#. DDRC timing/DFI/address-map setup, DCLK release, ``dfimisc = 0x00010014``;
-#. ``phyinit_lp5_pre_training()``: applies the PHY tables
-   ``lp5_pre_train_table[]`` with topology and I/O overrides
-   (``lpddr_training_table_init()`` in ``lpddr_common.c``). One entry of that
-   list is the PMU IMEM image (index ``0x50000``) and another is the DMEM table
-   at ``0x58000`` (message block + parameter area). Then it clears
-   ``0x584d2``–``0x5ffff``;
-#. ``pwrctl |= 1 << 11``, mux = 1, ``MICRO_RESET`` 9, 1, 0;
-#. ``major_message_all()`` until ``0x07``;
-#. ``MICRO_RESET = 1``, mux = 0, ``phyinit_lp5_training()`` (post-run table),
-   ``save_snps_ddrc_training_result()`` (message, ``phypara``, ACSM);
-#. DDRC activation and port enable.
+#. ``k3_lpddr5_ctrl_init()``: DDR PLL and clock (``k3_ddr_clock_init()``,
+   ``k3_ddr_ctrl.c``), DDRC timing/DFI/ports, system address regions,
+   address map, controller pre-training state;
+#. ``k3_lpddr5_phy_train()``:
 
-``spacemit_ddr_probe()`` (``ddr_init.c``) picks quickboot vs. training, runs
-both controllers, then ``test_pattern()`` on DRAM.
+   * ``k3_ddr_lpddr5_phy_init_table`` with the topology overrides;
+   * ``k3_ddr_phy_load_imem()``: the ``lpddr5_imem.bin`` image to PMU IMEM
+     (CSR index ``0x50000``);
+   * ``k3_ddr_phy_zero_dmem()``, then ``k3_ddr_lpddr5_pre_train_table``
+     (message block and parameter area from ``0x58000``);
+   * with ``patches-ddr``: ``k3_ddr_phy_load_dmem()``, the optional
+     ``lpddr5_dmem.bin`` image at ``0x5a000`` (ARC ``0x80004000``), after
+     the table, which ends at ``0x584d2``;
+   * ``pwrctl |= 1 << 11``, PMU start, ``k3_ddr_phy_wait_training()``
+     (:doc:`mailbox-host`), PMU halt;
+   * ``k3_ddr_lpddr5_post_train_table`` with the post-training overrides;
+
+#. ``k3_lpddr5_ctrl_enable()``: DDRC activation and port enable.
+
+Then the SPL reports the size (2 × part size, base ``0x100000000``) and
+loads the next stage. There is no saved-result persistence and no
+quickboot path in mainline yet; the development quickboot of this project
+is in :doc:`quickboot-host`.
 
 What the host tables write
 --------------------------
 
-``tools/spl_tables.py`` extracts, from the GPL table sources, the PHY CSR writes
-of the host tables (skipping the IMEM/DMEM images). For dual-rank x16 at
-6400 MT/s:
+``tools/spl_tables.py`` extracts the PHY CSR writes of the host tables
+(skipping the IMEM/DMEM images). Counted on the SpacemiT 2022.10 sources,
+from which the mainline ``k3_ddr_lpddr5_tables.c`` is derived (not yet
+re-counted there), for dual-rank x16 at 6400 MT/s:
 
 * **pre-training** (``lp5_pre_train_table`` + ``phy_override_pre_seq_lp5_drank_x16_6400``):
   457 registers — group ``0x01`` 324, ``0x02`` 52, ``0x03`` 56, ``0x0c`` 14,
@@ -43,5 +57,7 @@ So the mission-mode ACSM program is supplied by the host after training; during
 the PMU run the ACSM SRAM still holds power-on data.
 
 What we do **not** use
-   the vendor PMU firmware arrays (``lp5_training_fw*``, ``lp5_quickboot_*``):
-   never opened, excluded from the build in free-firmware mode.
+   the SpacemiT PMU firmware images (``lp5_training_fw*``,
+   ``lp5_quickboot_*``, a vendor ``lpddr5_imem.bin``): never opened. The
+   binman blob ``lpddr5_imem.bin`` is always this project's image, built by
+   the U-Boot build or supplied as an external file (:doc:`integration`).

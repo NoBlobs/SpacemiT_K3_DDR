@@ -34,9 +34,10 @@ DFE/DCA, four margins per rank, ``QBPll*``.
 What the SPL writes there
 -------------------------
 
-The vendor SPL fills ``0x58000``–``0x584d1`` from its table ``training_table_54``
-and patches a few fields (PDDS ``0x58031``/``0x58032``, 2D enable ``0x58067``).
-Values seen by the PMU [:exp:`001`]: ``MsgMisc = 0x01``, ``Pstate`` byte ``0x30``
+The SPL fills ``0x58000``–``0x584d1`` from its pre-training table
+(``k3_ddr_lpddr5_pre_train_table`` in mainline, ``training_table_54`` in the
+SpacemiT tree) and patches a few fields (PDDS ``0x58031``/``0x58032``, 2D
+enable ``0x58067``). Values seen by the PMU on the SpacemiT tree [:exp:`001`]: ``MsgMisc = 0x01``, ``Pstate`` byte ``0x30``
 (meaning unknown), ``DRAMFreq = 0x1900``, ``DfiFreqRatio = 4``,
 ``Train2DMisc = 0x0004``, ``SequenceCtrl = 0x125f`` (bits 0–4, 6, 9, 12),
 ``HdtCtrl = 4``, ``DFIMRLMargin = 1``, ``CATrainOpt = 0x8b``, ``X8Mode = 0``,

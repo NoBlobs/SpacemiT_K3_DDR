@@ -7,13 +7,15 @@ Free (GPL-2.0-or-later, GNU C11) LPDDR5 training and quickboot firmware for the
 embedded **ARCv2/EM** microcontroller (**PMU**) inside the DDR PHY of the
 **SpacemiT K3** RISC-V SoC.
 
-During early boot the vendor U-Boot SPL configures the two DDR controllers
+During early boot the U-Boot SPL configures the two DDR controllers
 (**DDRC0** at `0xcb000000`, **DDRC1** at `0xcc000000`) and their clocks, loads a
 firmware image into the PHY PMU instruction memory (**IMEM**, host CSR index
 `0x50000`), fills a 320-byte **message block** in data memory (**DMEM**, host CSR
 index `0x58000`) and releases the PMU (`MICRO_RESET = 9 -> 1 -> 0`). Until now the
 PMU programs shipped for the K3 were **proprietary binary blobs**. This project
-replaces them with free software written from a clean-room specification.
+replaces them with free software written from a clean-room specification,
+and runs it in the SPL of **mainline U-Boot** (community K3 DDR driver plus
+our patches in [U-Boot/](U-Boot/README.md)), with no SpacemiT blob.
 
 ## Clean-room process
 
@@ -26,7 +28,8 @@ replaces them with free software written from a clean-room specification.
    - [docsClean/](docsClean/README.md);
    - public JEDEC LPDDR5 specifications (JESD209-5) and DRAM datasheets;
    - public **ARCv2/EM** ISA and GNU toolchain documentation;
-   - public U-Boot SPL sources and device trees for the K3 (excluding the arrays
+   - public U-Boot SPL sources and device trees for the K3 — mainline U-Boot
+     and the community K3 series, and the SpacemiT tree (excluding the arrays
      that embed the proprietary PMU firmware);
    - public open-source code of other SoCs that use the same Synopsys DWC
      LPDDR4/5 PHY (for example NXP i.MX U-Boot and TF-A), **only** for host-side
@@ -39,7 +42,7 @@ firmware. New findings go to [docs/](docs/index.rst) (project documentation) wit
 raw evidence in [logsRefs/](logsRefs/README.md); `docsClean/` is never modified.
 
 ```
-docsClean/ (read-only spec) ──> src/ (free PMU firmware) ──> U-Boot SPL (loads it)
+docsClean/ (read-only spec) ──> src/ (free PMU firmware) ──> mainline U-Boot SPL (loads it)
                                       │
             docs/ (rst) <── logsRefs/NNN-experiment/ <── bench experiments
 ```
@@ -63,6 +66,7 @@ src/         ARCv2/EM PMU firmware (GNU C11 + ARC assembly)
   probe/     M1 probe firmware (ISA/BCR, RTC, PHY signature)
   train/     full-training firmware
 tools/       generators, image packer, ELF audit, bench helpers
+U-Boot/      mainline U-Boot and OpenSBI submodules, our K3 patches, configs, logs
 tests/       native (host gcc) unit tests
 docs/        project documentation (reStructuredText): hardware, U-Boot SPL, firmware
 logsRefs/    reference logs of experiments, one directory per experiment (NNN-name)
@@ -79,10 +83,20 @@ make                         # firmware (auto-detects the cross prefix)
 make CROSS_COMPILE=arc-elf32-
 make check                   # ELF audit: r16-r25, libgcc helpers, entry, layout, size
 make test                    # native unit tests
-make fsbl                    # build the vendor U-Boot FSBL with this firmware
 ```
 
-U-Boot tree used: `https://github.com/NoBlobs/u-boot_SpacemiT_K3`. See [docs/uboot-spl/](docs/uboot-spl/index.rst).
+The boot image is built by mainline U-Boot: `U-Boot/u-boot-upstream` (pinned
+upstream commit) with the patches of
+[U-Boot/u-boot-upstream-patches/](U-Boot/u-boot-upstream-patches/README.md).
+With `patches-ddr` the U-Boot build compiles the PMU firmware from `src/`
+itself (ARC toolchain in `PATH`) and binman packs it into
+`spl/u-boot-spl-mkimage.bin`, which is staged over the BootROM USB mode with
+`tools/bench.sh`. Steps: [docs/uboot-spl/build-and-stage.rst](docs/uboot-spl/build-and-stage.rst).
+
+`make fsbl` still builds the older SpacemiT 2022.10 fork
+(`NoBlobs/u-boot_SpacemiT_K3`), used by experiments `000`–`026` and by the
+hooks not yet ported to mainline; see
+[docs/uboot-spl/spacemit-tree.rst](docs/uboot-spl/spacemit-tree.rst).
 
 ## Key ARCv2/EM constraints
 
