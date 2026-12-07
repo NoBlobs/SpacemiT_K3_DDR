@@ -11,3 +11,6 @@
 [submodule "U-Boot/u-boot-downstream"]
 	path = U-Boot/u-boot-downstream
 	url = https://github.com/u-boot/u-boot
+[submodule "U-Boot/opensbi-upstream"]
+	path = U-Boot/opensbi-upstream
+	url = https://github.com/riscv-software-src/opensbi.git
