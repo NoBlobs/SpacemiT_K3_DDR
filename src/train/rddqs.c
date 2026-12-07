@@ -21,6 +21,38 @@
 /* Kept in .bss (~2.3 KiB) to stay well off the ARC stack. */
 static struct eye_contour rddqs_eye[NLANES];
 
+/* RX VREF DAC + comparator arm: bit 0 arms b7; bit 14 is not set on K3 */
+#define RDDQS_B5(v4)	((uint16_t)(((v4) << 10) | 0x0001u))
+/* Lanes 0..7 use the main sweep; lane 8 (DBI) needs the MR46 = 0x04 pass */
+#define NMAIN	8u
+
+static void sticky_clear_init(uint32_t pb)
+{
+	static const uint16_t seq[5] = { 0x0000, 0x01ff, 0x03ff, 0x01ff, 0x0000 };
+	unsigned int i;
+
+	for (i = 0; i < 5; i++)
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), seq[i]);
+}
+
+static void sticky_clear(uint32_t pb)
+{
+	csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0x03ffu);
+	csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0);
+}
+
+/* Bit l set when lane l of dbyte d failed the last burst (b7 != 0). */
+static uint16_t b7_fail_mask(uint32_t pb, unsigned int d, unsigned int nl)
+{
+	uint16_t m = 0;
+	unsigned int l;
+
+	for (l = 0; l < nl; l++)
+		if (csr_rd(DB_CSR(pb, d, l, 0xb7)))
+			m |= (uint16_t)(1u << l);
+	return m;
+}
+
 static void pulse_2f0a0(uint8_t shift)
 {
 	uint32_t ticks = delay_scaled(0x20u, shift);
@@ -74,8 +106,6 @@ static void rddqs_arm(uint32_t pb, uint8_t ps, uint8_t ratio,
 	for (l = 0; l < NLANES; l++)
 		for (off = 0x24; off <= 0x2b; off++)
 			csr_wr(0x70000u | (l << 8) | off, 0x5a3cu);
-	log_words(0, LOG_ID_ASSERT, 4, 0x315u, csr_rd(0x70065u),
-		  csr_rd(0x70024u), csr_rd(0x70124u));
 	csr_wr(0x7f065u, 0);
 	csr_wr(0x7f0d6u, 0x0100u);
 	csr_wr(0x7f0d7u, 0x0100u);
@@ -89,6 +119,17 @@ static void rddqs_arm(uint32_t pb, uint8_t ps, uint8_t ratio,
 	csr_wr(0x20028u, 1);
 	csr_wr(0x2f0a5u, 1);
 	csr_wr(0x2f077u, 0);
+
+	/*
+	 * Comparator arming (docsClean 2cff13d): feedback capture off for
+	 * RdDQS, b5 bit 0 arms b7 (bit 14 stays clear on K3 LPDDR5), then the
+	 * 5-write initial sticky clear.
+	 */
+	csr_wr(DB_CSR(pb, 0xf, 0, 0xb9), 0);
+	csr_wr(DB_CSR(pb, 0xf, 0, 0xba), 0);
+	for (d = 0; d < 4; d++)
+		csr_wr(DB_CSR(pb, d, 0xf, 0xb5), RDDQS_B5(8u));
+	sticky_clear_init(pb);
 }
 
 static void rddqs_set_margin(unsigned int r, uint8_t mh, uint8_t mv)
@@ -109,6 +150,102 @@ static void rddqs_set_margin(unsigned int r, uint8_t mh, uint8_t mv)
 		mb_wr8(vr_off[r], mv);
 }
 
+/*
+ * Experiment 024 (temporary): find the register that reports a failing read.
+ * Snapshot groups 0x01 (dbyte 0, lanes 0..8), 0x07 (lanes 0..8) and 0x02
+ * (0x000..0x3ff) right after one entry-200 burst with the trained read
+ * delays, take a second good snapshot to mark registers that change on
+ * their own, then compare against bursts with 0x4e/0x4f = 0 and = 126 on all
+ * dbytes. Each stable register that differs is streamed as 0x341.
+ */
+#define CD_N1	(9u * 256u)
+#define CD_N	(CD_N1 * 2u + 0x400u)
+static uint16_t cd_snap[CD_N];
+static uint8_t cd_noisy[CD_N / 8u];
+
+static uint32_t cd_index(uint32_t pb, unsigned int i)
+{
+	if (i < CD_N1)
+		return DB_CSR(pb, 0, i >> 8, i & 0xffu);
+	if (i < 2u * CD_N1)
+		return 0x70000u | (i - CD_N1);
+	return 0x20000u | (i - 2u * CD_N1);
+}
+
+static int cd_burst(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep, uint16_t tap)
+{
+	uint32_t polls = 0;
+	unsigned int d, l;
+
+	if (tap != 0xffffu)
+		for (d = 0; d < 4; d++) {
+			csr_wr(DB_CSR(pb, d, 0xf, 0x4e), tap);
+			csr_wr(DB_CSR(pb, d, 0xf, 0x4f), tap);
+		}
+	(void)l;
+	return acsm_run_oneshot(ps, 200, 219, rep, shift, &polls);
+}
+
+static void csrdiff_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep)
+{
+	static uint16_t s4e[4][NLANES], s4f[4][NLANES];
+	static const uint16_t taps[2] = { 0, 126 };
+	unsigned int i, d, l, t, nnoisy = 0, ndiff;
+
+	for (d = 0; d < 4; d++)
+		for (l = 0; l < NLANES; l++) {
+			s4e[d][l] = csr_rd(DB_CSR(pb, d, l, 0x4e));
+			s4f[d][l] = csr_rd(DB_CSR(pb, d, l, 0x4f));
+		}
+	log_words(0, LOG_ID_ASSERT, 3, 0x342u, 0, CD_N);
+	sticky_clear(pb);
+	cd_burst(pb, ps, shift, rep, 0xffffu);
+	for (i = 0; i < CD_N; i++)
+		cd_snap[i] = csr_rd(cd_index(pb, i));
+	log_words(0, LOG_ID_ASSERT, 3, 0x342u, 1, 0);
+	sticky_clear(pb);
+	cd_burst(pb, ps, shift, rep, 0xffffu);
+	for (i = 0; i < CD_N; i++) {
+		if (csr_rd(cd_index(pb, i)) != cd_snap[i]) {
+			cd_noisy[i >> 3] |= (uint8_t)(1u << (i & 7u));
+			nnoisy++;
+		}
+	}
+	log_words(0, LOG_ID_ASSERT, 3, 0x342u, 2, nnoisy);
+	for (t = 0; t < 2; t++) {
+		sticky_clear(pb);
+		cd_burst(pb, ps, shift, rep, taps[t]);
+		ndiff = 0;
+		for (i = 0; i < CD_N; i++) {
+			uint32_t idx = cd_index(pb, i);
+			uint16_t v;
+
+			if (cd_noisy[i >> 3] & (1u << (i & 7u)))
+				continue;
+			v = csr_rd(idx);
+			if (v != cd_snap[i]) {
+				if (ndiff < 120u)
+					log_words(0, LOG_ID_ASSERT, 5, 0x341u, taps[t],
+						  idx, cd_snap[i], v);
+				ndiff++;
+			}
+		}
+		log_words(0, LOG_ID_ASSERT, 4, 0x342u, 3u + t, taps[t], ndiff);
+		for (d = 0; d < 4; d++)
+			for (l = 0; l < NLANES; l++) {
+				csr_wr(DB_CSR(pb, d, l, 0x4e), s4e[d][l]);
+				csr_wr(DB_CSR(pb, d, l, 0x4f), s4f[d][l]);
+			}
+	}
+	/* noisy list, for reference */
+	for (i = 0, t = 0; i < CD_N && t < 60u; i++)
+		if (cd_noisy[i >> 3] & (1u << (i & 7u))) {
+			log_words(0, LOG_ID_ASSERT, 3, 0x343u, cd_index(pb, i), cd_snap[i]);
+			t++;
+		}
+	sticky_clear(pb);
+}
+
 static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 		    uint8_t shift, uint16_t rep)
 {
@@ -121,49 +258,11 @@ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 		if (acsm_load_burst_p0(ps, 1u << r))
 			return -1;
 		for (d = 0; d < 4; d++)
-			csr_wr(DB_CSR(pb, d, 0xf, 0xb5), (8u << 10) | 0x4001u);
+			csr_wr(DB_CSR(pb, d, 0xf, 0xb5), RDDQS_B5(8u));
 
+		/* Experiment 024 (temporary): CSR snapshot diff, then stop. */
 		if (r == 0) {
-			static const uint8_t ma33_34[2] = { 33, 34 };
-			static const uint8_t z_op[2] = { 0x00, 0x00 };
-			static const uint8_t f_op[2] = { 0xff, 0xff };
-			uint16_t bc_zero, bc_ones, b7_zero, b7_ones;
-			unsigned int l2, off2;
-
-			csr_wr(DB_CSR(pb, 0xf, 0, 0xb9u), 0);
-			csr_wr(DB_CSR(pb, 0xf, 0, 0xbau), 0);
-			csr_wr(DB_CSR(pb, 0, 0, 0x0cu), 0x98u);
-			csr_wr(DB_CSR(pb, 0, 0xf, 0x26u), 0xc0u);
-			csr_wr(DB_CSR(pb, 0, 0xf, 0x4eu), 0x38u);
-			csr_wr(DB_CSR(pb, 0, 0xf, 0x4fu), 0x38u);
-			csr_wr(DB_CSR(pb, 0, 0xf, 0xaau), 0x0800u);
-
-			/* Test 1: all-zero pattern (0x0000) */
-			for (l2 = 0; l2 < NLANES; l2++)
-				for (off2 = 0x24; off2 <= 0x2b; off2++)
-					csr_wr(0x70000u | (l2 << 8) | off2, 0x0000u);
-			csr_wr(0x7f065u, 0);
-			acsm_mrw_burst(ps, shift, 3, ma33_34, z_op, 2, &polls);
-			csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0x03ffu);
-			csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0);
-			acsm_run_oneshot(ps, 200, 219, 0, shift, &polls);
-			bc_zero = csr_rd(DB_CSR(pb, 0, 0, 0xbc));
-			b7_zero = csr_rd(DB_CSR(pb, 0, 0, 0xb7));
-
-			/* Test 2: all-ones pattern (0xffff) */
-			for (l2 = 0; l2 < NLANES; l2++)
-				for (off2 = 0x24; off2 <= 0x2b; off2++)
-					csr_wr(0x70000u | (l2 << 8) | off2, 0xffffu);
-			csr_wr(0x7f065u, 0);
-			acsm_mrw_burst(ps, shift, 3, ma33_34, f_op, 2, &polls);
-			csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0x03ffu);
-			csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0);
-			acsm_run_oneshot(ps, 200, 219, 0, shift, &polls);
-			bc_ones = csr_rd(DB_CSR(pb, 0, 0, 0xbc));
-			b7_ones = csr_rd(DB_CSR(pb, 0, 0, 0xb7));
-
-			log_words(0, LOG_ID_ASSERT, 5, 0x335u,
-				  bc_zero, b7_zero, bc_ones, b7_ones);
+			csrdiff_probe(pb, ps, shift, rep);
 			return -1;
 		}
 
@@ -181,22 +280,17 @@ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 					csr_wr(DB_CSR(pb, d, 0xf, reg), tap);
 					if (acsm_run_oneshot(ps, 200, 219, rep, shift, &polls))
 						return -1;
-					if (r == 0 && pass == 0 && d == 0 && x == 0)
-						log_words(0, LOG_ID_ASSERT, 5, 0x310u, polls,
-							  csr_rd(0x70065u), csr_rd(0x70060u),
-							  csr_rd(0x70011u));
 					{
-						uint16_t err = csr_rd(DB_CSR(pb, d, 0, 0xbc));
+						uint16_t err = b7_fail_mask(pb, d, NMAIN);
 
-						for (l = 0; l < NLANES; l++) {
+						for (l = 0; l < NMAIN; l++) {
 							if (!(err & (1u << l)))
 								eye_row_set(&rows[l], x);
 						}
 					}
-					csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0x03ffu);
-					csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0);
+					sticky_clear(pb);
 				}
-				for (l = 0; l < NLANES; l++) {
+				for (l = 0; l < NMAIN; l++) {
 					struct eye_win w = eye_longest_run(&rows[l], 64);
 
 					if (w.left <= w.right) {
@@ -215,9 +309,6 @@ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 
 enum train_status stage_rddqs(struct train_ctx *c)
 {
-	static const uint8_t pat_ma[4] = { 33, 34, 31, 32 };
-	static const uint8_t pat_op[4] = { 0x3c, 0x5a, 0x00, 0x00 };
-	static const uint8_t m46 = 46, on = 0x04, off = 0x00;
 	uint32_t pb = (c->pstate & 0x80u) ? 0u : (((uint32_t)c->pstate & 1u) << 20);
 	uint8_t ps = c->pstate & 0x0fu;
 	uint8_t shift = delay_shift(csr_rd(0xc0080u));
@@ -240,12 +331,12 @@ enum train_status stage_rddqs(struct train_ctx *c)
 	rddqs_arm(pb, ps, ratio, c->cs_a, c->cs_b, 0x0016u,
 		  ratio == 4 ? 0x0088u : 0x0008u);
 	pulse_2f0a0(shift);
-	if (acsm_mrw_burst(ps, shift, 3, pat_ma, pat_op, 4, &polls))
-		return TRAIN_FAIL;
-	csr_wr(DB_CSR(pb, 0xf, 0, 0x01), 1);
-	if (acsm_mrw_burst(ps, shift, 3, &m46, &on, 1, &polls))
-		return TRAIN_FAIL;
-	pulse_2f0a0(shift);
+	/*
+	 * Pattern = 0 writes the pattern into the DRAM write FIFO and reads it
+	 * back: no MR31..MR34 writes. The main 8-lane sweep keeps 0x01f001 = 0
+	 * and MR46 = 0 (docsClean 2cff13d); lane 8 (DBI) is not trained here.
+	 */
+	csr_wr(DB_CSR(pb, 0xf, 0, 0x01), 0);
 
 	/* 1D pass */
 	if (rddqs_1d(c, pb, ps, shift, rep))
@@ -281,7 +372,7 @@ enum train_status stage_rddqs(struct train_ctx *c)
 						uint16_t v4 = (uint16_t)(v >> 2);
 
 						csr_wr(DB_CSR(pb, d, 0xf, 0xb5),
-						       (uint16_t)((v4 << 10) | 0x4001u));
+						       RDDQS_B5(v4));
 						for (l = 0; l < NLANES; l++)
 							eye_row_clear(&erow[l]);
 
@@ -292,17 +383,16 @@ enum train_status stage_rddqs(struct train_ctx *c)
 									     shift, &polls))
 								return TRAIN_FAIL;
 							{
-								uint16_t err = csr_rd(DB_CSR(pb, d, 0, 0xbc));
+								uint16_t err = b7_fail_mask(pb, d, NMAIN);
 
-								for (l = 0; l < NLANES; l++) {
+								for (l = 0; l < NMAIN; l++) {
 									if (!(err & (1u << l)))
 										eye_row_set(&erow[l], x);
 								}
 							}
-							csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0x03ffu);
-							csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0);
+							sticky_clear(pb);
 						}
-						for (l = 0; l < NLANES; l++) {
+						for (l = 0; l < NMAIN; l++) {
 							struct eye_win w = eye_contour_row(&erow[l], 64);
 
 							if (w.left <= w.right) {
@@ -315,7 +405,7 @@ enum train_status stage_rddqs(struct train_ctx *c)
 						}
 					}
 
-					for (l = 0; l < NLANES; l++) {
+					for (l = 0; l < NMAIN; l++) {
 						struct eye_pick p = eye_contour_pick(&rddqs_eye[l],
 										     t2d, wd, wv);
 						unsigned int mrank = (d < 2) ? r : (2u + r);
@@ -345,7 +435,8 @@ enum train_status stage_rddqs(struct train_ctx *c)
 		}
 	}
 
-	/* Exit sequence (docsClean/07) */
+	/* Exit sequence (docsClean/07); MR46 stays 0 (no DBI pass ran) */
+	csr_wr(DB_CSR(pb, 0xf, 0xf, 0xb5), 0);
 	csr_wr(DB_CSR(pb, 0xf, 0, 0xb0), 0);
 	csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 0);
 	csr_wr(DB_CSR(pb, 0xf, 0, 0x56), 0);
@@ -355,8 +446,6 @@ enum train_status stage_rddqs(struct train_ctx *c)
 	csr_wr(0x7f011u, (uint16_t)(csr_rd(0x70011u) & ~0x0010u));
 	csr_wr(0x200a3u, 1);
 	csr_wr(0x200a3u, 0);
-	if (acsm_mrw_burst(ps, shift, 3, &m46, &off, 1, &polls))
-		return TRAIN_FAIL;
 	csr_wr(DB_CSR(pb, 0xf, 0, 0x01), 0);
 	csr_wr(0x20041u + ps, 0);
 	csr_wr(DB_CSR(pb, 0xf, 0, 0x0a), 0);

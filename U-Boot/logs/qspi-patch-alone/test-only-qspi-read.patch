@@ -1,0 +1,60 @@
+From bdacc7dc6c44d2f5aaf20ae273f72d6e02869809 Mon Sep 17 00:00:00 2001
+From: Thalles Campagnani <thallescampagnani@gmail.com>
+Date: Mon, 7 Dec 2026 05:38:36 -0300
+Subject: [PATCH] TEST ONLY: QSPI read check in spl_board_init_f
+
+---
+ board/spacemit/k3/spl.c | 26 ++++++++++++++++++++++++++
+ 1 file changed, 26 insertions(+)
+
+diff --git a/board/spacemit/k3/spl.c b/board/spacemit/k3/spl.c
+index 4798e5c9ebc..8af57e87cb1 100644
+--- a/board/spacemit/k3/spl.c
++++ b/board/spacemit/k3/spl.c
+@@ -15,6 +15,8 @@
+ #include <soc/spacemit/k3-ddr.h>
+ #include <spl.h>
+ #include <tlv_eeprom.h>
++#include <spi_flash.h>
++#include <hang.h>
+ 
+ #define MUX_MODE5		5
+ #define EDGE_NONE		BIT(6)
+@@ -100,10 +102,34 @@ static int setup_ddr_plat(void)
+ 	return read_ddr_part_number(plat->part_number, sizeof(plat->part_number));
+ }
+ 
++/* TEST ONLY (not for submission): read-only QSPI NOR check, no DRAM needed */
++static void qspi_test(void)
++{
++	struct udevice *dev;
++	u8 a[64], b[64];
++	int ret, i;
++
++	ret = uclass_get_device(UCLASS_SPI_FLASH, 0, &dev);
++	printf("QSPI-TEST: probe flash: %d\n", ret);
++	if (ret)
++		goto out;
++	ret = spi_flash_read_dm(dev, 0, sizeof(a), a);
++	ret |= spi_flash_read_dm(dev, 0, sizeof(b), b);
++	printf("QSPI-TEST: read: %d, repeat %s\n", ret,
++	       memcmp(a, b, sizeof(a)) ? "DIFFERS" : "equal");
++	for (i = 0; i < 32; i++)
++		printf("%02x%s", a[i], (i % 16) == 15 ? "\n" : " ");
++out:
++	printf("QSPI-TEST: done\n");
++	hang();
++}
++
+ int spl_board_init_f(void)
+ {
+ 	int ret;
+ 
++	qspi_test();
++
+ 	i2c_early_init();
+ 
+ 	ret = setup_ddr_plat();
+-- 
+2.56.1
+

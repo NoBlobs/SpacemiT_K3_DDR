@@ -1,0 +1,25 @@
+diff --git a/drivers/ram/spacemit/Kconfig b/drivers/ram/spacemit/Kconfig
+index c40b2781e0a..ae4bae1dba7 100644
+--- a/drivers/ram/spacemit/Kconfig
++++ b/drivers/ram/spacemit/Kconfig
+@@ -36,3 +36,20 @@ config SPL_SPACEMIT_K3_DDR_FW_CROSS_COMPILE
+ 	help
+ 	  Prefix of the ARCv2 (EM) toolchain used to build the PMU firmware,
+ 	  e.g. "arc-elf32-", "arc-zephyr-elf-" or an absolute path prefix.
++config SPL_K3_DDR_FREE_QUICKBOOT
++	bool "Free PMU firmware, host-assisted quickboot from a saved result"
++	depends on SPL_SPACEMIT_K3_DDR
++	help
++	  Development path of the SpacemiT_K3_DDR project: the PMU runs the
++	  free (GPL) training firmware in quickboot mode while the SPL
++	  restores a saved training result (phypara, ACSM image, message
++	  block) around it. Needs the free firmware (built or external IMEM
++	  and DMEM images). A memory test runs afterwards and the SPL halts.
++
++config SPL_K3_DDR_REF_ENVELOPE
++	string "Saved training result (0x9800-byte DDRT envelope)"
++	depends on SPL_K3_DDR_FREE_QUICKBOOT
++	help
++	  Path of the envelope file. A relative path is relative to the
++	  SpacemiT_K3_DDR repository (the target of the pmu-fw link), e.g.
++	  "build/envelope/ref6400-fdl-e1.bin".

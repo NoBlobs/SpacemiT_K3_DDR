@@ -1,0 +1,62 @@
+From 43d52b218b970011a4cc9ce69cf1e23e274f9e31 Mon Sep 17 00:00:00 2001
+From: Thalles Campagnani <thallescampagnani@gmail.com>
+Date: Mon, 7 Dec 2026 09:05:37 -0300
+Subject: [PATCH 3/5] configs: spacemit_k3: Enable USB fastboot in SPL
+
+Enable the DWC3 gadget, the K1/K3 USB2 PHY and fastboot in SPL so SPL
+can load the next stage over USB when the BootROM was started in its
+USB download mode. Fastboot needs the full printf, so drop the tiny one.
+Use the usual fastboot USB IDs and a 128 MiB download buffer in DRAM,
+away from where SPL loads the FIT.
+
+SPL grows to about 242 KiB, still below the 256 KiB limit.
+
+Signed-off-by: Thalles Campagnani <thallescampagnani@gmail.com>
+---
+ configs/spacemit_k3_defconfig | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/configs/spacemit_k3_defconfig b/configs/spacemit_k3_defconfig
+index 30169dc8477..6bf9beddfef 100644
+--- a/configs/spacemit_k3_defconfig
++++ b/configs/spacemit_k3_defconfig
+@@ -72,6 +72,9 @@ CONFIG_SPL_CLK=y
+ CONFIG_SPL_CLK_CCF=y
+ CONFIG_CLK_SPACEMIT=y
+ CONFIG_CLK_SPACEMIT_K3=y
++CONFIG_SPL_FASTBOOT=y
++CONFIG_FASTBOOT_BUF_ADDR=0x110000000
++CONFIG_FASTBOOT_BUF_SIZE=0x8000000
+ CONFIG_SPACEMIT_GPIO=y
+ CONFIG_DM_I2C=y
+ CONFIG_SYS_I2C_SPACEMIT_K1=y
+@@ -86,6 +89,8 @@ CONFIG_DWC_ETH_QOS=y
+ CONFIG_DWC_ETH_QOS_SPACEMIT=y
+ CONFIG_PHY_REALTEK=y
+ CONFIG_PHY=y
++CONFIG_SPL_PHY=y
++CONFIG_PHY_SPACEMIT_K1_USB2=y
+ CONFIG_PINCTRL=y
+ CONFIG_SPL_PINCTRL=y
+ CONFIG_SPL_PINCONF=y
+@@ -107,6 +112,17 @@ CONFIG_SYS_NS16550_MEM32=y
+ CONFIG_SPI=y
+ CONFIG_FSL_QSPI=y
+ CONFIG_TIMER_EARLY=y
++CONFIG_USB=y
++CONFIG_DM_USB_GADGET=y
++CONFIG_SPL_DM_USB_GADGET=y
++CONFIG_USB_DWC3=y
++CONFIG_USB_DWC3_GENERIC=y
++CONFIG_SPL_USB_DWC3_GENERIC=y
++CONFIG_USB_GADGET=y
++CONFIG_SPL_USB_GADGET=y
++CONFIG_USB_GADGET_VENDOR_NUM=0x18d1
++CONFIG_USB_GADGET_PRODUCT_NUM=0x4ee0
+ CONFIG_UFS=y
+ CONFIG_UFS_SPACEMIT=y
++# CONFIG_SPL_USE_TINY_PRINTF is not set
+ CONFIG_SPL_LIB_RATIONAL=y
+-- 
+2.56.1
+

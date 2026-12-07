@@ -1,0 +1,211 @@
+
+## step bootrom-device: ok 
+
+## step bootrom-stage: ok Sending 'build/uboot-stack-v2/out-fb/spl/u-boot-spl-mkimage.bin' (298 KB) OKAY [  0.029s]
+
+## step bootrom-continue: ok 
+
+fastboot_handle_command: 0004a8a0
+Starting download of 305312 bytes
+usb_tx_bytes : start len[12]
+usb_rx_bytes : start len[305312]
+usb_tx_bytes : start len[4]
+usb_rx_bytes : start len[4096]
+fastboot_handle_command: continue
+usb_tx_bytes : start len[4]
+j...
+
+<debug_uart>
+clk_register: failed to get external_clk device (parent of espi_sclk)
+
+U-Boot SPL 2027.01-rc3-00100-g16ab6dbd4dfd-dirty (Dec 07 2026 - 08:14:35 -0300)
+DRAM:  PMU0 QB ucclk 0003
+PMU0 QB pre: not written p0 0 p1 0 p2 0 p3 0, skipped 8, commits 50 (k=5170)
+PMU0 QB run ended: 0
+PMU0 QB live 2004e 000c 2000a 0087 1000c 0099 1000d 0099 1200c 009a 1200d 009b
+PMU0 QB post: not written p0 0 p1 467 p2 404 p3 0, skipped 8, commits 34 (k=5170)
+PMU0 QB 90808 3601 -> 3601, 90813 7a01 -> 7b01
+PMU0 QB acsm read-back: 0 of 4096 differ
+PMU1 QB ucclk 0003
+PMU1 QB pre: not written p0 0 p1 0 p2 0 p3 0, skipped 8, commits 50 (k=5170)
+PMU1 QB run ended: 0
+PMU1 QB live 2004e 000d 2000a 0085 1000c 0098 1000d 0097 1200c 009c 1200d 009c
+PMU1 QB post: not written p0 0 p1 467 p2 404 p3 0, skipped 8, commits 34 (k=5170)
+PMU1 QB 90808 3601 -> 3601, 90813 7901 -> 7b01
+PMU1 QB acsm read-back: 0 of 4096 differ
+16 GiB
+Trying to boot from USB fastboot
+SPL: waiting for the next stage over USB fastboot
+
+## step spl-waiting: ok 
+
+## step spl-device: ok 
+
+## step spl-stage: ok Sending 'build/uboot-stack-v2/out-fb/u-boot.itb' (1383 KB) OKAY [  0.061s]
+
+## step spl-continue: ok 
+Starting download of 1416321 bytes
+dwc3-generic-peripheral usb@cad00000: request 00000000c08739c0 was not queued to ep1in-bulk
+..........
+downloading of 1416321 bytes finished
+dwc3-generic-peripheral usb@cad00000: request 00000000c08739c0 was not queued to ep1in-bulk
+dwc3-generic-peripheral usb@cad00000: request 00000000c08739c0 was not queued to ep1in-bulk
+
+<debug_uart>
+clk_register: failed to get external_clk device (parent of espi_sclk)
+
+
+U-Boot 2027.01-rc3-00100-g16ab6dbd4dfd-dirty (Dec 07 2026 - 08:14:35 -0300)
+
+DRAM:  16 GiB
+clk_register: failed to get external_clk device (parent of espi_sclk)
+Core:  459 devices, 26 uclasses, devicetree: board
+Loading Environment from SPIFlash...SF:    Detected w25q64dw with page size 256 Bytes, erase size 4 KiB, total 8 MiB
+*** Warning - bad CRC, using default environment
+
+In:    serial@d4017000
+Out:   serial@d4017000
+Err:   serial@d4017000
+Net:   
+Warning: ethernet@cac80000 (eth0) using random MAC address - b2:9b:89:7a:32:e2
+eth0: ethernet@cac80000
+=> 
+## step uboot-prompt: ok 
+
+## host> version
+version
+U-Boot 2027.01-rc3-00100-g16ab6dbd4dfd-dirty (Dec 07 2026 - 08:14:35 -0300)
+
+riscv64-linux-gnu-gcc (GCC) 16.2.1 20260810
+GNU ld (GNU Binutils) 2.47
+=> 
+## step cmd[version]: ok 
+
+## host> bdinfo
+bdinfo
+boot_params = 0x0000000000000000
+DRAM bank   = 0x0000000000000000
+-> start    = 0x0000000100000000
+-> size     = 0x0000000400000000
+flashstart  = 0x0000000000000000
+flashsize   = 0x0000000000000000
+flashoffset = 0x0000000000000000
+baudrate    = 115200 bps
+relocaddr   = 0x00000004fff2e000
+reloc off   = 0x00000003fdf2e000
+Build       = 64-bit
+current eth = ethernet@cac80000
+ethaddr     = b2:9b:89:7a:32:e2
+IP addr     = <NULL>
+fdt_blob    = 0x00000004fef14610
+multi_dtb_fit= 0x0000000000000000
+lmb_dump_all:
+ memory.count = 0x1
+ memory[0]	[0x100000000-0x4ffffffff], 0x400000000 bytes, flags: none
+ reserved.count = 0x3
+ reserved[0]	[0x100000000-0x1000bffff], 0xc0000 bytes, flags: no-map
+ reserved[1]	[0x4fee11000-0x4fee13fff], 0x3000 bytes, flags: no-notify, no-overwrite
+ reserved[2]	[0x4fee14600-0x4ffffffff], 0x11eba00 bytes, flags: no-overwrite
+devicetree  = board
+serial addr = 0x00000000d4017000
+ width      = 0x0000000000000004
+ shift      = 0x0000000000000002
+ offset     = 0x0000000000000000
+ clock      = 0x0000000000dd89d8
+boot hart   = 0x0000000000000000
+firmware fdt= 0x00000001020cb5e8
+=> 
+## step cmd[bdinfo]: ok 
+
+## host> scsi scan
+scsi scan
+scanning bus for devices...
+ufshcd-spacemit ufs@c0e00000: [RX, TX]: gear=[3, 3], lane[2, 2], pwr[FAST MODE, FAST MODE], rate = 2
+  Device 0: (0:0) Vendor: KINGSTON Prod.: TY7B-128 Rev: 0004
+            Type: Hard Disk
+            Capacity: 122136.0 MB = 119.2 GB (31266816 x 4096)
+=> 
+## step cmd[scsi scan]: ok 
+
+## host> scsi info
+scsi info
+Device 0: (0:0) Vendor: KINGSTON Prod.: TY7B-128 Rev: 0004
+            Type: Hard Disk
+            Capacity: 122136.0 MB = 119.2 GB (31266816 x 4096)
+=> 
+## step cmd[scsi info]: ok 
+
+## host> part list scsi 0
+part list scsi 0
+
+Partition Map for scsi device 0  --   Partition Type: EFI
+
+Part	Start LBA	End LBA		Name
+	Attributes
+	Type GUID
+	Partition GUID
+  1	0x00000c00	0x00020bff	"ESP"
+	attrs:	0x0000000000000000
+	type:	c12a7328-f81f-11d2-ba4b-00a0c93ec93b
+	guid:	862dff02-015a-4c0e-9f27-7b3a33e2858d
+  2	0x00020c00	0x0075bbfa	"ArchRootFs"
+	attrs:	0x0000000000000000
+	type:	0fc63daf-8483-4772-8e79-3d69d8477de4
+	guid:	f0c85b23-925f-4912-b761-6b187dc0e2fe
+  3	0x007ce800	0x00f097fa	"DebianRootFs"
+	attrs:	0x0000000000000000
+	type:	0fc63daf-8483-4772-8e79-3d69d8477de4
+	guid:	9a2fafbc-b425-4472-a50e-393abbd84964
+  4	0x01696800	0x01dd17fa	"bianbu"
+	attrs:	0x0000000000000000
+	type:	0fc63daf-8483-4772-8e79-3d69d8477de4
+	guid:	28b8756d-368e-458e-a05c-37560066a7a8
+=> 
+## step cmd[part list scsi 0]: ok 
+
+## host> bootflow scan -l
+bootflow scan -l
+Scanning for bootflows in all bootdevs
+Seq  Method       State   Uclass    Part  Name                      Filename
+---  -----------  ------  --------  ----  ------------------------  ----------------
+Scanning global bootmeth 'efi_mgr':
+7[r[999;999H[6n8No EFI variables loaded
+  0  efi_mgr      ready   (none)       0  <NULL>                    
+Hunting with: scsi
+scanning bus for devices...
+  Device 0: (0:0) Vendor: KINGSTON Prod.: TY7B-128 Rev: 0004
+            Type: Hard Disk
+            Capacity: 122136.0 MB = 119.2 GB (31266816 x 4096)
+Scanning bootdev 'ufs_scsi.id0lun0.bootdev':
+  1  efi          ready   scsi         1  ufs_scsi.id0lun0.bootdev. /EFI/BOOT/BOOTRISCV64.EFI
+Hunting with: ethernet
+Scanning bootdev 'ethernet@cac80000.bootdev':
+ethernet@cac80000 Waiting for PHY auto negotiation to complete.... done
+DHCP client bound to address 192.168.0.122 (2263 ms)
+*** Warning: no boot file name; using 'C0A8007A.img'
+Using ethernet@cac80000 device
+TFTP from server 192.168.0.1; our IP address is 192.168.0.122
+Filename 'C0A8007A.img'.
+Load address: 0x140000000
+Loading: ICMP destination unreachable (port unreachable) from 192.168.0.1
+
+TFTP error: -3 (Port unreachable)
+Starting again
+
+No more bootdevs
+---  -----------  ------  --------  ----  ------------------------  ----------------
+(2 bootflows, 2 valid)
+=> 
+## step cmd[bootflow scan -l]: ok 
+
+## host> bootflow list
+bootflow list
+Showing all bootflows
+Seq  Method       State   Uclass    Part  Name                      Filename
+---  -----------  ------  --------  ----  ------------------------  ----------------
+  0  efi_mgr      ready   (none)       0  <NULL>                    
+  1  efi          ready   scsi         1  ufs_scsi.id0lun0.bootdev. /EFI/BOOT/BOOTRISCV64.EFI
+---  -----------  ------  --------  ----  ------------------------  ----------------
+(2 bootflows, 2 valid)
+=> 
+## step cmd[bootflow list]: ok 

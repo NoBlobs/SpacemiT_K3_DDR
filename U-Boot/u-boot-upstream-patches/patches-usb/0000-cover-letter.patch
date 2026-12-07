@@ -1,0 +1,45 @@
+From 0da97016b31bdbcd3c922800874353f5c651a566 Mon Sep 17 00:00:00 2001
+From: Thalles Campagnani <thallescampagnani@gmail.com>
+Date: Mon, 7 Dec 2026 09:22:50 -0300
+Subject: [PATCH 0/5] riscv: spacemit: k3: Load U-Boot over USB fastboot from SPL
+
+Let SPL load the next stage over USB when the BootROM was started in its
+USB download mode, so a SpacemiT K3 board can reach U-Boot proper with
+nothing in its boot storage and without the vendor FSBL.bin, and enable
+fastboot in U-Boot proper to flash the SPI NOR.
+
+The BootROM downloads SPL over fastboot on USB3 port A. SPL brings up the
+DRAM, then serves fastboot on the same port with the generic SPL fastboot
+support (CONFIG_SPL_FASTBOOT) and boots the image staged next, normally
+u-boot.itb. The DWC3 controller, the USB2 PHY and their drivers are
+already in mainline; only the port A nodes are missing from k3.dtsi.
+
+Tested on a SpacemiT K3 Muse Pico ITX board (16 GiB LPDDR5): after DRAM
+init SPL enumerates as 18d1:4ee0, receives u-boot.itb and boots it to
+the U-Boot prompt. U-Boot proper serves fastboot on the same port and
+flashes the SPI NOR (64 KiB written and read back).
+
+This series depends on "riscv: spacemit: k3: Extend SPL boot support",
+which maps the BootROM USB mode to BOOT_DEVICE_BOARD:
+https://lore.kernel.org/u-boot/20261203-k3-boot-dev-v1-0-d4170d0250ee@pigmoral.tech/
+It is based on top of the K3 UFS series, which only shares context in
+spacemit_k3_defconfig.
+
+Thalles Campagnani (5):
+  riscv: dts: spacemit: k3: Add the USB3 port A controller
+  riscv: spacemit: k3: spl: Load the next stage over USB fastboot
+  configs: spacemit_k3: Enable USB fastboot in SPL
+  configs: spacemit_k3: Enable fastboot in U-Boot proper
+  doc: spacemit: k3: Boot U-Boot over USB with the U-Boot SPL
+
+ arch/riscv/dts/spacemit-k3-u-boot.dtsi   | 31 +++++++++++++++++++++
+ board/spacemit/k3/spl.c                  | 35 ++++++++++++++++++++++++
+ configs/spacemit_k3_defconfig            | 18 ++++++++++++
+ doc/board/spacemit/spacemit-pico-itx.rst | 29 ++++++++++++++++----
+ 4 files changed, 107 insertions(+), 6 deletions(-)
+
+
+base-commit: 3257d2b37be49c8570b31c0f56adfef15671f76b
+-- 
+2.56.1
+

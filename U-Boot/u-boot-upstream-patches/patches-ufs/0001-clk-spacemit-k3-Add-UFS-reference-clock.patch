@@ -1,0 +1,41 @@
+From 060d7c96519bce5d629390c773767bd566bd7f7f Mon Sep 17 00:00:00 2001
+From: Thalles Campagnani <thallescampagnani@gmail.com>
+Date: Sun, 6 Dec 2026 20:38:58 -0300
+Subject: [PATCH 1/6] clk: spacemit: k3: Add UFS reference clock
+
+The K3 binding defines CLK_APMU_UFS_REFCLK, but the driver does not
+register it, so a UFS host that asks for its reference clock gets
+-ENOENT.
+
+The UFS reference clock is a fixed divide-by-2 of pll1_d64_38p4,
+giving the 19.2 MHz the UFS device expects.
+
+Signed-off-by: Thalles Campagnani <thallescampagnani@gmail.com>
+---
+ drivers/clk/spacemit/clk-k3.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/drivers/clk/spacemit/clk-k3.c b/drivers/clk/spacemit/clk-k3.c
+index f4f1bb7bf04..b7e0120fab5 100644
+--- a/drivers/clk/spacemit/clk-k3.c
++++ b/drivers/clk/spacemit/clk-k3.c
+@@ -1120,6 +1120,8 @@ static const char * const ufs_aclk_parents[] = {
+ CCU_MUX_DIV_GATE_FC_DEFINE(CLK_APMU_UFS_ACLK, ufs_aclk, ufs_aclk, ufs_aclk_parents, ARRAY_SIZE(ufs_aclk_parents),
+ 			   APMU_UFS_CLK_RES_CTRL, 5, 3, BIT(8),
+ 			   2, 3, BIT(1), 0);
++/* UFS device reference clock: 38.4 MHz / 2 = 19.2 MHz (ref-clk-freq) */
++CCU_FACTOR_DEFINE(CLK_APMU_UFS_REFCLK, ufs_refclk, ufs_refclk, "pll1_d64_38p4", 2, 1);
+ 
+ static const char * const edp0_pclk_parents[] = {
+ 	"lcd_pxclk", "external_clk",
+@@ -1601,6 +1603,7 @@ static struct clk *k3_ccu_apmu_clks[] = {
+ 	&dsi4ln2_dpu_aclk.common.clk,
+ 	&dpu_aclk.common.clk,
+ 	&ufs_aclk.common.clk,
++	&ufs_refclk.common.clk,
+ 	&edp0_pxclk.common.clk,
+ 	&edp1_pxclk.common.clk,
+ 	&pciea_mstr_clk.common.clk,
+-- 
+2.56.1
+

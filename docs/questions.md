@@ -1324,3 +1324,61 @@ the MR sequence (S1/W5), `0x01r00d` in Pass 1 (T1), the pass partition
 | X3 inner scan range | **Answered**: `0x01<d><l>10..13` stores packed RX VREF `(coarse << 7) | fine` from `vref_seed + Y_opt` (`0x009f + 0x1a` → `0x0139`), explaining `0x0105..0x013a`. |
 | Z3 mission mode | **Clarified**: normal training enters mission mode via the host post-training table `phyinit_lp5_training()`; the probe after quickboot broke mission mode by switching clocks and modifying MRs/FIFOs after Step 6 without DLL recalibration (`0x2004e`). |
 | `BitTimeControl` / 2D eye / ACSM | **Answered**: `CSR[0x020027] = 0x000f` (16 bursts) when `MsgMisc[2] == 0` and `B == 0`, narrow-row rejection `right - left < 5` → `(127, 0)`, `Train2DMisc[10]` optimizer selection, and full `hw[0..7]` → `S0..S7` ACSM packing (`appendix-acsm-encoding.md`). |
+
+## New after experiment 022 (2026-12-06)
+
+### AA1 — DRAM never answers during our cold training
+After our cold DevInit (`SequenceCtrl = 0x125f`), WrLvl sees no DQ
+transition on any delay, RxEn sees no DQS window on any delay, and the
+RdDQS compare flags all 9 lanes in `0x01<d>0bc` for both an all-0 and an
+all-1 expected pattern (`MR33/MR34` set to match), with `b7` always `0`.
+1. What, after DevInit and before WrLvl, must be true for the DRAM to answer
+   (FSP / `MR16` state, `MR1`/`MR2` read and write latency written in
+   DevInit, `MR18` WCK, CBT/LPCA result, ODT `MR11`/`MR17`)? Which of these
+   does the reference DevInit write, in order, with values for 6400 MT/s?
+2. Which PHY CSRs enable the receive path for training reads (receiver
+   enable, `0x01<d>0b9`/`0ba`, DQS gate mode, `0x01<r><l>80`), and their
+   values in the reference at the first RxEn candidate?
+3. A cheap check that the DRAM answers at all (since no MRR is used): which
+   register shows DQS activity or a received word after one `RFF`?
+
+## Status after docsClean `2cff13d` (2026-12-06)
+
+| Question | Status |
+|---|---|
+| AA1.1 DRAM state before WrLvl | **Partly answered**: `LPCA` must run before `WrLvl`/`RxEn` so CA/WCK/FSP are valid; no per-MR list or values for 6400 MT/s |
+| AA1.2 receive-path enables | **Answered**: `0x01<d>fb5 = (vref << 10) \| 0x0001` arms `b7` (bit 14 **not** set on K3; we wrote `0x4001`); 5-write initial clear `0x01f0bb = 0 → 0x1ff → 0x3ff → 0x1ff → 0`; `0x01f0b9/ba = 0` for `RdDQS`/`RxEn`, `1` for `WrLvl`/`MxRdLat`; `0x01<d>0bc` is never used by the PMU |
+| AA1.3 cheap "DRAM answers" check | **Not answered** |
+| U3 WrLvl 19-entry init | **Answered**: full ordered list (`0x01ffb5/0x01f0b5/0x01f4b5`, `b3/b4/b9/ba/b1`, `0x07f060/65`, `0x07ff28..2b`, `be` lanes 0 and 4, `0x01ffaa`, `0x01f0a7 = 0x300`), pre-table (`0x01f097 = 0`, `0x01f093 = 0x200`, `0x02003f`), sweep loop (`0x020044`, `0x02003d/3e`, `0x020042 \|= 0x80`, `0x020079` pulse, packed coarse/fine, ≤ 11 steps, ACSM one-shot per step) and epilogue |
+| U3 RxEn scan details | **Answered**: `b3 = b4 = 0x1ff`, `b0 = 0x0100b0 \| 0x30`, `b2 = 1`, `be = 1 << lane`, fine loop then 32-pass coarse loop (`+0x400` while `b7 ≠ 0`), repack `(v & 0x3ff) \| ((v >> 4) & 0xfc0)`, `− 0x80`, clear `0x01f0a7`/`0x01f0b1` |
+| U4 minimum stages | **Answered**: `0x0009` is not enough from cold; full chain `DevInit → LPCA → WrLvl → RxEn → RdDQS → WrDq → MxRdLat` |
+| Z1 ordered RdDQS candidate | **Answered** (ordered list in docsClean/07 "exact ordered sequence for one RdDQS candidate") |
+| Z2 what is compared | **Partly answered**: `Pattern = 0` writes the pattern into the DRAM write FIFO and reads it back (no `MR31`–`MR34` writes); `MR31`–`MR34` only for `RDC` patterns. Value of `b7` at a failing point not given |
+| MR46 / `0x01f001` | **Corrected**: `0x01f001 = 0` and `MR46 = 0` for the main 8-lane `RdDQS` sweep; `1` / `0x04` only for the separate DBI/lane-8 pass |
+| X2 burst reaches DRAM / poll counts | **Not answered** (implied yes; no counts) |
+| W6 `0xc0080 = 7` | Ours to test |
+
+New open details:
+
+- AB1: contents of the "3-command ACSM sync burst" in the WrLvl pre-table and the unit of `delay(5000)`.
+- AB2: the WrLvl sweep enables lanes 0 and 4 only (`be`, `b5`) and reads `0x01<d>0b7`. Is lane 4 read anywhere, or is it only there to drive the strobe?
+- AB3: the `MR46 = 0x04` DBI/lane-8 pass of `RdDQS`: which inner/outer registers does it sweep, and is it 1D only?
+
+### AB4 — `b7` still constant with the 2cff13d contract (experiment 023)
+After the host-assisted quickboot (DRAM verified working), our firmware runs
+the RdDQS candidate sequence exactly as listed in docsClean/07 @ `2cff13d`
+(PLL clock, `0x0100be = 1`, `0x01<d><l>80 = 0`, `b9 = ba = 0`,
+`0x020090 = 1`, pattern generator `0x07f061..64`, `0x07<l>024..2b = 0x5a3c`,
+`0x07f065 = 0`, `0x07f0d6/d7 = 0x100`, `0x07f011 = 0x16`, `0x07f060 = 0x88`,
+routing `0x3f084 = 0`, `0x01f00a = 0`, `0x02002a = 1`, `0x020041 = 1`,
+`0x020072/73`, `0x02f0a0` pulse, `0x0200c0/c1 = 0`, `0x020042/44 = 0`,
+`0x01<d>fb5 = 0x2001`, 5-write `0x01f0bb` clear, entry-200 burst,
+`0x020027 = 0xf`). Sweeping `0x01<d>f4e` over 0..126 gives `b7 = 0` on every
+lane at every tap, although 0 and 126 are outside the read window measured
+by CPU reads.
+1. Is anything in group `0x01` (`0x01f0b2`, `0x01f0b3/b4` value, `0x01f056`,
+   `0x01f0a7`) or group `0x07` required for RdDQS that is not in the list?
+2. Does the compare need a **write** to reach the DRAM first in the same
+   P-state (`0x01<d><l>26..29` write delays, `0x01<d>0(0x28+r)`)?
+3. A register in the reference that changes at a failing candidate other than
+   `b7` (sticky status, error counter), to confirm the burst ran a compare.

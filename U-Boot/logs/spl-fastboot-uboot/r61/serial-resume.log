@@ -1,0 +1,104 @@
+
+## host> version
+version
+U-Boot 2027.01-rc3-00105-g66cd5389be3b-dirty (Dec 07 2026 - 09:20:55 -0300)
+
+riscv64-linux-gnu-gcc (GCC) 16.2.1 20260810
+GNU ld (GNU Binutils) 2.47
+=> 
+## host> sf probe
+sf probe
+SF:    Detected w25q64dw with page size 256 Bytes, erase size 4 KiB, total 8 MiB
+=> 
+## step sf-probe: ok SF:    Detected w25q64dw with page size 256 Bytes, erase size 4 KiB, total 8 MiB
+
+## host> sf read 0x120000000 0x7f0000 0x10000
+sf read 0x120000000 0x7f0000 0x10000
+device 0 offset 0x7f0000, size 0x10000
+SF: 65536 bytes @ 0x7f0000 Read: OK
+=> 
+## host> crc32 0x120000000 0x10000
+crc32 0x120000000 0x10000
+crc32 for 120000000 ... 12000ffff ==> deab7e4e
+=> 
+## step crc32 0x120000000: ok deab7e4e
+
+## host> md.b 0x120000000 0x40
+md.b 0x120000000 0x40
+120000000: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff  ................
+120000010: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff  ................
+120000020: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff  ................
+120000030: ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff ff  ................
+=> 
+## region 0x7f0000+0x10000, original crc deab7e4e, pattern crc 09caf9ab
+
+## host> setenv fastboot_raw_partition_test "0x7f0000 0x10000"
+setenv fastboot_raw_partition_test "0x7f0000 0x10000"
+=> 
+## host> fastboot usb 0
+
+## step proper-device: ok 
+
+## host> fastboot getvar product: product: k3
+Finished. Total time: 0.005s
+
+## host> fastboot getvar partition-size:test: partition-size:test: 0x0000000000010000
+Finished. Total time: 0.005s
+
+## host> fastboot flash test: rc 0
+Sending 'test' (64 KB)                             OKAY [  0.023s]
+Writing 'test'                                     OKAY [  0.627s]
+Finished. Total time: 0.697s
+
+## step fastboot-flash: ok Finished. Total time: 0.697s
+fastboot usb 0
+dwc3-generic-peripheral usb@cad00000: request 00000004fef3afc0 was not queued to ep1in-bulk
+dwc3-generic-peripheral usb@cad00000: request 00000004fef3afc0 was not queued to ep1in-bulk
+dwc3-generic-peripheral usb@cad00000: request 00000004fef3afc0 was not queued to ep1in-bulk
+dwc3-generic-peripheral usb@cad00000: request 00000004fef3afc0 was not queued to ep1in-bulk
+dwc3-generic-peripheral usb@cad00000: request 00000004fef3afc0 was not queued to ep1in-bulk
+dwc3-generic-peripheral usb@cad00000: request 00000004fef3afc0 was not queued to ep1in-bulk
+dwc3-generic-peripheral usb@cad00000: request 00000004fef3afc0 was not queued to ep1in-bulk
+dwc3-generic-peripheral usb@cad00000: request 00000004fef3afc0 was not queued to ep1in-bulk
+Starting download of 65536 bytes
+dwc3-generic-peripheral usb@cad00000: request 00000004fef3afc0 was not queued to ep1in-bulk
+
+downloading of 65536 bytes finished
+dwc3-generic-peripheral usb@cad00000: request 00000004fef3afc0 was not queued to ep1in-bulk
+SF:    Detected w25q64dw with page size 256 Bytes, erase size 4 KiB, total 8 MiB
+Flashing raw image at offset 8323072
+........ wrote 65536 bytes
+dwc3-generic-peripheral usb@cad00000: request 00000004fef3afc0 was not queued to ep1in-bulk
+=> 
+## step ctrlc-prompt: ok 
+
+## host> sf read 0x121000000 0x7f0000 0x10000
+sf read 0x121000000 0x7f0000 0x10000
+device 0 offset 0x7f0000, size 0x10000
+SF: 65536 bytes @ 0x7f0000 Read: OK
+=> 
+## host> crc32 0x121000000 0x10000
+crc32 0x121000000 0x10000
+crc32 for 121000000 ... 12100ffff ==> 09caf9ab
+=> 
+## step crc32 0x121000000: ok 09caf9ab
+
+## step flash-verify: ok 09caf9ab vs pattern 09caf9ab
+
+## host> sf update 0x120000000 0x7f0000 0x10000
+sf update 0x120000000 0x7f0000 0x10000
+device 0 offset 0x7f0000, size 0x10000
+   Updating, 19% 115439 B/s   Updating, 38% 114912 B/s   Updating, 57% 117597 B/s   Updating, 75% 117050 B/s   Updating, 94% 116941 B/s65536 bytes written, 0 bytes skipped in 0.573s, speed 117118 B/s
+=> 
+## host> sf read 0x122000000 0x7f0000 0x10000
+sf read 0x122000000 0x7f0000 0x10000
+device 0 offset 0x7f0000, size 0x10000
+SF: 65536 bytes @ 0x7f0000 Read: OK
+=> 
+## host> crc32 0x122000000 0x10000
+crc32 0x122000000 0x10000
+crc32 for 122000000 ... 12200ffff ==> deab7e4e
+=> 
+## step crc32 0x122000000: ok deab7e4e
+
+## step restore-verify: ok deab7e4e vs original deab7e4e

@@ -1,0 +1,919 @@
+diff --git a/drivers/ram/spacemit/Kconfig b/drivers/ram/spacemit/Kconfig
+index 8f45c96220c..154ff158c51 100644
+--- a/drivers/ram/spacemit/Kconfig
++++ b/drivers/ram/spacemit/Kconfig
+@@ -4,3 +4,21 @@ config SPL_SPACEMIT_K3_DDR
+ 	select SPL_BINMAN_SYMBOLS
+ 	help
+ 	  This enables DDR support for SpacemiT K3 platforms.
++
++config SPL_K3_DDR_FREE_QUICKBOOT
++	bool "Free PMU firmware, host-assisted quickboot from a saved result"
++	depends on SPL_SPACEMIT_K3_DDR
++	help
++	  Development path of the SpacemiT_K3_DDR project: the PMU runs the
++	  free (GPL) training firmware in quickboot mode while the SPL
++	  restores a saved training result (phypara, ACSM image, message
++	  block) around it. lpddr5_imem.bin must be the free firmware IMEM
++	  image. A memory test runs afterwards and the SPL halts.
++
++config SPL_K3_DDR_FREE_DMEM
++	string "Free PMU firmware DMEM image (.rodata at PHY 0x5a000)"
++	depends on SPL_K3_DDR_FREE_QUICKBOOT
++
++config SPL_K3_DDR_REF_ENVELOPE
++	string "Saved training result (0x9800-byte DDRT envelope)"
++	depends on SPL_K3_DDR_FREE_QUICKBOOT
+diff --git a/drivers/ram/spacemit/k3/Makefile b/drivers/ram/spacemit/k3/Makefile
+index 9cf82d34f68..222a8460805 100644
+--- a/drivers/ram/spacemit/k3/Makefile
++++ b/drivers/ram/spacemit/k3/Makefile
+@@ -7,3 +7,8 @@ obj-y += k3_ddr_profile.o
+ 
+ obj-y += k3_ddr_lpddr5.o
+ obj-y += k3_ddr_lpddr5_tables.o
++
++obj-$(CONFIG_SPL_K3_DDR_FREE_QUICKBOOT) += k3_ddr_freeqb.o k3_ddr_freeqb_data.o k3_ddr_phypara.o
++AFLAGS_k3_ddr_freeqb_data.o += -DK3_FREE_DMEM=\"$(CONFIG_SPL_K3_DDR_FREE_DMEM)\" \
++	-DK3_REF_ENVELOPE=\"$(CONFIG_SPL_K3_DDR_REF_ENVELOPE)\"
++$(obj)/k3_ddr_freeqb_data.o: $(subst ",,$(CONFIG_SPL_K3_DDR_FREE_DMEM) $(CONFIG_SPL_K3_DDR_REF_ENVELOPE))
+diff --git a/drivers/ram/spacemit/k3/k3_ddr.c b/drivers/ram/spacemit/k3/k3_ddr.c
+index 9c1e8d513be..09792ed4853 100644
+--- a/drivers/ram/spacemit/k3/k3_ddr.c
++++ b/drivers/ram/spacemit/k3/k3_ddr.c
+@@ -12,6 +12,7 @@
+ #include <ram.h>
+ #include <soc/spacemit/k3-ddr.h>
+ #include <spl.h>
++#include <hang.h>
+ 
+ #include "k3_ddr.h"
+ 
+@@ -103,10 +104,26 @@ static int k3_ddr_probe(struct udevice *dev)
+ 	      priv->ddr.profile->part_size_mb, priv->ddr.profile->ranks,
+ 	      priv->ddr.profile->device_width);
+ 
++	if (IS_ENABLED(CONFIG_SPL_K3_DDR_FREE_QUICKBOOT)) {
++		ret = k3_ddr_freeqb_check();
++		if (ret)
++			return ret;
++	}
++
+ 	ret = k3_ddr_lpddr5_init(&priv->ddr);
+ 	if (ret)
+ 		return ret;
+ 
++	if (IS_ENABLED(CONFIG_SPL_K3_DDR_FREE_QUICKBOOT)) {
++		/* development path: check the memory and stop here */
++		u32 bad = k3_ddr_freeqb_memtest(0x102000000UL,
++						(unsigned long)priv->ddr.profile->part_size_mb *
++						K3_DDR_NUM_CHANNELS * SZ_1M);
++
++		printf("FREE QB experiment: memtest %u errors; halting\n", bad);
++		hang();
++	}
++
+ 	priv->info.base = 0x100000000ULL;
+ 	priv->info.size = (phys_size_t)priv->ddr.profile->part_size_mb *
+ 			  K3_DDR_NUM_CHANNELS * SZ_1M;
+diff --git a/drivers/ram/spacemit/k3/k3_ddr.h b/drivers/ram/spacemit/k3/k3_ddr.h
+index 78d2d6b3e2c..614473ec911 100644
+--- a/drivers/ram/spacemit/k3/k3_ddr.h
++++ b/drivers/ram/spacemit/k3/k3_ddr.h
+@@ -141,6 +141,11 @@ struct k3_ddr {
+ 	size_t imem_fw_size;
+ };
+ 
++int k3_ddr_freeqb_check(void);
++void k3_ddr_freeqb_pre_pmu(struct k3_ddr *ddr, unsigned int ch);
++void k3_ddr_freeqb_post_pmu(struct k3_ddr *ddr, unsigned int ch);
++u32 k3_ddr_freeqb_memtest(unsigned long base, unsigned long total);
++
+ extern const struct k3_ddr_phy_table k3_ddr_lpddr5_phy_init_table;
+ extern const struct k3_ddr_phy_table k3_ddr_lpddr5_pre_train_table;
+ extern const struct k3_ddr_phy_table k3_ddr_lpddr5_post_train_table;
+diff --git a/drivers/ram/spacemit/k3/k3_ddr_freeqb.c b/drivers/ram/spacemit/k3/k3_ddr_freeqb.c
+new file mode 100644
+index 00000000000..98fe98a47b3
+--- /dev/null
++++ b/drivers/ram/spacemit/k3/k3_ddr_freeqb.c
+@@ -0,0 +1,351 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * Host-assisted quickboot with the free PMU firmware (SpacemiT_K3_DDR
++ * project, experiments 013-019, docsClean/11).
++ *
++ * The SPL writes a saved training result (phypara Pass 1/2/3) to the PHY
++ * before starting the PMU, the free firmware runs the hardware part of
++ * quickboot (DQ reset, DRAM reset / PLL, MR sequence, DLL recalibration),
++ * and the SPL re-writes Pass 3, recomputes 0x90808/0x90813 and restores the
++ * ACSM image after the PMU halts.
++ *
++ * Copyright (C) 2026 Thalles Campagnani
++ */
++
++#include <asm/io.h>
++#include <linux/delay.h>
++#include <linux/kernel.h>
++#include <linux/string.h>
++#include <linux/types.h>
++#include <errno.h>
++#include <stdio.h>
++
++#include "k3_ddr.h"
++#include "k3_ddr_phypara.h"
++
++#define QB_MSG_SIZE		0x140
++#define QB_ACSM_HWORDS		4096
++#define QB_ENV_SIZE		0x9800
++#define QB_ENV_HDR		128
++#define QB_REC_SIZE		(QB_MSG_SIZE + 2 * PHYPARA_COUNT + 2 * QB_ACSM_HWORDS)
++
++#define PHY_DMEM		0x58000
++#define PHY_FW_DMEM		0x5a000
++#define PHY_ACSM_SRAM		0x41000
++#define PHY_UCCLK		0xc0080
++#define PHY_MUX_SEL		0xd0000
++
++/* message block byte offsets (docsClean/05, appendix-message-block-fields) */
++#define MB_Reserved00		0x000
++#define MB_MsgMisc		0x001
++#define MB_SequenceCtrl		0x010
++#define MB_Quickboot		0x019
++
++extern const u8 k3_freeqb_dmem[], k3_freeqb_dmem_end[];
++extern const u8 k3_freeqb_envelope[], k3_freeqb_envelope_end[];
++
++static u32 qb_ucclk[K3_DDR_NUM_CHANNELS];
++
++static inline void pw(struct k3_ddr *ddr, unsigned int ch, u32 csr, u16 v)
++{
++	writel(v, ddr->phy[ch] + csr * sizeof(u32));
++}
++
++static inline u16 pr(struct k3_ddr *ddr, unsigned int ch, u32 csr)
++{
++	return readl(ddr->phy[ch] + csr * sizeof(u32)) & 0xffff;
++}
++
++static const u8 *rec(unsigned int ch)
++{
++	return k3_freeqb_envelope + QB_ENV_HDR + ch * QB_REC_SIZE;
++}
++
++static u16 rec_phypara(unsigned int ch, unsigned int k)
++{
++	const u8 *p = rec(ch) + QB_MSG_SIZE + 2 * k;
++
++	return p[0] | (p[1] << 8);
++}
++
++static u16 rec_acsm(unsigned int ch, unsigned int j)
++{
++	const u8 *p = rec(ch) + QB_MSG_SIZE + 2 * PHYPARA_COUNT + 2 * j;
++
++	return p[0] | (p[1] << 8);
++}
++
++static void qb_commit(struct k3_ddr *ddr, unsigned int ch)
++{
++	pw(ddr, ch, 0x20028, 1);
++	pw(ddr, ch, 0x2f0a5, 1);
++	pw(ddr, ch, 0x2f077, 0);
++}
++
++static int qb_blocked(u32 idx)
++{
++	switch (idx) {
++	case 0x20020: case 0x20027: case 0x20028: case 0x2002a:
++	case 0x20031: case 0x20041: case 0x20060: case 0x20078:
++		return 1;
++	}
++	return 0;
++}
++
++static const u8 qb_g1_pass1[] = {
++	0x00, 0x03, 0x04, 0x06, 0x0c, 0x14, 0x2e, 0x30, 0x33, 0x35, 0x38, 0x3a,
++	0x3b, 0x3c, 0x3e, 0x40, 0x42, 0x43, 0x48, 0x4a, 0x4b, 0x4e, 0x4f, 0x50,
++	0x51, 0x56, 0x57, 0x80, 0x81, 0x82, 0x83, 0x84, 0x85, 0x86, 0x87, 0xa3,
++	0xa5, 0xad, 0xaf, 0xd0, 0xd1, 0xd2, 0xd3, 0xd4, 0xd9,
++};
++
++static const u8 qb_g1_pass3[] = {
++	0x01, 0x02, 0x05, 0x07, 0x09, 0x0a, 0x0b, 0x0f, 0x17, 0x18, 0x1a, 0x1c,
++	0x1d, 0x1e, 0x1f, 0x2f, 0x36, 0x37, 0x39, 0x3d, 0x44, 0x45, 0x4c, 0x4d,
++	0x68, 0x69, 0x6a, 0x6b, 0x6c, 0x6d, 0x6e, 0x6f, 0x72, 0x75, 0x89, 0x8a,
++	0x8b, 0x8c, 0x8e, 0x91, 0x92, 0x93, 0x94, 0x95, 0x96, 0x97, 0x9e, 0xa2,
++	0xa4, 0xa6, 0xa7, 0xa8, 0xaa, 0xac, 0xae, 0xb0, 0xb1, 0xb2, 0xb3, 0xb4,
++	0xb5, 0xb9, 0xba, 0xbb, 0xbe, 0xda, 0xde, 0xe8, 0xe9, 0xea, 0xeb,
++};
++
++static int qb_in(const u8 *t, unsigned int n, u32 v)
++{
++	unsigned int i;
++
++	for (i = 0; i < n; i++)
++		if (t[i] == v)
++			return 1;
++	return 0;
++}
++
++/* Quickboot pass of a phypara CSR (docsClean/11 + experiment 013). */
++static int qb_pass(u32 idx)
++{
++	u32 g = idx >> 16, off = idx & 0xff, lo = idx & 0xffff;
++
++	switch (g) {
++	case 0x1:
++		if ((off >= 0x10 && off <= 0x13) || off == 0x15 || off == 0x16 ||
++		    off == 0x20 || off == 0x21 || (off >= 0x24 && off <= 0x2b) ||
++		    (off >= 0x5a && off <= 0x67))
++			return 2;
++		if (qb_in(qb_g1_pass1, sizeof(qb_g1_pass1), off))
++			return 1;
++		if (qb_in(qb_g1_pass3, sizeof(qb_g1_pass3), off))
++			return 3;
++		/* 0x0d, 0x19, 0x1b, 0x22, 0x23: restore with Pass 1 (exp. 013) */
++		return 1;
++	case 0x2:
++		switch (lo) {
++		case 0x000a: case 0x0012: case 0x0017: case 0x0090: case 0x0051:
++		case 0x0077: case 0x0049: case 0x0071: case 0x0084: case 0x0085:
++		case 0x00a5: case 0x00c6: case 0x0019: case 0x0200:
++			return 1;
++		}
++		if ((lo >= 0x0184 && lo <= 0x018a) || (lo >= 0x0300 && lo <= 0x0327))
++			return 1;
++		return 3;
++	case 0x3:
++		if ((idx & 0xfff) == 0x330 || (idx & 0xfff) == 0xeef ||
++		    (off >= 0x2e && off <= 0x53) || (off >= 0x90 && off <= 0x96) ||
++		    off == 0xad || off == 0xae)
++			return 1;
++		if (off == 0x01 || off == 0x02 || off == 0x05 || off == 0x06 || off == 0x08)
++			return 2;
++		return 3;
++	case 0x6:
++		return 1;
++	case 0x9:
++		return idx == 0x908ff ? 1 : 3;
++	case 0xc:
++		return (idx >= 0xc00f0 && idx <= 0xc00ff) || idx == 0xc0086 ? 1 : 3;
++	default:
++		return 3;
++	}
++}
++
++/* Write the saved phypara entries whose pass is in mask (bit 1 << pass). */
++static void qb_write(struct k3_ddr *ddr, unsigned int ch, u32 mask, const char *tag)
++{
++	u32 n[4] = { 0 }, skipped = 0, commits = 0, grp = ~0u, idx;
++	unsigned int s, j, k = 0;
++	int p;
++
++	for (s = 0; s < PHYPARA_NSEG; s++) {
++		const struct phypara_seg *seg = &phypara_segs[s];
++
++		for (j = 0; j < seg->count; j++, k++) {
++			idx = phypara_index(seg, j);
++			if (idx == PHY_UCCLK || (idx & 0xff000) == 0xd0000 || qb_blocked(idx)) {
++				skipped++;
++				continue;
++			}
++			p = qb_pass(idx);
++			if (!(mask & (1u << p))) {
++				n[p]++;
++				continue;
++			}
++			if (grp != ~0u && grp != (idx >> 16)) {
++				qb_commit(ddr, ch);
++				commits++;
++			}
++			grp = idx >> 16;
++			pw(ddr, ch, idx, rec_phypara(ch, k));
++		}
++	}
++	qb_commit(ddr, ch);
++	commits++;
++	printf("PMU%u QB %s: not written p0 %u p1 %u p2 %u p3 %u, skipped %u, commits %u (k=%u)\n",
++	       ch, tag, n[0], n[1], n[2], n[3], skipped, commits, k);
++}
++
++/* 0x2f052 commit pulse, only with MsgMisc[0] (docsClean/11). */
++static void qb_pulse_052(struct k3_ddr *ddr, unsigned int ch)
++{
++	if (!(rec(ch)[MB_MsgMisc] & 1))
++		return;
++	pw(ddr, ch, 0x2f052, 1);
++	udelay(1);
++	pw(ddr, ch, 0x2f052, 0);
++}
++
++int k3_ddr_freeqb_check(void)
++{
++	const u8 *e = k3_freeqb_envelope;
++	u32 magic = e[0] | (e[1] << 8) | (e[2] << 16) | (e[3] << 24);
++
++	if (k3_freeqb_envelope_end - k3_freeqb_envelope != QB_ENV_SIZE ||
++	    magic != 0x54524444) {
++		printf("QB envelope: size %ld magic %08x invalid\n",
++		       (long)(k3_freeqb_envelope_end - k3_freeqb_envelope), magic);
++		return -EINVAL;
++	}
++	return 0;
++}
++
++/* After the pre-training table: firmware DMEM image, message block, Pass 1-3. */
++void k3_ddr_freeqb_pre_pmu(struct k3_ddr *ddr, unsigned int ch)
++{
++	const u8 *m = rec(ch);
++	u8 msg[QB_MSG_SIZE];
++	unsigned int i, n = (k3_freeqb_dmem_end - k3_freeqb_dmem) / 2;
++	/* trained values copied into the MR shadows (init_snps_ddrc_quick()) */
++	static const u8 mr_from[][2] = {
++		{ 0x06e, 0x033 }, { 0x06f, 0x034 }, { 0x070, 0x04e }, { 0x071, 0x04f },	/* MR12 */
++		{ 0x076, 0x035 }, { 0x077, 0x036 }, { 0x078, 0x050 }, { 0x079, 0x051 },	/* MR14 */
++		{ 0x07a, 0x0d0 }, { 0x07b, 0x0d5 }, { 0x07c, 0x0da }, { 0x07d, 0x0df },	/* MR15 */
++		{ 0x09a, 0x0d1 }, { 0x09b, 0x0d6 }, { 0x09c, 0x0db }, { 0x09d, 0x0e0 },	/* MR24 */
++		{ 0x0ae, 0x0d2 }, { 0x0af, 0x0d7 }, { 0x0b0, 0x0dc }, { 0x0b1, 0x0e1 },	/* MR30 */
++	};
++
++	pw(ddr, ch, PHY_MUX_SEL, 0);
++	for (i = 0; i < n; i++)
++		pw(ddr, ch, PHY_FW_DMEM + i, k3_freeqb_dmem[2 * i] | (k3_freeqb_dmem[2 * i + 1] << 8));
++
++	memcpy(msg, m, QB_MSG_SIZE);
++	msg[MB_SequenceCtrl] = 1;
++	msg[MB_SequenceCtrl + 1] = 0;
++	msg[MB_Quickboot] = 1;
++	for (i = 0; i < ARRAY_SIZE(mr_from); i++)
++		msg[mr_from[i][0]] = msg[mr_from[i][1]];
++	for (i = 0; i < QB_MSG_SIZE / 2; i++)
++		pw(ddr, ch, PHY_DMEM + i, msg[2 * i] | (msg[2 * i + 1] << 8));
++
++	qb_ucclk[ch] = pr(ddr, ch, PHY_UCCLK);
++	printf("PMU%u QB ucclk %04x, dmem image %u hw\n", ch, qb_ucclk[ch], n);
++	qb_write(ddr, ch, BIT(1) | BIT(2) | BIT(3), "pre");
++	/* pulses after Pass 1 and after Pass 2 */
++	qb_pulse_052(ddr, ch);
++	qb_pulse_052(ddr, ch);
++	/* as the reference host quickboot path */
++	pw(ddr, ch, 0x20090, 1);
++	pw(ddr, ch, 0x20060, 3);
++	pw(ddr, ch, 0xc0086, 1);
++}
++
++/* After the PMU halted: Pass 3 again, 0x90808/13, ACSM image, mission mode. */
++void k3_ddr_freeqb_post_pmu(struct k3_ddr *ddr, unsigned int ch)
++{
++	u32 j, a, b;
++
++	pw(ddr, ch, PHY_MUX_SEL, 0);
++	pw(ddr, ch, PHY_UCCLK, 3);
++	printf("PMU%u QB live 2004e %04x 2000a %04x 1000c %04x 1000d %04x 1200c %04x 1200d %04x\n",
++	       ch, pr(ddr, ch, 0x2004e), pr(ddr, ch, 0x2000a), pr(ddr, ch, 0x1000c),
++	       pr(ddr, ch, 0x1000d), pr(ddr, ch, 0x1200c), pr(ddr, ch, 0x1200d));
++	/* 0x2004e holds this boot's DLL code sampled in step 6: keep it */
++	a = pr(ddr, ch, 0x2004e);
++	qb_write(ddr, ch, BIT(3), "post");
++	pw(ddr, ch, 0x2004e, a);
++	qb_pulse_052(ddr, ch);
++	a = ((pr(ddr, ch, 0x20314) & 0xff) << 8) | 1;
++	b = ((pr(ddr, ch, 0x20315) & 0xff) << 8) | 1;
++	printf("PMU%u QB 90808 %04x -> %04x, 90813 %04x -> %04x\n", ch,
++	       pr(ddr, ch, 0x90808), a, pr(ddr, ch, 0x90813), b);
++	pw(ddr, ch, 0x90808, a);
++	pw(ddr, ch, 0x90813, b);
++	qb_commit(ddr, ch);
++
++	pw(ddr, ch, 0x20037, pr(ddr, ch, 0x20037) & ~BIT(6));
++	for (j = 0; j < QB_ACSM_HWORDS; j++)
++		pw(ddr, ch, PHY_ACSM_SRAM + j, rec_acsm(ch, j));
++	for (j = 0, a = 0; j < QB_ACSM_HWORDS; j++)
++		a += pr(ddr, ch, PHY_ACSM_SRAM + j) != rec_acsm(ch, j);
++	printf("PMU%u QB acsm read-back: %u of %u differ\n", ch, a, QB_ACSM_HWORDS);
++
++	pw(ddr, ch, 0xd00e7, 0x0600);
++	pw(ddr, ch, PHY_UCCLK, 0x0002);
++	pw(ddr, ch, PHY_MUX_SEL, 0x0001);
++}
++
++/*
++ * Memory check of experiments 011-019: 64 KiB blocks every 256 MiB over the
++ * whole part, address pattern and its inverse; errors per block and per bit.
++ */
++u32 k3_ddr_freeqb_memtest(unsigned long base, unsigned long total)
++{
++	unsigned long a, step = 256UL << 20;
++	u32 blk = 64 << 10, o, pass, nblk, b, bad = 0, shown = 0, v, v2, e, x, unstable = 0;
++	u32 bitcnt[32] = { 0 }, blkbad[64] = { 0 };
++
++	nblk = total / step;
++	if (nblk > 64)
++		nblk = 64;
++	printf("QB memtest: %lu MiB, %u blocks of %u KiB every %lu MiB\n",
++	       total >> 20, nblk, blk >> 10, step >> 20);
++	for (pass = 0; pass < 2; pass++) {
++		for (b = 0; b < nblk; b++)
++			for (a = base + b * step, o = 0; o < blk; o += 4) {
++				e = (u32)(a + o);
++				writel(pass ? ~e : e, (void *)(a + o));
++			}
++		for (b = 0; b < nblk; b++)
++			for (a = base + b * step, o = 0; o < blk; o += 4) {
++				e = (u32)(a + o);
++				e = pass ? ~e : e;
++				v = readl((void *)(a + o));
++				if (v == e)
++					continue;
++				v2 = readl((void *)(a + o));
++				if (v2 != v)
++					unstable++;
++				bad++;
++				blkbad[b]++;
++				for (x = v ^ e; x; x &= x - 1)
++					bitcnt[__builtin_ctz(x)]++;
++				if (shown++ < 24)
++					printf("QB memtest: %lx read %08x want %08x reread %08x\n",
++					       a + o, v, e, v2);
++			}
++	}
++	printf("QB memtest: %u errors in %u words, %u unstable on re-read\n", bad,
++	       2 * nblk * (blk / 4), unstable);
++	printf("QB memtest: errors per block:");
++	for (b = 0; b < nblk; b++)
++		printf(" %u", blkbad[b]);
++	printf("\nQB memtest: errors per data bit:");
++	for (b = 0; b < 32; b++)
++		printf(" %u", bitcnt[b]);
++	printf("\n");
++	return bad;
++}
+diff --git a/drivers/ram/spacemit/k3/k3_ddr_freeqb_data.S b/drivers/ram/spacemit/k3/k3_ddr_freeqb_data.S
+new file mode 100644
+index 00000000000..32ebf7dcfb0
+--- /dev/null
++++ b/drivers/ram/spacemit/k3/k3_ddr_freeqb_data.S
+@@ -0,0 +1,21 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++/*
++ * Free PMU firmware DMEM image and the saved training result used by the
++ * host-assisted quickboot (SpacemiT_K3_DDR project, experiments 013-019).
++ */
++	.section .rodata.k3_freeqb, "a"
++
++	.balign 4
++	.global k3_freeqb_dmem
++k3_freeqb_dmem:
++	.incbin	K3_FREE_DMEM
++	.global k3_freeqb_dmem_end
++k3_freeqb_dmem_end:
++
++	.balign 8
++	.global k3_freeqb_envelope
++k3_freeqb_envelope:
++	.incbin	K3_REF_ENVELOPE
++	.global k3_freeqb_envelope_end
++k3_freeqb_envelope_end:
++	.balign 4
+diff --git a/drivers/ram/spacemit/k3/k3_ddr_lpddr5.c b/drivers/ram/spacemit/k3/k3_ddr_lpddr5.c
+index b881191f29d..77bf7a0d7ec 100644
+--- a/drivers/ram/spacemit/k3/k3_ddr_lpddr5.c
++++ b/drivers/ram/spacemit/k3/k3_ddr_lpddr5.c
+@@ -13,6 +13,7 @@
+ #include <linux/errno.h>
+ #include <linux/iopoll.h>
+ #include <linux/sizes.h>
++#include <stdio.h>
+ 
+ #include "k3_ddr.h"
+ 
+@@ -439,16 +440,23 @@ static int k3_lpddr5_phy_train(struct k3_ddr *ddr, unsigned int channel)
+ 
+ 	k3_ddr_phy_zero_dmem(ddr, channel);
+ 	k3_lpddr5_phy_write_cfg(ddr, channel, &k3_ddr_lpddr5_pre_train_table, &pre);
++	if (IS_ENABLED(CONFIG_SPL_K3_DDR_FREE_QUICKBOOT))
++		k3_ddr_freeqb_pre_pmu(ddr, channel);
+ 
+ 	setbits_le32(ddr->ctrl[channel] + K3_DDR_PWRCTL, BIT(11));
+ 
+ 	k3_ddr_phy_start_pmu(ddr, channel);
+ 	ret = k3_ddr_phy_wait_training(ddr, channel);
+ 	k3_ddr_phy_halt_pmu(ddr, channel);
++	if (IS_ENABLED(CONFIG_SPL_K3_DDR_FREE_QUICKBOOT))
++		printf("PMU%u QB run ended: %d\n", channel, ret);
+ 	if (ret)
+ 		return ret;
+ 
+-	k3_lpddr5_phy_write_cfg(ddr, channel, &k3_ddr_lpddr5_post_train_table, &post);
++	if (IS_ENABLED(CONFIG_SPL_K3_DDR_FREE_QUICKBOOT))
++		k3_ddr_freeqb_post_pmu(ddr, channel);
++	else
++		k3_lpddr5_phy_write_cfg(ddr, channel, &k3_ddr_lpddr5_post_train_table, &post);
+ 
+ 	return 0;
+ }
+diff --git a/drivers/ram/spacemit/k3/k3_ddr_phypara.c b/drivers/ram/spacemit/k3/k3_ddr_phypara.c
+new file mode 100644
+index 00000000000..36873e328c0
+--- /dev/null
++++ b/drivers/ram/spacemit/k3/k3_ddr_phypara.c
+@@ -0,0 +1,366 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++/* Generated by tools/gen_phypara.py --fw from
++ * docsClean/appendix-phypara-order.md -- do not edit. */
++#include "k3_ddr_phypara.h"
++
++const struct phypara_seg phypara_segs[PHYPARA_NSEG] = {
++	{ 0x010000, 11, 0, 0 },
++	{ 0x011000, 11, 11, 0 },
++	{ 0x012000, 11, 22, 0 },
++	{ 0x013000, 11, 33, 0 },
++	{ 0x030000, 11, 44, 0 },
++	{ 0x031000, 11, 55, 0 },
++	{ 0x0c0000, 17, 66, 0 },
++	{ 0x020000, 10, 83, 0 },
++	{ 0x090000, 1, 93, 0 },
++	{ 0x020000, 38, 94, 0 },
++	{ 0x090000, 11, 132, 0 },
++	{ 0x020000, 39, 143, 0 },
++	{ 0x030000, 23, 182, 0 },
++	{ 0x031000, 23, 205, 0 },
++	{ 0x010000, 67, 228, 0 },
++	{ 0x011000, 67, 295, 0 },
++	{ 0x012000, 67, 362, 0 },
++	{ 0x013000, 67, 429, 0 },
++	{ 0x190000, 11, 496, 0 },
++	{ 0x120000, 39, 507, 0 },
++	{ 0x130000, 23, 546, 0 },
++	{ 0x131000, 23, 569, 0 },
++	{ 0x110000, 67, 592, 0 },
++	{ 0x111000, 67, 659, 0 },
++	{ 0x112000, 67, 726, 0 },
++	{ 0x113000, 67, 793, 0 },
++	{ 0x030000, 14, 860, 0 },
++	{ 0x130000, 14, 874, 0 },
++	{ 0x031000, 14, 888, 0 },
++	{ 0x131000, 14, 902, 0 },
++	{ 0x010000, 94, 916, 0 },
++	{ 0x110000, 94, 1010, 0 },
++	{ 0x011000, 94, 1104, 0 },
++	{ 0x111000, 94, 1198, 0 },
++	{ 0x012000, 94, 1292, 0 },
++	{ 0x112000, 94, 1386, 0 },
++	{ 0x013000, 94, 1480, 0 },
++	{ 0x113000, 94, 1574, 0 },
++	{ 0x020000, 7, 1668, 0 },
++	{ 0x120000, 3, 1675, 0 },
++	{ 0x030000, 7, 1678, 0 },
++	{ 0x130000, 7, 1685, 0 },
++	{ 0x030000, 21, 1692, 0 },
++	{ 0x031000, 7, 1713, 0 },
++	{ 0x131000, 7, 1720, 0 },
++	{ 0x031000, 21, 1727, 0 },
++	{ 0x090000, 30, 1748, 0 },
++	{ 0x190000, 30, 1778, 0 },
++	{ 0x090000, 1536, 46, 1 },
++	{ 0x090000, 115, 1808, 0 },
++	{ 0x0c0000, 40, 1923, 0 },
++	{ 0x070000, 101, 1963, 0 },
++	{ 0x020000, 10, 2064, 0 },
++	{ 0x120000, 10, 2074, 0 },
++	{ 0x020000, 96, 292, 1 },
++	{ 0x020000, 96, 395, 1 },
++	{ 0x020000, 42, 2084, 0 },
++	{ 0x010000, 134, 2126, 0 },
++	{ 0x110000, 134, 2260, 0 },
++	{ 0x010000, 61, 2394, 0 },
++	{ 0x011000, 134, 2455, 0 },
++	{ 0x111000, 134, 2589, 0 },
++	{ 0x011000, 61, 2723, 0 },
++	{ 0x012000, 134, 2784, 0 },
++	{ 0x112000, 134, 2918, 0 },
++	{ 0x012000, 61, 3052, 0 },
++	{ 0x013000, 134, 3113, 0 },
++	{ 0x113000, 134, 3247, 0 },
++	{ 0x013000, 61, 3381, 0 },
++};
++
++const u16 phypara_offsets[3442] = {
++	163, 86, 217, 128, 129, 130, 131, 132, 133, 134, 135, 163,
++	86, 217, 128, 129, 130, 131, 132, 133, 134, 135, 163, 86,
++	217, 128, 129, 130, 131, 132, 133, 134, 135, 163, 86, 217,
++	128, 129, 130, 131, 132, 133, 134, 135, 173, 174, 172, 144,
++	145, 146, 147, 148, 149, 150, 3823, 173, 174, 172, 144, 145,
++	146, 147, 148, 149, 150, 3823, 134, 240, 241, 242, 243, 244,
++	245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255, 144,
++	81, 768, 771, 770, 808, 769, 779, 119, 73, 2303, 113, 132,
++	133, 165, 198, 388, 389, 392, 393, 394, 512, 773, 774, 775,
++	776, 777, 778, 780, 781, 782, 783, 792, 793, 794, 795, 796,
++	797, 798, 799, 800, 801, 802, 803, 804, 805, 806, 807, 25,
++	2050, 2288, 2289, 2290, 2291, 2292, 2293, 2294, 2295, 2049, 2058, 2,
++	0, 7, 19, 4, 3, 1, 9, 8, 20, 817, 18, 23,
++	10, 390, 391, 16, 17, 44, 45, 48, 46, 47, 78, 77,
++	53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64,
++	12, 816, 56, 57, 58, 80, 81, 82, 83, 48, 49, 53,
++	60, 64, 65, 66, 67, 816, 72, 73, 74, 75, 51, 52,
++	46, 56, 57, 58, 80, 81, 82, 83, 48, 49, 53, 60,
++	64, 65, 66, 67, 816, 72, 73, 74, 75, 51, 52, 46,
++	208, 209, 210, 211, 212, 175, 173, 0, 56, 58, 59, 4,
++	3, 48, 53, 60, 62, 6, 64, 66, 67, 72, 74, 75,
++	51, 46, 165, 20, 87, 78, 79, 80, 81, 334, 335, 336,
++	337, 590, 591, 592, 593, 846, 847, 848, 849, 1102, 1103, 1104,
++	1105, 1358, 1359, 1360, 1361, 1614, 1615, 1616, 1617, 1870, 1871, 1872,
++	1873, 2126, 2127, 2128, 2129, 12, 13, 208, 209, 210, 211, 212,
++	175, 173, 0, 56, 58, 59, 4, 3, 48, 53, 60, 62,
++	6, 64, 66, 67, 72, 74, 75, 51, 46, 165, 20, 87,
++	78, 79, 80, 81, 334, 335, 336, 337, 590, 591, 592, 593,
++	846, 847, 848, 849, 1102, 1103, 1104, 1105, 1358, 1359, 1360, 1361,
++	1614, 1615, 1616, 1617, 1870, 1871, 1872, 1873, 2126, 2127, 2128, 2129,
++	12, 13, 208, 209, 210, 211, 212, 175, 173, 0, 56, 58,
++	59, 4, 3, 48, 53, 60, 62, 6, 64, 66, 67, 72,
++	74, 75, 51, 46, 165, 20, 87, 78, 79, 80, 81, 334,
++	335, 336, 337, 590, 591, 592, 593, 846, 847, 848, 849, 1102,
++	1103, 1104, 1105, 1358, 1359, 1360, 1361, 1614, 1615, 1616, 1617, 1870,
++	1871, 1872, 1873, 2126, 2127, 2128, 2129, 12, 13, 208, 209, 210,
++	211, 212, 175, 173, 0, 56, 58, 59, 4, 3, 48, 53,
++	60, 62, 6, 64, 66, 67, 72, 74, 75, 51, 46, 165,
++	20, 87, 78, 79, 80, 81, 334, 335, 336, 337, 590, 591,
++	592, 593, 846, 847, 848, 849, 1102, 1103, 1104, 1105, 1358, 1359,
++	1360, 1361, 1614, 1615, 1616, 1617, 1870, 1871, 1872, 1873, 2126, 2127,
++	2128, 2129, 12, 13, 2050, 2288, 2289, 2290, 2291, 2292, 2293, 2294,
++	2295, 2049, 2058, 2, 0, 7, 19, 4, 3, 1, 9, 8,
++	20, 817, 18, 23, 10, 390, 391, 16, 17, 44, 45, 48,
++	46, 47, 78, 77, 53, 54, 55, 56, 57, 58, 59, 60,
++	61, 62, 63, 64, 12, 816, 56, 57, 58, 80, 81, 82,
++	83, 48, 49, 53, 60, 64, 65, 66, 67, 816, 72, 73,
++	74, 75, 51, 52, 46, 56, 57, 58, 80, 81, 82, 83,
++	48, 49, 53, 60, 64, 65, 66, 67, 816, 72, 73, 74,
++	75, 51, 52, 46, 208, 209, 210, 211, 212, 175, 173, 0,
++	56, 58, 59, 4, 3, 48, 53, 60, 62, 6, 64, 66,
++	67, 72, 74, 75, 51, 46, 165, 20, 87, 78, 79, 80,
++	81, 334, 335, 336, 337, 590, 591, 592, 593, 846, 847, 848,
++	849, 1102, 1103, 1104, 1105, 1358, 1359, 1360, 1361, 1614, 1615, 1616,
++	1617, 1870, 1871, 1872, 1873, 2126, 2127, 2128, 2129, 12, 13, 208,
++	209, 210, 211, 212, 175, 173, 0, 56, 58, 59, 4, 3,
++	48, 53, 60, 62, 6, 64, 66, 67, 72, 74, 75, 51,
++	46, 165, 20, 87, 78, 79, 80, 81, 334, 335, 336, 337,
++	590, 591, 592, 593, 846, 847, 848, 849, 1102, 1103, 1104, 1105,
++	1358, 1359, 1360, 1361, 1614, 1615, 1616, 1617, 1870, 1871, 1872, 1873,
++	2126, 2127, 2128, 2129, 12, 13, 208, 209, 210, 211, 212, 175,
++	173, 0, 56, 58, 59, 4, 3, 48, 53, 60, 62, 6,
++	64, 66, 67, 72, 74, 75, 51, 46, 165, 20, 87, 78,
++	79, 80, 81, 334, 335, 336, 337, 590, 591, 592, 593, 846,
++	847, 848, 849, 1102, 1103, 1104, 1105, 1358, 1359, 1360, 1361, 1614,
++	1615, 1616, 1617, 1870, 1871, 1872, 1873, 2126, 2127, 2128, 2129, 12,
++	13, 208, 209, 210, 211, 212, 175, 173, 0, 56, 58, 59,
++	4, 3, 48, 53, 60, 62, 6, 64, 66, 67, 72, 74,
++	75, 51, 46, 165, 20, 87, 78, 79, 80, 81, 334, 335,
++	336, 337, 590, 591, 592, 593, 846, 847, 848, 849, 1102, 1103,
++	1104, 1105, 1358, 1359, 1360, 1361, 1614, 1615, 1616, 1617, 1870, 1871,
++	1872, 1873, 2126, 2127, 2128, 2129, 12, 13, 1, 257, 513, 769,
++	1025, 1281, 1537, 1793, 2049, 2305, 6, 8, 2, 5, 1, 257,
++	513, 769, 1025, 1281, 1537, 1793, 2049, 2305, 6, 8, 2, 5,
++	1, 257, 513, 769, 1025, 1281, 1537, 1793, 2049, 2305, 6, 8,
++	2, 5, 1, 257, 513, 769, 1025, 1281, 1537, 1793, 2049, 2305,
++	6, 8, 2, 5, 36, 16, 18, 38, 292, 272, 274, 294,
++	548, 528, 530, 550, 804, 784, 786, 806, 1060, 1040, 1042, 1062,
++	1316, 1296, 1298, 1318, 1572, 1552, 1554, 1574, 1828, 1808, 1810, 1830,
++	2084, 2064, 2066, 2086, 90, 92, 94, 96, 98, 100, 102, 42,
++	40, 21, 32, 37, 17, 19, 39, 293, 273, 275, 295, 549,
++	529, 531, 551, 805, 785, 787, 807, 1061, 1041, 1043, 1063, 1317,
++	1297, 1299, 1319, 1573, 1553, 1555, 1575, 1829, 1809, 1811, 1831, 2085,
++	2065, 2067, 2087, 91, 93, 95, 97, 99, 101, 103, 43, 41,
++	22, 33, 36, 16, 18, 38, 292, 272, 274, 294, 548, 528,
++	530, 550, 804, 784, 786, 806, 1060, 1040, 1042, 1062, 1316, 1296,
++	1298, 1318, 1572, 1552, 1554, 1574, 1828, 1808, 1810, 1830, 2084, 2064,
++	2066, 2086, 90, 92, 94, 96, 98, 100, 102, 42, 40, 21,
++	32, 37, 17, 19, 39, 293, 273, 275, 295, 549, 529, 531,
++	551, 805, 785, 787, 807, 1061, 1041, 1043, 1063, 1317, 1297, 1299,
++	1319, 1573, 1553, 1555, 1575, 1829, 1809, 1811, 1831, 2085, 2065, 2067,
++	2087, 91, 93, 95, 97, 99, 101, 103, 43, 41, 22, 33,
++	36, 16, 18, 38, 292, 272, 274, 294, 548, 528, 530, 550,
++	804, 784, 786, 806, 1060, 1040, 1042, 1062, 1316, 1296, 1298, 1318,
++	1572, 1552, 1554, 1574, 1828, 1808, 1810, 1830, 2084, 2064, 2066, 2086,
++	90, 92, 94, 96, 98, 100, 102, 42, 40, 21, 32, 37,
++	17, 19, 39, 293, 273, 275, 295, 549, 529, 531, 551, 805,
++	785, 787, 807, 1061, 1041, 1043, 1063, 1317, 1297, 1299, 1319, 1573,
++	1553, 1555, 1575, 1829, 1809, 1811, 1831, 2085, 2065, 2067, 2087, 91,
++	93, 95, 97, 99, 101, 103, 43, 41, 22, 33, 36, 16,
++	18, 38, 292, 272, 274, 294, 548, 528, 530, 550, 804, 784,
++	786, 806, 1060, 1040, 1042, 1062, 1316, 1296, 1298, 1318, 1572, 1552,
++	1554, 1574, 1828, 1808, 1810, 1830, 2084, 2064, 2066, 2086, 90, 92,
++	94, 96, 98, 100, 102, 42, 40, 21, 32, 37, 17, 19,
++	39, 293, 273, 275, 295, 549, 529, 531, 551, 805, 785, 787,
++	807, 1061, 1041, 1043, 1063, 1317, 1297, 1299, 1319, 1573, 1553, 1555,
++	1575, 1829, 1809, 1811, 1831, 2085, 2065, 2067, 2087, 91, 93, 95,
++	97, 99, 101, 103, 43, 41, 22, 33, 36, 16, 18, 38,
++	292, 272, 274, 294, 548, 528, 530, 550, 804, 784, 786, 806,
++	1060, 1040, 1042, 1062, 1316, 1296, 1298, 1318, 1572, 1552, 1554, 1574,
++	1828, 1808, 1810, 1830, 2084, 2064, 2066, 2086, 90, 92, 94, 96,
++	98, 100, 102, 42, 40, 21, 32, 37, 17, 19, 39, 293,
++	273, 275, 295, 549, 529, 531, 551, 805, 785, 787, 807, 1061,
++	1041, 1043, 1063, 1317, 1297, 1299, 1319, 1573, 1553, 1555, 1575, 1829,
++	1809, 1811, 1831, 2085, 2065, 2067, 2087, 91, 93, 95, 97, 99,
++	101, 103, 43, 41, 22, 33, 36, 16, 18, 38, 292, 272,
++	274, 294, 548, 528, 530, 550, 804, 784, 786, 806, 1060, 1040,
++	1042, 1062, 1316, 1296, 1298, 1318, 1572, 1552, 1554, 1574, 1828, 1808,
++	1810, 1830, 2084, 2064, 2066, 2086, 90, 92, 94, 96, 98, 100,
++	102, 42, 40, 21, 32, 37, 17, 19, 39, 293, 273, 275,
++	295, 549, 529, 531, 551, 805, 785, 787, 807, 1061, 1041, 1043,
++	1063, 1317, 1297, 1299, 1319, 1573, 1553, 1555, 1575, 1829, 1809, 1811,
++	1831, 2085, 2065, 2067, 2087, 91, 93, 95, 97, 99, 101, 103,
++	43, 41, 22, 33, 36, 16, 18, 38, 292, 272, 274, 294,
++	548, 528, 530, 550, 804, 784, 786, 806, 1060, 1040, 1042, 1062,
++	1316, 1296, 1298, 1318, 1572, 1552, 1554, 1574, 1828, 1808, 1810, 1830,
++	2084, 2064, 2066, 2086, 90, 92, 94, 96, 98, 100, 102, 42,
++	40, 21, 32, 37, 17, 19, 39, 293, 273, 275, 295, 549,
++	529, 531, 551, 805, 785, 787, 807, 1061, 1041, 1043, 1063, 1317,
++	1297, 1299, 1319, 1573, 1553, 1555, 1575, 1829, 1809, 1811, 1831, 2085,
++	2065, 2067, 2087, 91, 93, 95, 97, 99, 101, 103, 43, 41,
++	22, 33, 36, 16, 18, 38, 292, 272, 274, 294, 548, 528,
++	530, 550, 804, 784, 786, 806, 1060, 1040, 1042, 1062, 1316, 1296,
++	1298, 1318, 1572, 1552, 1554, 1574, 1828, 1808, 1810, 1830, 2084, 2064,
++	2066, 2086, 90, 92, 94, 96, 98, 100, 102, 42, 40, 21,
++	32, 37, 17, 19, 39, 293, 273, 275, 295, 549, 529, 531,
++	551, 805, 785, 787, 807, 1061, 1041, 1043, 1063, 1317, 1297, 1299,
++	1319, 1573, 1553, 1555, 1575, 1829, 1809, 1811, 1831, 2085, 2065, 2067,
++	2087, 91, 93, 95, 97, 99, 101, 103, 43, 41, 22, 33,
++	136, 137, 138, 140, 76, 74, 75, 76, 74, 75, 0, 3,
++	4, 7, 55, 232, 233, 0, 3, 4, 7, 55, 232, 233,
++	26, 96, 128, 129, 130, 132, 133, 134, 135, 136, 137, 160,
++	161, 162, 163, 166, 167, 168, 169, 170, 171, 0, 3, 4,
++	7, 55, 232, 233, 0, 3, 4, 7, 55, 232, 233, 26,
++	96, 128, 129, 130, 132, 133, 134, 135, 136, 137, 160, 161,
++	162, 163, 166, 167, 168, 169, 170, 171, 2051, 2052, 2053, 2054,
++	2055, 2056, 2057, 2059, 2060, 2061, 2062, 2063, 2065, 2066, 2067, 2068,
++	2069, 2070, 2071, 2072, 2073, 2074, 2075, 2076, 2077, 2078, 2079, 2307,
++	2360, 2315, 2051, 2052, 2053, 2054, 2055, 2056, 2057, 2059, 2060, 2061,
++	2062, 2063, 2065, 2066, 2067, 2068, 2069, 2070, 2071, 2072, 2073, 2074,
++	2075, 2076, 2077, 2078, 2079, 2307, 2360, 2315, 28, 29, 30, 31,
++	32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43,
++	44, 45, 1792, 1793, 1794, 1795, 1796, 1797, 1798, 1799, 1800, 1804,
++	1805, 1806, 1807, 1808, 1809, 1810, 1811, 1812, 1813, 1814, 1815, 1816,
++	1817, 1818, 1819, 2080, 2081, 2082, 2083, 2084, 2085, 2086, 2087, 2304,
++	2305, 2306, 2308, 2309, 2312, 2313, 2314, 2316, 2317, 2318, 2320, 2321,
++	2322, 2336, 2337, 2338, 2339, 2340, 2341, 2342, 2343, 2344, 2345, 2346,
++	2347, 2348, 2349, 2350, 2351, 2352, 2353, 2354, 2355, 2356, 2357, 2358,
++	2359, 2368, 2369, 2370, 2371, 2372, 2373, 2374, 2375, 2438, 2439, 3088,
++	3089, 3090, 3091, 3092, 3093, 3094, 3095, 3096, 3097, 3098, 3099, 3100,
++	3101, 3102, 3103, 0, 6, 7, 2, 3, 1, 54, 133, 136,
++	256, 257, 258, 260, 261, 264, 265, 266, 267, 268, 269, 270,
++	271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282,
++	283, 284, 285, 286, 287, 288, 289, 36, 37, 38, 39, 40,
++	41, 42, 43, 292, 293, 294, 295, 296, 297, 298, 299, 548,
++	549, 550, 551, 552, 553, 554, 555, 804, 805, 806, 807, 808,
++	809, 810, 811, 1060, 1061, 1062, 1063, 1064, 1065, 1066, 1067, 1316,
++	1317, 1318, 1319, 1320, 1321, 1322, 1323, 1572, 1573, 1574, 1575, 1576,
++	1577, 1578, 1579, 1828, 1829, 1830, 1831, 1832, 1833, 1834, 1835, 2084,
++	2085, 2086, 2087, 2088, 2089, 2090, 2091, 17, 48, 49, 50, 51,
++	52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63,
++	96, 97, 98, 99, 100, 101, 210, 211, 212, 213, 214, 215,
++	13, 22, 34, 35, 67, 69, 70, 21, 65, 27, 13, 22,
++	34, 35, 67, 69, 70, 21, 65, 27, 24, 28, 32, 37,
++	38, 39, 40, 42, 49, 50, 51, 52, 66, 68, 87, 89,
++	96, 114, 115, 116, 120, 121, 122, 126, 160, 166, 167, 168,
++	189, 192, 193, 194, 239, 240, 241, 242, 283, 284, 285, 286,
++	290, 785, 108, 109, 106, 107, 104, 105, 110, 111, 30, 31,
++	28, 29, 364, 365, 362, 363, 360, 361, 366, 367, 286, 287,
++	284, 285, 620, 621, 618, 619, 616, 617, 622, 623, 542, 543,
++	540, 541, 876, 877, 874, 875, 872, 873, 878, 879, 798, 799,
++	796, 797, 1132, 1133, 1130, 1131, 1128, 1129, 1134, 1135, 1054, 1055,
++	1052, 1053, 1388, 1389, 1386, 1387, 1384, 1385, 1390, 1391, 1310, 1311,
++	1308, 1309, 1644, 1645, 1642, 1643, 1640, 1641, 1646, 1647, 1566, 1567,
++	1564, 1565, 1900, 1901, 1898, 1899, 1896, 1897, 1902, 1903, 1822, 1823,
++	1820, 1821, 2156, 2157, 2154, 2155, 2152, 2153, 2158, 2159, 2078, 2079,
++	2076, 2077, 15, 25, 27, 34, 35, 1, 5, 7, 9, 11,
++	23, 24, 47, 54, 55, 57, 61, 68, 69, 76, 77, 174,
++	232, 233, 234, 235, 108, 109, 106, 107, 104, 105, 110, 111,
++	30, 31, 28, 29, 364, 365, 362, 363, 360, 361, 366, 367,
++	286, 287, 284, 285, 620, 621, 618, 619, 616, 617, 622, 623,
++	542, 543, 540, 541, 876, 877, 874, 875, 872, 873, 878, 879,
++	798, 799, 796, 797, 1132, 1133, 1130, 1131, 1128, 1129, 1134, 1135,
++	1054, 1055, 1052, 1053, 1388, 1389, 1386, 1387, 1384, 1385, 1390, 1391,
++	1310, 1311, 1308, 1309, 1644, 1645, 1642, 1643, 1640, 1641, 1646, 1647,
++	1566, 1567, 1564, 1565, 1900, 1901, 1898, 1899, 1896, 1897, 1902, 1903,
++	1822, 1823, 1820, 1821, 2156, 2157, 2154, 2155, 2152, 2153, 2158, 2159,
++	2078, 2079, 2076, 2077, 15, 25, 27, 34, 35, 1, 5, 7,
++	9, 11, 23, 24, 47, 54, 55, 57, 61, 68, 69, 76,
++	77, 174, 232, 233, 234, 235, 2, 10, 26, 114, 117, 137,
++	138, 139, 140, 142, 145, 146, 147, 148, 149, 150, 151, 158,
++	162, 164, 166, 167, 168, 172, 176, 177, 178, 179, 180, 185,
++	186, 187, 218, 222, 190, 181, 170, 446, 437, 426, 702, 693,
++	682, 958, 949, 938, 1214, 1205, 1194, 1470, 1461, 1450, 1726, 1717,
++	1706, 1982, 1973, 1962, 2238, 2229, 2218, 108, 109, 106, 107, 104,
++	105, 110, 111, 30, 31, 28, 29, 364, 365, 362, 363, 360,
++	361, 366, 367, 286, 287, 284, 285, 620, 621, 618, 619, 616,
++	617, 622, 623, 542, 543, 540, 541, 876, 877, 874, 875, 872,
++	873, 878, 879, 798, 799, 796, 797, 1132, 1133, 1130, 1131, 1128,
++	1129, 1134, 1135, 1054, 1055, 1052, 1053, 1388, 1389, 1386, 1387, 1384,
++	1385, 1390, 1391, 1310, 1311, 1308, 1309, 1644, 1645, 1642, 1643, 1640,
++	1641, 1646, 1647, 1566, 1567, 1564, 1565, 1900, 1901, 1898, 1899, 1896,
++	1897, 1902, 1903, 1822, 1823, 1820, 1821, 2156, 2157, 2154, 2155, 2152,
++	2153, 2158, 2159, 2078, 2079, 2076, 2077, 15, 25, 27, 34, 35,
++	1, 5, 7, 9, 11, 23, 24, 47, 54, 55, 57, 61,
++	68, 69, 76, 77, 174, 232, 233, 234, 235, 108, 109, 106,
++	107, 104, 105, 110, 111, 30, 31, 28, 29, 364, 365, 362,
++	363, 360, 361, 366, 367, 286, 287, 284, 285, 620, 621, 618,
++	619, 616, 617, 622, 623, 542, 543, 540, 541, 876, 877, 874,
++	875, 872, 873, 878, 879, 798, 799, 796, 797, 1132, 1133, 1130,
++	1131, 1128, 1129, 1134, 1135, 1054, 1055, 1052, 1053, 1388, 1389, 1386,
++	1387, 1384, 1385, 1390, 1391, 1310, 1311, 1308, 1309, 1644, 1645, 1642,
++	1643, 1640, 1641, 1646, 1647, 1566, 1567, 1564, 1565, 1900, 1901, 1898,
++	1899, 1896, 1897, 1902, 1903, 1822, 1823, 1820, 1821, 2156, 2157, 2154,
++	2155, 2152, 2153, 2158, 2159, 2078, 2079, 2076, 2077, 15, 25, 27,
++	34, 35, 1, 5, 7, 9, 11, 23, 24, 47, 54, 55,
++	57, 61, 68, 69, 76, 77, 174, 232, 233, 234, 235, 2,
++	10, 26, 114, 117, 137, 138, 139, 140, 142, 145, 146, 147,
++	148, 149, 150, 151, 158, 162, 164, 166, 167, 168, 172, 176,
++	177, 178, 179, 180, 185, 186, 187, 218, 222, 190, 181, 170,
++	446, 437, 426, 702, 693, 682, 958, 949, 938, 1214, 1205, 1194,
++	1470, 1461, 1450, 1726, 1717, 1706, 1982, 1973, 1962, 2238, 2229, 2218,
++	108, 109, 106, 107, 104, 105, 110, 111, 30, 31, 28, 29,
++	364, 365, 362, 363, 360, 361, 366, 367, 286, 287, 284, 285,
++	620, 621, 618, 619, 616, 617, 622, 623, 542, 543, 540, 541,
++	876, 877, 874, 875, 872, 873, 878, 879, 798, 799, 796, 797,
++	1132, 1133, 1130, 1131, 1128, 1129, 1134, 1135, 1054, 1055, 1052, 1053,
++	1388, 1389, 1386, 1387, 1384, 1385, 1390, 1391, 1310, 1311, 1308, 1309,
++	1644, 1645, 1642, 1643, 1640, 1641, 1646, 1647, 1566, 1567, 1564, 1565,
++	1900, 1901, 1898, 1899, 1896, 1897, 1902, 1903, 1822, 1823, 1820, 1821,
++	2156, 2157, 2154, 2155, 2152, 2153, 2158, 2159, 2078, 2079, 2076, 2077,
++	15, 25, 27, 34, 35, 1, 5, 7, 9, 11, 23, 24,
++	47, 54, 55, 57, 61, 68, 69, 76, 77, 174, 232, 233,
++	234, 235, 108, 109, 106, 107, 104, 105, 110, 111, 30, 31,
++	28, 29, 364, 365, 362, 363, 360, 361, 366, 367, 286, 287,
++	284, 285, 620, 621, 618, 619, 616, 617, 622, 623, 542, 543,
++	540, 541, 876, 877, 874, 875, 872, 873, 878, 879, 798, 799,
++	796, 797, 1132, 1133, 1130, 1131, 1128, 1129, 1134, 1135, 1054, 1055,
++	1052, 1053, 1388, 1389, 1386, 1387, 1384, 1385, 1390, 1391, 1310, 1311,
++	1308, 1309, 1644, 1645, 1642, 1643, 1640, 1641, 1646, 1647, 1566, 1567,
++	1564, 1565, 1900, 1901, 1898, 1899, 1896, 1897, 1902, 1903, 1822, 1823,
++	1820, 1821, 2156, 2157, 2154, 2155, 2152, 2153, 2158, 2159, 2078, 2079,
++	2076, 2077, 15, 25, 27, 34, 35, 1, 5, 7, 9, 11,
++	23, 24, 47, 54, 55, 57, 61, 68, 69, 76, 77, 174,
++	232, 233, 234, 235, 2, 10, 26, 114, 117, 137, 138, 139,
++	140, 142, 145, 146, 147, 148, 149, 150, 151, 158, 162, 164,
++	166, 167, 168, 172, 176, 177, 178, 179, 180, 185, 186, 187,
++	218, 222, 190, 181, 170, 446, 437, 426, 702, 693, 682, 958,
++	949, 938, 1214, 1205, 1194, 1470, 1461, 1450, 1726, 1717, 1706, 1982,
++	1973, 1962, 2238, 2229, 2218, 108, 109, 106, 107, 104, 105, 110,
++	111, 30, 31, 28, 29, 364, 365, 362, 363, 360, 361, 366,
++	367, 286, 287, 284, 285, 620, 621, 618, 619, 616, 617, 622,
++	623, 542, 543, 540, 541, 876, 877, 874, 875, 872, 873, 878,
++	879, 798, 799, 796, 797, 1132, 1133, 1130, 1131, 1128, 1129, 1134,
++	1135, 1054, 1055, 1052, 1053, 1388, 1389, 1386, 1387, 1384, 1385, 1390,
++	1391, 1310, 1311, 1308, 1309, 1644, 1645, 1642, 1643, 1640, 1641, 1646,
++	1647, 1566, 1567, 1564, 1565, 1900, 1901, 1898, 1899, 1896, 1897, 1902,
++	1903, 1822, 1823, 1820, 1821, 2156, 2157, 2154, 2155, 2152, 2153, 2158,
++	2159, 2078, 2079, 2076, 2077, 15, 25, 27, 34, 35, 1, 5,
++	7, 9, 11, 23, 24, 47, 54, 55, 57, 61, 68, 69,
++	76, 77, 174, 232, 233, 234, 235, 108, 109, 106, 107, 104,
++	105, 110, 111, 30, 31, 28, 29, 364, 365, 362, 363, 360,
++	361, 366, 367, 286, 287, 284, 285, 620, 621, 618, 619, 616,
++	617, 622, 623, 542, 543, 540, 541, 876, 877, 874, 875, 872,
++	873, 878, 879, 798, 799, 796, 797, 1132, 1133, 1130, 1131, 1128,
++	1129, 1134, 1135, 1054, 1055, 1052, 1053, 1388, 1389, 1386, 1387, 1384,
++	1385, 1390, 1391, 1310, 1311, 1308, 1309, 1644, 1645, 1642, 1643, 1640,
++	1641, 1646, 1647, 1566, 1567, 1564, 1565, 1900, 1901, 1898, 1899, 1896,
++	1897, 1902, 1903, 1822, 1823, 1820, 1821, 2156, 2157, 2154, 2155, 2152,
++	2153, 2158, 2159, 2078, 2079, 2076, 2077, 15, 25, 27, 34, 35,
++	1, 5, 7, 9, 11, 23, 24, 47, 54, 55, 57, 61,
++	68, 69, 76, 77, 174, 232, 233, 234, 235, 2, 10, 26,
++	114, 117, 137, 138, 139, 140, 142, 145, 146, 147, 148, 149,
++	150, 151, 158, 162, 164, 166, 167, 168, 172, 176, 177, 178,
++	179, 180, 185, 186, 187, 218, 222, 190, 181, 170, 446, 437,
++	426, 702, 693, 682, 958, 949, 938, 1214, 1205, 1194, 1470, 1461,
++	1450, 1726, 1717, 1706, 1982, 1973, 1962, 2238, 2229, 2218,
++};
+diff --git a/drivers/ram/spacemit/k3/k3_ddr_phypara.h b/drivers/ram/spacemit/k3/k3_ddr_phypara.h
+new file mode 100644
+index 00000000000..43394fbc5d2
+--- /dev/null
++++ b/drivers/ram/spacemit/k3/k3_ddr_phypara.h
+@@ -0,0 +1,26 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++/* Serialization order of the 5170 phypara halfwords (docsClean appendix). */
++#ifndef _K3_DDR_PHYPARA_H_
++#define _K3_DDR_PHYPARA_H_
++
++#include <linux/types.h>
++
++#define PHYPARA_NSEG	69
++#define PHYPARA_COUNT	5170
++
++struct phypara_seg {
++	u32 base;
++	u16 count;
++	u16 arg;
++	u8 seq;
++};
++
++extern const struct phypara_seg phypara_segs[PHYPARA_NSEG];
++extern const u16 phypara_offsets[];
++
++static inline u32 phypara_index(const struct phypara_seg *s, u16 j)
++{
++	return s->base + (s->seq ? (u32)s->arg + j : phypara_offsets[s->arg + j]);
++}
++
++#endif

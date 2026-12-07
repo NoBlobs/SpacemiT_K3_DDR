@@ -1,0 +1,78 @@
+From 1132e3875c070886a7a5371373dcfe249ea12d51 Mon Sep 17 00:00:00 2001
+From: Thalles Campagnani <thallescampagnani@gmail.com>
+Date: Mon, 7 Dec 2026 09:05:21 -0300
+Subject: [PATCH 2/5] riscv: spacemit: k3: spl: Load the next stage over USB
+ fastboot
+
+In the BootROM USB download mode the host stages SPL with "fastboot
+stage" and "fastboot continue", and spl_boot_device() reports
+BOOT_DEVICE_BOARD. Add an SPL load method for that boot device which
+serves fastboot on the same USB port and boots the image the host
+stages next, typically u-boot.itb, from the fastboot buffer.
+
+This lets a board without anything in its boot storage reach U-Boot
+proper over USB only.
+
+Signed-off-by: Thalles Campagnani <thallescampagnani@gmail.com>
+---
+ board/spacemit/k3/spl.c | 35 +++++++++++++++++++++++++++++++++++
+ 1 file changed, 35 insertions(+)
+
+diff --git a/board/spacemit/k3/spl.c b/board/spacemit/k3/spl.c
+index ab9410b79b4..e9ca2bea389 100644
+--- a/board/spacemit/k3/spl.c
++++ b/board/spacemit/k3/spl.c
+@@ -10,11 +10,13 @@
+ #include <dm/device.h>
+ #include <dm/uclass.h>
+ #include <errno.h>
++#include <fastboot.h>
+ #include <fdt_support.h>
+ #include <linux/bitops.h>
+ #include <linux/string.h>
+ #include <soc/spacemit/k3-ddr.h>
+ #include <spl.h>
++#include <spl_load.h>
+ #include <tlv_eeprom.h>
+ 
+ #define K3_TLV_CODE_DDR_PART_NUMBER	0x45
+@@ -139,3 +141,36 @@ void *board_spl_fit_buffer_addr(ulong fit_size, int sectors, int bl_len)
+ {
+ 	return (void *)CONFIG_SPL_LOAD_FIT_ADDRESS;
+ }
++
++#if CONFIG_IS_ENABLED(FASTBOOT)
++static ulong k3_spl_fastboot_read(struct spl_load_info *load, ulong off,
++				  ulong size, void *buf)
++{
++	memcpy(buf, (void *)(CONFIG_FASTBOOT_BUF_ADDR + off), size);
++
++	return size;
++}
++
++/*
++ * BootROM USB download mode: the host stages SPL with "fastboot stage" and
++ * "fastboot continue"; SPL then serves fastboot itself on the same port and
++ * boots the next stage sent the same way.
++ */
++static int k3_spl_fastboot_load_image(struct spl_image_info *spl_image,
++				      struct spl_boot_device *bootdev)
++{
++	struct spl_load_info load;
++	int ret;
++
++	puts("SPL: waiting for the next stage over USB fastboot\n");
++	ret = fastboot_usb_run(0, NULL, 0);
++	if (ret)
++		return ret;
++
++	spl_load_init(&load, k3_spl_fastboot_read, NULL, 1);
++
++	return spl_load(spl_image, bootdev, &load, 0, 0);
++}
++SPL_LOAD_IMAGE_METHOD("USB fastboot", 0, BOOT_DEVICE_BOARD,
++		      k3_spl_fastboot_load_image);
++#endif
+-- 
+2.56.1
+

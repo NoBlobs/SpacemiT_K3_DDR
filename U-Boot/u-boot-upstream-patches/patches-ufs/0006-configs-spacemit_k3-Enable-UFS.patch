@@ -1,0 +1,35 @@
+From ac2bacf18ddb62240712d296cfc7dadc789d5406 Mon Sep 17 00:00:00 2001
+From: Thalles Campagnani <thallescampagnani@gmail.com>
+Date: Sun, 6 Dec 2026 20:40:09 -0300
+Subject: [PATCH 6/6] configs: spacemit_k3: Enable UFS
+
+Enable the SCSI and UFS cores and the SpacemiT UFS host driver, so the
+on-board UFS device is available in U-Boot.
+
+Signed-off-by: Thalles Campagnani <thallescampagnani@gmail.com>
+---
+ configs/spacemit_k3_defconfig | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/configs/spacemit_k3_defconfig b/configs/spacemit_k3_defconfig
+index 3cf6b13d7dc..dadac27688d 100644
+--- a/configs/spacemit_k3_defconfig
++++ b/configs/spacemit_k3_defconfig
+@@ -84,6 +84,7 @@ CONFIG_DM_REGULATOR_SPACEMIT_P1=y
+ CONFIG_RAM=y
+ CONFIG_SPL_RAM=y
+ CONFIG_SPL_SPACEMIT_K3_DDR=y
++CONFIG_SCSI=y
+ CONFIG_DEBUG_UART_NS16550=y
+ CONFIG_DEBUG_UART_SHIFT=2
+ CONFIG_DEBUG_UART_ANNOUNCE=y
+@@ -92,4 +93,6 @@ CONFIG_SYS_NS16550_MEM32=y
+ CONFIG_SPI=y
+ CONFIG_FSL_QSPI=y
+ CONFIG_TIMER_EARLY=y
++CONFIG_UFS=y
++CONFIG_UFS_SPACEMIT=y
+ CONFIG_SPL_LIB_RATIONAL=y
+-- 
+2.56.1
+

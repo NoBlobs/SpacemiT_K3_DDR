@@ -1,0 +1,44 @@
+From ac2bacf18ddb62240712d296cfc7dadc789d5406 Mon Sep 17 00:00:00 2001
+From: Thalles Campagnani <thallescampagnani@gmail.com>
+Date: Sun, 6 Dec 2026 23:34:53 -0300
+Subject: [PATCH 0/6] riscv: spacemit: k3: Add UFS support
+
+Add support for the UFS host controller of the SpacemiT K3 SoC.
+
+The UFS host is UFSHCI compatible; the new driver only provides the
+SoC hooks (clocks, reset, M-PHY and UniPro setup, post link-up fixups)
+and uses the UFS core unchanged. Two platform fixes are needed first:
+the UFS reference clock was missing from the K3 clock driver, and the
+D-cache range operations were no-ops in K3 SPL, which broke DMA there.
+
+Tested on a SpacemiT K3 Muse Pico ITX board (16 GiB LPDDR5, Kingston
+TY7B-128 UFS): from SPL the UFS device links at HS-G3 x2 and returns its
+GPT header.
+
+This series applies on top of the K3 DDR/SPL series v2:
+https://lore.kernel.org/u-boot/20261203-k3-ddr-v2-0-44ee34164537@pigmoral.tech/
+
+Thalles Campagnani (6):
+  clk: spacemit: k3: Add UFS reference clock
+  riscv: spacemit: k3: Implement D-cache range operations in SPL
+  riscv: Add BOOT_DEVICE_UFS
+  ufs: Add SpacemiT K3 UFS host controller driver
+  riscv: dts: spacemit: k3: Add the UFS host controller
+  configs: spacemit_k3: Enable UFS
+
+ arch/riscv/cpu/k3/spl.c                |  30 ++
+ arch/riscv/dts/spacemit-k3-u-boot.dtsi |  10 +
+ arch/riscv/include/asm/spl.h           |   1 +
+ configs/spacemit_k3_defconfig          |   3 +
+ drivers/clk/spacemit/clk-k3.c          |   3 +
+ drivers/ufs/Kconfig                    |  10 +
+ drivers/ufs/Makefile                   |   1 +
+ drivers/ufs/ufs-spacemit.c             | 420 +++++++++++++++++++++++++
+ 8 files changed, 478 insertions(+)
+ create mode 100644 drivers/ufs/ufs-spacemit.c
+
+
+base-commit: 8d6d5d5ab64710ce907d64377ff6df459cb40c63
+-- 
+2.56.1
+

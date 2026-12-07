@@ -1,0 +1,6 @@
+8d6d5d5ab64 doc: spacemit: k3: Add SPL build instructions
+3ed92021398 configs: spacemit: k3: Enable SPL support
+e4df6cd0948 riscv: dts: spacemit: k3: Add SPL device and image descriptions
+4996d6bce3d riscv: spacemit: k3: Add SPL initialization support
+f21dddcbf34 ram: spacemit: Add DDR driver for K3 SoC
+3257d2b37be MAINTAINERS: Add an entry for Firmware Handoff and bloblist

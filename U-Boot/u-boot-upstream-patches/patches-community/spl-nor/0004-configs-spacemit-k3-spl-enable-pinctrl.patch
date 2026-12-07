@@ -1,0 +1,24 @@
+From 5a2b1f5f6b128a959c3de61e20f347199ea4ee32 Mon Sep 17 00:00:00 2001
+From: Yixun Lan <dlan@kernel.org>
+Date: Sun, 22 Nov 2026 02:34:12 +0000
+Subject: [PATCH] configs: spacemit: k3: spl: Enable pinctrl
+
+Enable SPL pinmux and pin configuration support in SPL phase.
+
+Signed-off-by: Yixun Lan <dlan@kernel.org>
+---
+ configs/spacemit_k3_defconfig | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/configs/spacemit_k3_defconfig b/configs/spacemit_k3_defconfig
+index 03fad17bc1a..528a226b39e 100644
+--- a/configs/spacemit_k3_defconfig
++++ b/configs/spacemit_k3_defconfig
+@@ -75,6 +75,7 @@ CONFIG_PHY_REALTEK=y
+ CONFIG_PHY=y
+ CONFIG_PINCTRL=y
+ CONFIG_SPL_PINCTRL=y
++CONFIG_SPL_PINCONF=y
+ CONFIG_SPL_PINCTRL_SPACEMIT_K1=y
+ CONFIG_DM_PMIC=y
+ CONFIG_PMIC_SPACEMIT_P1=y

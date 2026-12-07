@@ -1,0 +1,23 @@
+
+## step bootrom-device: ok 
+
+## step bootrom-stage: ok Sending 'build/uboot-stack-v2/out-fb/spl/u-boot-spl-mkimage.bin' (298 KB) OKAY [  0.029s]
+
+## step bootrom-continue: ok 
+
+fastboot_handle_command: 0004a9c0
+Starting download of 305600 bytes
+usb_tx_bytes : start len[12]
+usb_rx_bytes : start len[305600]
+usb_tx_bytes : start len[4]
+usb_rx_bytes : start len[4096]
+fastboot_handle_command: continue
+usb_tx_bytes : start len[4]
+j...
+
+<debug_uart>
+clk_register: failed to get external_clk device (parent of espi_sclk)
+
+U-Boot SPL 2027.01-rc3-00100-g16ab6dbd4dfd-dirty (Dec 07 2026 - 08:22:22 -0300)
+
+## step spl-waiting: FAIL 

@@ -1,0 +1,57 @@
+From a3f9995bd84b226bbbeb7a1973a8849a1ebc21c3 Mon Sep 17 00:00:00 2001
+From: Thalles Campagnani <thallescampagnani@gmail.com>
+Date: Sun, 6 Dec 2026 23:34:53 -0300
+Subject: [PATCH 0/4] ram: spacemit: k3: Free PMU firmware for the DDR PHY training
+
+!!!!!!! This is not ready for upstream submission !!!!!!!
+
+The K3 DDR PHY training runs on the PHY's ARCv2 (EM) microcontroller
+(PMU). Today the driver only loads an external IMEM image through binman.
+
+This series adds a free (GPL) PMU firmware, written from a clean-room
+description of the PHY, and lets the user either cross compile it as part
+of the U-Boot build (the default) or keep using prebuilt images:
+
+1. load an optional DMEM image (read-only and initialised data of the
+   firmware) next to the IMEM image;
+2. add the firmware source in drivers/ram/spacemit/k3/pmu-fw;
+3. cross compile it with an ARCv2 toolchain
+   (SPL_SPACEMIT_K3_DDR_FW_CROSS_COMPILE, default "arc-elf32-"), or use
+   external images with SPL_SPACEMIT_K3_DDR_FW_EXTERNAL;
+4. document the choice.
+
+!!!!!!! change this before upstream submission: !!!!!!!
+pmu-fw is a link to the src/ directory of the firmware project
+(https://github.com/NoBlobs/SpacemiT_K3_DDR), so the code is not
+duplicated.
+
+Tested on a SpacemiT K3 Muse Pico ITX board (16 GiB LPDDR5): the
+firmware built by U-Boot gives the same images as the project build,
+binman packs IMEM and DMEM, and the driver loads both.
+
+This series applies on top of the K3 DDR/SPL series v2:
+https://lore.kernel.org/u-boot/20261203-k3-ddr-v2-0-44ee34164537@pigmoral.tech/
+
+Thalles Campagnani (4):
+  ram: spacemit: k3: Load an optional DMEM image for the PMU firmware
+  ram: spacemit: k3: Add the free PMU firmware source
+  ram: spacemit: k3: Cross compile the PMU firmware code
+  doc: spacemit: k3: Document the PMU firmware choice
+
+ arch/riscv/dts/spacemit-k3-binman.dtsi   |  6 +++++
+ doc/board/spacemit/spacemit-pico-itx.rst | 26 ++++++++++++++++---
+ drivers/ram/spacemit/Kconfig             | 32 ++++++++++++++++++++++++
+ drivers/ram/spacemit/k3/Makefile         | 17 +++++++++++++
+ drivers/ram/spacemit/k3/k3_ddr.c         | 14 +++++++++++
+ drivers/ram/spacemit/k3/k3_ddr.h         |  5 ++++
+ drivers/ram/spacemit/k3/k3_ddr_lpddr5.c  |  4 +++
+ drivers/ram/spacemit/k3/k3_ddr_phy.c     | 21 ++++++++++++++++
+ drivers/ram/spacemit/k3/pmu-fw           |  1 +
+ 9 files changed, 122 insertions(+), 4 deletions(-)
+ create mode 120000 drivers/ram/spacemit/k3/pmu-fw
+
+
+base-commit: 8d6d5d5ab64710ce907d64377ff6df459cb40c63
+-- 
+2.56.1
+

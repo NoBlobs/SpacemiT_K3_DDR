@@ -1,0 +1,15 @@
+diff --git a/drivers/ram/spacemit/k3/Makefile b/drivers/ram/spacemit/k3/Makefile
+index 19b0a08388f..1e56a47728b 100644
+--- a/drivers/ram/spacemit/k3/Makefile
++++ b/drivers/ram/spacemit/k3/Makefile
+@@ -24,3 +24,10 @@ quiet_cmd_pmu_fw = PMU-FW  $(objtree)/lpddr5_imem.bin lpddr5_dmem.bin
+ $(obj)/pmu-fw.stamp: FORCE
+ 	$(call cmd,pmu_fw)
+ endif
++obj-$(CONFIG_SPL_K3_DDR_FREE_QUICKBOOT) += k3_ddr_freeqb.o k3_ddr_freeqb_data.o k3_ddr_phypara.o
++# a relative envelope path is relative to the SpacemiT_K3_DDR repository,
++# found through the pmu-fw link (pmu-fw -> <repository>/src)
++k3_envelope := $(subst ",,$(CONFIG_SPL_K3_DDR_REF_ENVELOPE))
++k3_envelope := $(if $(filter /%,$(k3_envelope)),$(k3_envelope),$(realpath $(srctree)/$(src)/pmu-fw/..)/$(k3_envelope))
++AFLAGS_k3_ddr_freeqb_data.o += -DK3_REF_ENVELOPE=\"$(k3_envelope)\"
++$(obj)/k3_ddr_freeqb_data.o: $(k3_envelope)

@@ -1,0 +1,93 @@
+diff --git a/board/spacemit/k3/spl.c b/board/spacemit/k3/spl.c
+index e9ca2bea389..fe9c4905dee 100644
+--- a/board/spacemit/k3/spl.c
++++ b/board/spacemit/k3/spl.c
+@@ -174,3 +174,88 @@ static int k3_spl_fastboot_load_image(struct spl_image_info *spl_image,
+ SPL_LOAD_IMAGE_METHOD("USB fastboot", 0, BOOT_DEVICE_BOARD,
+ 		      k3_spl_fastboot_load_image);
+ #endif
++
++#if IS_ENABLED(CONFIG_SPL_K3_DDR_FREE_QUICKBOOT)
++#include <blk.h>
++#include <cpu_func.h>
++#include <hang.h>
++#include <malloc.h>
++#include <scsi.h>
++#include <spi.h>
++#include <spi_flash.h>
++#include <u-boot/crc.h>
++#include <ufs.h>
++
++u32 k3_ddr_freeqb_memtest(unsigned long base, unsigned long total);
++
++/* Read-only checks of the SPI NOR and UFS drivers (no write, no erase). */
++static void k3_storage_test(void)
++{
++#if CONFIG_IS_ENABLED(SPI_FLASH_SUPPORT)
++	{
++		struct spi_flash *flash;
++		u8 *a = (u8 *)0x110000000UL, *b = (u8 *)0x110100000UL;
++		u32 off, len = 0x20000, crc_a, crc_b;
++		int ret, r2;
++
++		flash = spi_flash_probe(0, 0, 0, 0);
++		if (!flash) {
++			printf("STORAGE SPI: probe failed\n");
++		} else {
++			printf("STORAGE SPI: %s, size %u MiB, page %u, erase %u\n", flash->name,
++			       (u32)(flash->size >> 20), flash->page_size, flash->erase_size);
++			for (off = 0; off < 0x100000; off += 0x80000) {
++				memset(a, 0xa5, len);
++				memset(b, 0x5a, len);
++				ret = spi_flash_read(flash, off, len, a);
++				r2 = spi_flash_read(flash, off, len, b);
++				crc_a = crc32(0, a, len);
++				crc_b = crc32(0, b, len);
++				printf("STORAGE SPI: read %06x+%x: ret %d/%d crc %08x/%08x %s, first %02x%02x%02x%02x\n",
++				       off, len, ret, r2, crc_a, crc_b,
++				       crc_a == crc_b ? "same" : "DIFFER", a[0], a[1], a[2], a[3]);
++			}
++		}
++	}
++#endif
++#if CONFIG_IS_ENABLED(UFS_SUPPORT)
++	{
++		struct blk_desc *bd;
++		u8 *buf = (u8 *)0x110200000UL;
++		int ret, i;
++
++		{
++			/* the SCSI scan probes the UFS host (mainline path) */
++			ret = scsi_scan(false);
++			printf("STORAGE UFS: scsi_scan %d\n", ret);
++			for (i = 0; i < 4; i++) {
++				bd = blk_get_devnum_by_uclass_id(UCLASS_SCSI, i);
++				if (!bd)
++					continue;
++				memset(buf, 0, 2 * bd->blksz);
++				ret = blk_dread(bd, 0, 2, buf);
++				{
++					char sig[9];
++
++					memcpy(sig, buf + bd->blksz, 8);
++					sig[8] = 0;
++					printf("STORAGE UFS: scsi %d: %s %s, blksz %lu, %lu blocks, read %d, LBA1 sig '%s'\n",
++					       i, bd->vendor, bd->product, (unsigned long)bd->blksz,
++					       (unsigned long)bd->lba, ret, sig);
++				}
++			}
++		}
++	}
++#endif
++}
++
++void spl_board_init(void)
++{
++	u32 bad = k3_ddr_freeqb_memtest(0x102000000UL, gd->ram_size);
++
++	printf("FREE QB experiment: memtest %u errors\n", bad);
++	k3_storage_test();
++	printf("FREE QB experiment: halting\n");
++	hang();
++}
++#endif

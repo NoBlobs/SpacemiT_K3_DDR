@@ -32,30 +32,26 @@ FW        ?= train
 
 B := build
 
-# docsClean/12, /13: RF16 + hardware mpy/div, no gp small data, on compile AND link.
-# -mbarrel-shifter: BARREL_BUILD (AUX 0x7f) = 0x303 (logsRefs/001).
-ARCH_FLAGS := -mcpu=em -mrf16 -mlittle-endian -mcode-density -mbarrel-shifter \
-	-mmpy-option=wlh5 -mdiv-rem -mno-sdata
-CFLAGS := -std=gnu11 $(ARCH_FLAGS) -Os -g -ffreestanding -fno-builtin \
-	-fno-common -ffunction-sections -fdata-sections \
-	-fno-tree-loop-distribute-patterns -fno-pic \
-	-Wall -Wextra -Werror=implicit-function-declaration \
-	-Isrc -I$(B)/gen
+# flags and source lists shared with the standalone build (src/pmu-fw.mk,
+# used by U-Boot); the files generated from docsClean live in src/gen/
+PMU_FW_INCLUDED := 1
+include src/pmu-fw.mk
+
+ARCH_FLAGS := $(PMU_ARCH_FLAGS)
+CFLAGS := $(PMU_CFLAGS) -Isrc -Isrc/gen
 ASFLAGS := $(ARCH_FLAGS) -Isrc
-LDFLAGS := $(ARCH_FLAGS) -nostdlib -nostartfiles -static \
-	-Wl,--gc-sections -Wl,-T,src/arch/pmu.ld
+LDFLAGS := $(PMU_LDFLAGS) -Wl,-T,src/arch/pmu.ld
 
-MSGBLK_H := $(B)/gen/common/msgblk_fields.h
+MSGBLK_H := src/gen/common/msgblk_fields.h
 
-COMMON_SRC := src/arch/start.S src/hal/timer.c src/hal/mailbox.c \
-	src/common/log.c src/common/exception.c
-LIBCALLS := src/arch/libcalls.c
+COMMON_SRC := $(addprefix src/,$(PMU_COMMON_SRC))
+LIBCALLS := $(addprefix src/,$(PMU_LIBCALLS))
 
 PROBE_SRC := src/probe/main.c
-CSRDUMP_SRC := src/csrdump/main.c $(B)/gen/phypara_fw.c
+CSRDUMP_SRC := src/csrdump/main.c src/gen/phypara_fw.c
 CSRSCAN_SRC := src/csrscan/main.c
 PLLPROBE_SRC := src/pllprobe/main.c
-TRAIN_SRC := $(wildcard src/train/*.c) $(B)/gen/phypara_fw.c
+TRAIN_SRC := $(addprefix src/,$(PMU_TRAIN_SRC))
 
 FIRMWARES := probe csrdump csrscan pllprobe train
 
@@ -73,21 +69,16 @@ $(B)/obj/%.o: src/%.c $(MSGBLK_H)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -MMD -c $< -o $@
 
-$(B)/gen/phypara_fw.c: docsClean/appendix-phypara-order.md tools/gen_phypara.py
+src/gen/phypara_fw.c: docsClean/appendix-phypara-order.md tools/gen_phypara.py
 	@mkdir -p $(dir $@)
 	$(PYTHON) tools/gen_phypara.py --fw $< $@
-
-$(B)/obj/gen/%.o: $(B)/gen/%.c
-	$(NEED_CC)
-	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -MMD -c $< -o $@
 
 $(B)/obj/%.o: src/%.S
 	$(NEED_CC)
 	@mkdir -p $(dir $@)
 	$(CC) $(ASFLAGS) -c $< -o $@
 
-obj = $(patsubst $(B)/gen/%,$(B)/obj/gen/%.o,$(patsubst src/%,$(B)/obj/%.o,$(basename $(1))))
+obj = $(patsubst src/%,$(B)/obj/%.o,$(basename $(1)))
 
 # libcalls.o is linked last and never with LTO (docsClean BR-07).
 define FW_RULES
@@ -112,7 +103,7 @@ check: all
 	done
 
 test: $(MSGBLK_H)
-	@$(MAKE) -C tests HOSTCC=$(HOSTCC) GEN=$(abspath $(B)/gen)
+	@$(MAKE) -C tests HOSTCC=$(HOSTCC) GEN=$(abspath src/gen)
 
 # experiment firmwares (anything but train) stop SPL after the PMU run
 FSBL_FRAG ?= $(if $(filter train,$(FW)),configs/k3_freefw.config,configs/k3_freefw_probe.config)

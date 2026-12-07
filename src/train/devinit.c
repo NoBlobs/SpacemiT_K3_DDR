@@ -856,6 +856,7 @@ static void qb_dll_recal(struct devinit *d, uint16_t r20009)
 		  csr_rd(CSR_TCA + d->ps), csr_rd(CSR_MEMRESETL));
 }
 
+#ifdef QB_STANDALONE
 static int qb_skip_csr(uint32_t idx)
 {
 	if ((idx & 0xf0000u) == 0xd0000u || idx == 0xc0080u)
@@ -907,6 +908,7 @@ static void qb_restore_segs(unsigned int seg_lo, unsigned int seg_hi,
 	if (prev_grp != 0xffffffffu)
 		commit_strobe();
 }
+#endif
 
 static enum train_status quickboot_run(struct devinit *d)
 {
@@ -927,10 +929,22 @@ static enum train_status quickboot_run(struct devinit *d)
 	 * Standalone quickboot Pass 1 + Pass 2 (segments 0..37, 1668 halfwords
 	 * at DMEM 0x80000400) + QBPll* from message block 0x130..0x13c.
 	 */
+#ifdef QB_STANDALONE
 	qb_restore_segs(0, 37, 0, d->ps);
 	qb_pulse_052(d);
 	for (i = 0; i < 7; i++)
 		csr_wr(qbpll_csr[i], mb_rd16(MB_QBPllUPllProg0 + 2 * i));
+#else
+	/*
+	 * Host-assisted quickboot (experiments 013-019): the SPL already wrote
+	 * Pass 1/2/3 and QBPll before starting the PMU; DMEM 0x80000400 holds
+	 * no phypara in that flow. Log QBPll and keep the CSRs.
+	 */
+	for (i = 0; i < 7; i++)
+		log_words(0, LOG_ID_PROBE_CSR, 4, qbpll_csr[i], csr_rd(qbpll_csr[i]),
+			  0x58000u + ((MB_QBPllUPllProg0 + 2 * i) >> 1),
+			  mb_rd16(MB_QBPllUPllProg0 + 2 * i));
+#endif
 	report_state(d, 0x71);
 
 	/* step 4: startup script, 0x2008b, 0x20072/73 (no 0x01r0a3 mask), DQ block reset */
@@ -988,6 +1002,7 @@ static enum train_status quickboot_run(struct devinit *d)
 	qb_dll_recal(d, r20009);
 	commit_strobe();
 
+#ifdef QB_STANDALONE
 	/* Standalone quickboot Pass 3 (segments 38..68, 3502 halfwords), preserving 0x2004e */
 	qb_restore_segs(38, 68, 1, d->ps);
 	if (d->ver >= 8) {
@@ -996,6 +1011,7 @@ static enum train_status quickboot_run(struct devinit *d)
 	}
 	commit_strobe();
 	qb_pulse_052(d);
+#endif
 	csr_wr(0x000a4, 1);
 	report_state(d, 0x76);
 	/*

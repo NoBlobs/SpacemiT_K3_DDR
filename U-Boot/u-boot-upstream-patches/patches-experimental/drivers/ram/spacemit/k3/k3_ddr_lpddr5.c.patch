@@ -1,0 +1,42 @@
+diff --git a/drivers/ram/spacemit/k3/k3_ddr_lpddr5.c b/drivers/ram/spacemit/k3/k3_ddr_lpddr5.c
+index 25c123956df..6c8acf9f8a5 100644
+--- a/drivers/ram/spacemit/k3/k3_ddr_lpddr5.c
++++ b/drivers/ram/spacemit/k3/k3_ddr_lpddr5.c
+@@ -13,6 +13,7 @@
+ #include <linux/errno.h>
+ #include <linux/iopoll.h>
+ #include <linux/sizes.h>
++#include <stdio.h>
+ 
+ #include "k3_ddr.h"
+ 
+@@ -439,20 +440,27 @@ static int k3_lpddr5_phy_train(struct k3_ddr *ddr, unsigned int channel)
+ 
+ 	k3_ddr_phy_zero_dmem(ddr, channel);
+ 	k3_lpddr5_phy_write_cfg(ddr, channel, &k3_ddr_lpddr5_pre_train_table, &pre);
+-
+ 	ret = k3_ddr_phy_load_dmem(ddr, channel);
+ 	if (ret)
+ 		return ret;
+ 
++	if (IS_ENABLED(CONFIG_SPL_K3_DDR_FREE_QUICKBOOT))
++		k3_ddr_freeqb_pre_pmu(ddr, channel);
++
+ 	setbits_le32(ddr->ctrl[channel] + K3_DDR_PWRCTL, BIT(11));
+ 
+ 	k3_ddr_phy_start_pmu(ddr, channel);
+ 	ret = k3_ddr_phy_wait_training(ddr, channel);
+ 	k3_ddr_phy_halt_pmu(ddr, channel);
++	if (IS_ENABLED(CONFIG_SPL_K3_DDR_FREE_QUICKBOOT))
++		printf("PMU%u QB run ended: %d\n", channel, ret);
+ 	if (ret)
+ 		return ret;
+ 
+-	k3_lpddr5_phy_write_cfg(ddr, channel, &k3_ddr_lpddr5_post_train_table, &post);
++	if (IS_ENABLED(CONFIG_SPL_K3_DDR_FREE_QUICKBOOT))
++		k3_ddr_freeqb_post_pmu(ddr, channel);
++	else
++		k3_lpddr5_phy_write_cfg(ddr, channel, &k3_ddr_lpddr5_post_train_table, &post);
+ 
+ 	return 0;
+ }

@@ -1,0 +1,59 @@
+From a3f9995bd84b226bbbeb7a1973a8849a1ebc21c3 Mon Sep 17 00:00:00 2001
+From: Thalles Campagnani <thallescampagnani@gmail.com>
+Date: Sun, 6 Dec 2026 22:00:31 -0300
+Subject: [PATCH 4/4] doc: spacemit: k3: Document the PMU firmware choice
+
+The free PMU firmware is now built with the rest of U-Boot by default, so
+downloading a DDR firmware image is no longer a required step. Describe
+the toolchain prefix option and how to use prebuilt images instead.
+
+Signed-off-by: Thalles Campagnani <thallescampagnani@gmail.com>
+---
+ doc/board/spacemit/spacemit-pico-itx.rst | 26 ++++++++++++++++++++----
+ 1 file changed, 22 insertions(+), 4 deletions(-)
+
+diff --git a/doc/board/spacemit/spacemit-pico-itx.rst b/doc/board/spacemit/spacemit-pico-itx.rst
+index 8b3bf4d202c..d7ca14c962d 100644
+--- a/doc/board/spacemit/spacemit-pico-itx.rst
++++ b/doc/board/spacemit/spacemit-pico-itx.rst
+@@ -29,15 +29,33 @@ Tree blob. OpenSBI may be first built as below:
+    .. code-block:: console
+ 
+       cd <U-Boot-dir>
+-
+-      # Download DDR firmware
+-      wget https://github.com/spacemit-com/spacemit-firmware/raw/refs/heads/master/k3/k3-br-v1.0.10/lpddr5_imem.bin
+-
+       make spacemit_k3_defconfig
+       make OPENSBI=<OpenSBI-dir>/build/platform/generic/firmware/fw_dynamic.bin
+ 
+ This will generate spl/u-boot-spl-mkimage.bin and u-boot.itb
+ 
++The DDR PHY training runs on the PHY's ARCv2 microcontroller (PMU). By
++default (CONFIG_SPL_SPACEMIT_K3_DDR_FW_BUILD) the free PMU firmware in
++``drivers/ram/spacemit/k3/pmu-fw`` is built with an ARCv2 (EM) cross
++toolchain during the U-Boot build. The toolchain prefix is set with
++CONFIG_SPL_SPACEMIT_K3_DDR_FW_CROSS_COMPILE (default ``arc-elf32-``):
++
++   .. code-block:: console
++
++      ./scripts/config --set-str SPL_SPACEMIT_K3_DDR_FW_CROSS_COMPILE arc-zephyr-elf-
++      make olddefconfig
++
++To use prebuilt images instead, select CONFIG_SPL_SPACEMIT_K3_DDR_FW_EXTERNAL.
++binman then packs ``lpddr5_imem.bin`` and, when present, ``lpddr5_dmem.bin``
++from the build directory, the source tree or ``BINMAN_INDIRS``, e.g. the
++SpacemiT image (IMEM only):
++
++   .. code-block:: console
++
++      wget https://github.com/spacemit-com/spacemit-firmware/raw/refs/heads/master/k3/k3-br-v1.0.10/lpddr5_imem.bin
++      ./scripts/config -e SPL_SPACEMIT_K3_DDR_FW_EXTERNAL
++      make olddefconfig
++
+ Testing
+ ~~~~~~~
+ Currently there is no full U-Boot SPL support. It is required to use 'FSBL.bin' vendor
+-- 
+2.56.1
+

@@ -1,0 +1,32 @@
+diff --git a/drivers/ram/spacemit/k3/k3_ddr_phypara.h b/drivers/ram/spacemit/k3/k3_ddr_phypara.h
+new file mode 100644
+index 00000000000..43394fbc5d2
+--- /dev/null
++++ b/drivers/ram/spacemit/k3/k3_ddr_phypara.h
+@@ -0,0 +1,26 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++/* Serialization order of the 5170 phypara halfwords (docsClean appendix). */
++#ifndef _K3_DDR_PHYPARA_H_
++#define _K3_DDR_PHYPARA_H_
++
++#include <linux/types.h>
++
++#define PHYPARA_NSEG	69
++#define PHYPARA_COUNT	5170
++
++struct phypara_seg {
++	u32 base;
++	u16 count;
++	u16 arg;
++	u8 seq;
++};
++
++extern const struct phypara_seg phypara_segs[PHYPARA_NSEG];
++extern const u16 phypara_offsets[];
++
++static inline u32 phypara_index(const struct phypara_seg *s, u16 j)
++{
++	return s->base + (s->seq ? (u32)s->arg + j : phypara_offsets[s->arg + j]);
++}
++
++#endif

@@ -1,0 +1,174 @@
+From mboxrd@z Thu Jan  1 00:00:00 1970
+Received: from smtp4.osuosl.org (smtp4.osuosl.org [140.211.166.137])
+	(using TLSv1.3 with cipher TLS_AES_256_GCM_SHA384 (256/256 bits)
+	 key-exchange X25519 server-signature ECDSA (prime256v1) server-digest
+ SHA256)
+	(No client certificate requested)
+	by smtp.subspace.kernel.org (Postfix) with ESMTPS id 4159A606A32C
+	for <u-boot@archiver.kernel.org>; Thu,  3 Dec 2026 12:46:30 +0000 (UTC)
+Authentication-Results: smtp.subspace.kernel.org;
+	dkim=pass (2048-bit key) header.d=lists.u-boot-project.org
+ header.i=@lists.u-boot-project.org header.a=rsa-sha256 header.s=default
+ header.b=qsCMM9ld;
+	dkim=fail reason="signature verification failed" (1024-bit key)
+ header.d=pigmoral.tech header.i=@pigmoral.tech header.a=rsa-sha256
+ header.s=zmail header.b=gRY6JybI
+Received: from localhost (localhost [127.0.0.1])
+	by smtp4.osuosl.org (Postfix) with ESMTP id 08D7D409F8;
+	Thu,  3 Dec 2026 12:46:30 +0000 (UTC)
+X-Virus-Scanned: amavis at osuosl.org
+Received: from smtp4.osuosl.org ([127.0.0.1])
+ by localhost (smtp4.osuosl.org [127.0.0.1]) (amavis, port 10024) with ESMTP
+ id XoRnTyhBAfuE; Thu,  3 Dec 2026 12:46:29 +0000 (UTC)
+ARC-Filter: OpenARC Filter v1.3.2 smtp4.osuosl.org 0BAD0409F9
+Authentication-Results: smtp4.osuosl.org;
+ arc=none smtp.remote-ip=140.211.166.142
+ARC-Seal: i=1; d=osuosl.org; s=arc; a=rsa-sha256; cv=none; t=1796301989;
+	b=FIANOqHennbQMEULgn3n0smpoLnWvyddrX8abLEzj9hGk4Y2E0W06dEgoZPPG/Uc9L1v
+	 LKqpsSH8y91sGoXoUEKrRvlGXec0w6oAYDbFeqeuAqRQYWNZCGLIEKdS8RcbTT/FlZn7/
+	 rSHy53uQHEWCJ/hXFUtKY5wt1bYUP4euPFGFIwlIXObJdlK6JCQxSxaosIf/6ozm4HsuG
+	 ORQC0OoN9H0QkTzs+rz2f8/oYKGQyV5Fpa35OyYhCbzkVp5sGx8fBsPy/cJxdWgSkodEk
+	 OW8RqihVd4Xx2N20yX5RcQt9L1fFUkkMKy5jCTsBh4hOqyCjSv7kDK6Eixgcq1krK9Q==
+ARC-Message-Signature: i=1; d=osuosl.org; s=arc; a=rsa-sha256;
+	c=relaxed/relaxed; t=1796301989;
+	h=X-Comment:DKIM-Signature:X-Original-To:Delivered-To:Received:
+	 Received:X-Virus-Scanned:X-Spam-Flag:X-Spam-Score:X-Spam-Level:
+	 X-Spam-Status:Received:ARC-Filter:Received-SPF:Received:
+	 DKIM-Signature:Received:From:Date:Subject:MIME-Version:Content-Type:
+	 Content-Transfer-Encoding:Message-Id:References:In-Reply-To:To:Cc:
+	 X-Mailer:X-Developer-Signature:X-Developer-Key:X-ZohoMailClient:
+	 X-BeenThere:X-Mailman-Version:Precedence:List-Id:List-Unsubscribe:
+	 List-Archive:List-Post:List-Help:List-Subscribe:Errors-To;
+	bh=QK/13mRtuQFeN3JmHsOIe+AfeFdwNzgbbZX+H0I6jmM=;
+	b=HcSoPJBUnBMQ+UHvOq4Awi2Dn0DimbxL3F9bn6PtX9aygKeU9PSIkFjupLYP3x4WI3lB
+	 Kl79Uadus+tNJO778hOTcFuVFUvd5YKKVAvVP3ctYyL5ZskqOuNC9ZJXu5ZXNxXFOkcHP
+	 XgZDVYYWEUGLeS5BR0D6J3Ob4Y/E6+4GKaw/IjSzE3YngVbt40WRdDNtJlvyL4hYP7RN9
+	 Ri5+3mEWkFnpVhD9hMluRQTIrUJiAYGdI+6Rh5aa2JpfvLblL6BXkqKfFNS/ypLMDof0T
+	 OjDUywAh3zHv3cvJ4MR7YV9jEtSjjilaIi4msq6n0hk+g3QVUenZ662eN59wDidjBgA==
+ARC-Authentication-Results: i=1; smtp4.osuosl.org;
+	dmarc=none header.from=pigmoral.tech;
+	dkim=pass header.d=pigmoral.tech header.i=@pigmoral.tech header.a=rsa-sha256
+ header.s=zmail header.b=gRY6JybI;
+	arc=none smtp.remote-ip=140.211.166.142
+X-Comment: SPF check N/A for local connections - client-ip=140.211.166.142;
+ helo=lists1.osuosl.org;
+ envelope-from=u-boot-bounces@lists.u-boot-project.org; receiver=<UNKNOWN> 
+DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed;
+	d=lists.u-boot-project.org; s=default; t=1796301989;
+	bh=QK/13mRtuQFeN3JmHsOIe+AfeFdwNzgbbZX+H0I6jmM=;
+	h=From:Date:Subject:References:In-Reply-To:To:Cc:List-Id:
+	 List-Unsubscribe:List-Archive:List-Post:List-Help:List-Subscribe:
+	 From;
+	b=qsCMM9ldoXakqm+oKtYRRrKz4Mvv+R12LASjfTs1QzIoVD8kAMBRviu8CkP8xZD2D
+	 JkN1wyOhuYs0OFMECDoLwwevAwi2Qo6Zo2n6vL5V/q39huVcDxknslYhZZk43KyzF2
+	 9NhV0/0Lz6Vpg8KpkvGenJVm6+pBPRboZx3lnqZWr4KKsHtFEkGjmPBLcsa5lI56Mn
+	 ASWOKjoXm8GgUPzZkURYhbolLRoiKrqEiIRGp0WLu7pJdMJa5jdhg9OPkURcDXfvee
+	 ef6haUQxqTFGEySF19S5Jk2sQo6sdP/IT7KtnV120W51p98pDapw8eINmTjc/BxrJ4
+	 CVyGoYEolAVXA==
+Received: from lists1.osuosl.org (lists1.osuosl.org [140.211.166.142])
+	by smtp4.osuosl.org (Postfix) with ESMTP id 0BAD0409F9;
+	Thu,  3 Dec 2026 12:46:29 +0000 (UTC)
+Received: from smtp4.osuosl.org (smtp4.osuosl.org [140.211.166.137])
+ by lists1.osuosl.org (Postfix) with ESMTP id 2B82140D
+ for <u-boot@lists.u-boot-project.org>; Thu,  3 Dec 2026 12:46:28 +0000 (UTC)
+Received: from localhost (localhost [127.0.0.1])
+ by smtp4.osuosl.org (Postfix) with ESMTP id 1D7BD409F9
+ for <u-boot@lists.u-boot-project.org>; Thu,  3 Dec 2026 12:46:28 +0000 (UTC)
+X-Virus-Scanned: amavis at osuosl.org
+Received: from smtp4.osuosl.org ([127.0.0.1])
+ by localhost (smtp4.osuosl.org [127.0.0.1]) (amavis, port 10024) with ESMTP
+ id EMXyYMoxo7e6 for <u-boot@lists.u-boot-project.org>;
+ Thu,  3 Dec 2026 12:46:26 +0000 (UTC)
+ARC-Filter: OpenARC Filter v1.3.2 smtp4.osuosl.org 53DEC409F8
+Authentication-Results: smtp4.osuosl.org; arc=pass header.oldest-pass=0
+ smtp.remote-ip=165.173.180.15
+Received-SPF: Pass (mailfrom) identity=mailfrom; client-ip=165.173.180.15;
+ helo=sender6-op-o15.zoho.com; envelope-from=junhui.liu@pigmoral.tech;
+ receiver=<UNKNOWN>
+Authentication-Results: smtp4.osuosl.org;
+ dmarc=none (p=none dis=none) header.from=pigmoral.tech
+Authentication-Results: smtp4.osuosl.org; dkim=pass (1024-bit key,
+ unprotected) header.d=pigmoral.tech header.i=@pigmoral.tech
+ header.a=rsa-sha256 header.s=zmail header.b=gRY6JybI
+Received: from sender6-op-o15.zoho.com (sender6-op-o15.zoho.com
+ [165.173.180.15])
+ by smtp4.osuosl.org (Postfix) with ESMTPS id 53DEC409F8
+ for <u-boot@lists.u-boot-project.org>; Thu,  3 Dec 2026 12:46:25 +0000 (UTC)
+DKIM-Signature: a=rsa-sha256;
+ b=gRY6JybI9cGQ3FsWbL1JppxMEeeIO7omJMSzV1LDS1x6YaXIIPV8FqbtjmakCKEmXfX7RySfGHNmN9FdFRGB4PyhrHkPA2ibG2BPBtxdvLl1fy32Az+qyJDwRBemfEkwW1onCAjwBRHnLjidEg8+4lGcG36f4boawZemP3e4lXo=;
+ c=relaxed/relaxed; s=zmail; d=pigmoral.tech; v=1;
+ bh=QK/13mRtuQFeN3JmHsOIe+AfeFdwNzgbbZX+H0I6jmM=;
+ h=Content-Description:Content-ID:Content-Type:Content-Transfer-Encoding:Cc:Date:From:In-Reply-To:List-Subscribe:List-Post:List-Owner:List-Id:List-Archive:List-Help:List-Unsubscribe:MIME-Version:Message-ID:Resent-Sender:Resent-Cc:Resent-Date:Resent-To:Reply-To:Resent-Message-ID:Resent-From:Sender:Subject:To:Date:From:Message-Id:Reply-To:Subject:To:Cc;
+Received: by smtp.zohomail.com with SMTPS id 1796301970786835.5476297369022;
+ Thu, 3 Dec 2026 04:46:10 -0800 (PST)
+From: Junhui Liu <junhui.liu@pigmoral.tech>
+Date: Thu, 03 Dec 2026 20:44:54 +0800
+Subject: [PATCH 2/4] configs: spacemit: k3: Use the FIT devicetree passed
+ from SPL
+X-Archived-By: <archiver.kernel.org>
+MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261203-k3-boot-dev-v1-2-d4170d0250ee@pigmoral.tech>
+References: <20261203-k3-boot-dev-v1-0-d4170d0250ee@pigmoral.tech>
+In-Reply-To: <20261203-k3-boot-dev-v1-0-d4170d0250ee@pigmoral.tech>
+To: u-boot@lists.u-boot-project.org
+Cc: Yixun Lan <dlan@kernel.org>, Tom Rini <trini@konsulko.com>,
+ Junhui Liu <junhui.liu@pigmoral.tech>,
+ Guillaume La Roque <glaroque@baylibre.com>, E Shattow <e@freeshell.de>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1002;
+ i=junhui.liu@pigmoral.tech; h=from:subject:message-id;
+ bh=3ISarPJlXN9xyB+kAIYhnbY5sla9my3GPbsIwlX9tyU=;
+ b=owGbwMvMwCWWvDb1VEXc8j+Mp9WSGLIFU7Jezqld6bC9ZaVGvfPr4E77hIA313ZOyio/pvtsb
+ tasM7tvd5SyMIhxMciKKbJw+Yv/s9bh+XZEoPU+zBxWJpAhDFycAjARFU5Ghn3amxvM+h8zxN/u
+ XXRm2rHEHE+b8L+8Tn7T+meaMuUulWdk+Gp379ScEudLs5ZVceZIZX2wny9+iWu6+rZDz7dqhfR
+ fYQAA
+X-Developer-Key: i=junhui.liu@pigmoral.tech; a=openpgp;
+ fpr=15B30CC69C4BF0CC3C08F85A2A90CDC122DF37BF
+X-ZohoMailClient: External
+X-BeenThere: u-boot@lists.u-boot-project.org
+X-Mailman-Version: 2.1.30
+Precedence: list
+List-Id: U-Boot discussion <u-boot.lists.u-boot-project.org>
+List-Archive: <http://lists.u-boot-project.org/pipermail/u-boot/>
+List-Post: <mailto:u-boot@lists.u-boot-project.org>
+List-Help: <mailto:u-boot-request@lists.u-boot-project.org?subject=help>
+List-Subscribe: <https://lists.u-boot-project.org/mailman/listinfo/u-boot>,
+ <mailto:u-boot-request@lists.u-boot-project.org?subject=subscribe>
+X-Spam-Status: No, score=-16.9 required=3.0 tests=BAYES_00,DKIM_SIGNED,
+	DKIM_VALID,DKIM_VALID_EF,HEADER_FROM_DIFFERENT_DOMAINS,
+	INCLUDES_CR_TRAILER,INCLUDES_PATCH,MAILING_LIST_MULTI,SPF_HELO_NONE,
+	SPF_PASS,USER_AGENT_GIT autolearn=ham autolearn_force=no version=4.0.1
+X-Spam-Checker-Version: SpamAssassin 4.0.1 (2024-03-26) on
+	aws-us-west-2-korg-listserv-alma10-1
+
+Enable CONFIG_OF_BOARD so U-Boot proper uses the devicetree passed
+through OpenSBI, including the memory size fixed up by SPL.
+
+Enable CONFIG_MULTI_DTB_FIT to retain the devicetree in u-boot.itb
+when CONFIG_OF_BOARD is enabled, so SPL can load and fix it up.
+
+Signed-off-by: Junhui Liu <junhui.liu@pigmoral.tech>
+---
+ configs/spacemit_k3_defconfig | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/configs/spacemit_k3_defconfig b/configs/spacemit_k3_defconfig
+index 6c7ea5aebe3..9d92374100b 100644
+--- a/configs/spacemit_k3_defconfig
++++ b/configs/spacemit_k3_defconfig
+@@ -59,7 +59,9 @@ CONFIG_CMD_REGULATOR=y
+ CONFIG_CMD_MTDPARTS=y
+ CONFIG_MTDIDS_DEFAULT="nor0=d420c000.spi"
+ CONFIG_MTDPARTS_DEFAULT="d420c000.spi:128k(bootinfo),512k(fsbl),64k(env),1024k(esos),384k(opensbi),-(uboot)"
++CONFIG_OF_BOARD=y
+ CONFIG_DEVICE_TREE_INCLUDES="spacemit-k3-u-boot.dtsi"
++CONFIG_MULTI_DTB_FIT=y
+ CONFIG_ENV_OVERWRITE=y
+ CONFIG_ENV_IS_IN_SPI_FLASH=y
+ CONFIG_NET_LWIP=y
+
+-- 
+2.56.1
+

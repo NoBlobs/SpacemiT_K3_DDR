@@ -1,0 +1,22 @@
+diff --git a/drivers/ram/spacemit/k3/k3_ddr.c b/drivers/ram/spacemit/k3/k3_ddr.c
+index d150d61bc62..d9788675af5 100644
+--- a/drivers/ram/spacemit/k3/k3_ddr.c
++++ b/drivers/ram/spacemit/k3/k3_ddr.c
+@@ -117,10 +117,17 @@ static int k3_ddr_probe(struct udevice *dev)
+ 	      priv->ddr.profile->part_size_mb, priv->ddr.profile->ranks,
+ 	      priv->ddr.profile->device_width);
+ 
++	if (IS_ENABLED(CONFIG_SPL_K3_DDR_FREE_QUICKBOOT)) {
++		ret = k3_ddr_freeqb_check();
++		if (ret)
++			return ret;
++	}
++
+ 	ret = k3_ddr_lpddr5_init(&priv->ddr);
+ 	if (ret)
+ 		return ret;
+ 
++
+ 	priv->info.base = 0x100000000ULL;
+ 	priv->info.size = (phys_size_t)priv->ddr.profile->part_size_mb *
+ 			  K3_DDR_NUM_CHANNELS * SZ_1M;

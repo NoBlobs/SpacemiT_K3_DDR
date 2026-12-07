@@ -1,0 +1,84 @@
+
+## step bootrom-device: ok 
+
+## step bootrom-stage: ok Sending 'build/uboot-stack-v2/out-fb/spl/u-boot-spl-mkimage.bin' (298 KB) OKAY [  0.029s]
+
+## step bootrom-continue: ok 
+
+fastboot_handle_command: 0004a9e0
+Starting download of 305632 bytes
+usb_tx_bytes : start len[12]
+usb_rx_bytes : start len[305632]
+usb_tx_bytes : start len[4]
+usb_rx_bytes : start len[4096]
+fastboot_handle_command: continue
+usb_tx_bytes : start len[4]
+j...
+
+<debug_uart>
+clk_register: failed to get external_clk device (parent of espi_sclk)
+
+U-Boot SPL 2027.01-rc3-00100-g16ab6dbd4dfd-dirty (Dec 07 2026 - 08:25:16 -0300)
+DRAM:  PMU0 QB ucclk 0003
+PMU0 QB pre: not written p0 0 p1 0 p2 0 p3 0, skipped 8, commits 50 (k=5170)
+PMU0 QB run ended: 0
+PMU0 QB live 2004e 000c 2000a 0087 1000c 0099 1000d 0099 1200c 009a 1200d 009b
+PMU0 QB post: not written p0 0 p1 467 p2 404 p3 0, skipped 8, commits 34 (k=5170)
+PMU0 QB 90808 3601 -> 3601, 90813 7a01 -> 7b01
+PMU0 QB acsm read-back: 0 of 4096 differ
+PMU1 QB ucclk 0003
+PMU1 QB pre: not written p0 0 p1 0 p2 0 p3 0, skipped 8, commits 50 (k=5170)
+PMU1 QB run ended: 0
+PMU1 QB live 2004e 000d 2000a 0085 1000c 0098 1000d 0097 1200c 009c 1200d 009c
+PMU1 QB post: not written p0 0 p1 467 p2 404 p3 0, skipped 8, commits 34 (k=5170)
+PMU1 QB 90808 3601 -> 3601, 90813 7901 -> 7a01
+PMU1 QB acsm read-back: 0 of 4096 differ
+16 GiB
+SRAM-USAGE after DRAM init: stack 3136 of 16384 B (top c0880000, low c087f3c0), malloc_f 63080 of 131072 B (base c085c000), gd c085bed0, bss end c0859000
+Trying to boot from USB fastboot
+SPL: waiting for the next stage over USB fastboot
+## step spl-waiting: ok 
+
+## step spl-device: ok 
+
+## step spl-stage: ok Sending 'build/uboot-stack-v2/out-fb/u-boot.itb' (1383 KB) OKAY [  0.061s]
+
+## step spl-continue: ok 
+
+Starting download of 1416321 bytes
+dwc3-generic-peripheral usb@cad00000: request 00000000c08739c0 was not queued to ep1in-bulk
+..........
+downloading of 1416321 bytes finished
+dwc3-generic-peripheral usb@cad00000: request 00000000c08739c0 was not queued to ep1in-bulk
+dwc3-generic-peripheral usb@cad00000: request 00000000c08739c0 was not queued to ep1in-bulk
+SRAM-USAGE before jump: stack 3230138368 of 3230138368 B (top c0880000, low 0), malloc_f 100928 of 131072 B (base c085c000), gd c085bed0, bss end c0859000
+
+<debug_uart>
+clk_register: failed to get external_clk device (parent of espi_sclk)
+
+
+U-Boot 2027.01-rc3-00100-g16ab6dbd4dfd-dirty (Dec 07 2026 - 08:25:16 -0300)
+
+DRAM:  16 GiB
+clk_register: failed to get external_clk device (parent of espi_sclk)
+Core:  459 devices, 26 uclasses, devicetree: board
+Loading Environment from SPIFlash...SF:    Detected w25q64dw with page size 256 Bytes, erase size 4 KiB, total 8 MiB
+*** Warning - bad CRC, using default environment
+
+In:    serial@d4017000
+Out:   serial@d4017000
+Err:   serial@d4017000
+Net:   
+Warning: ethernet@cac80000 (eth0) using random MAC address - 9e:e4:92:41:5e:5c
+eth0: ethernet@cac80000
+=> 
+## step uboot-prompt: ok 
+
+## host> version
+version
+U-Boot 2027.01-rc3-00100-g16ab6dbd4dfd-dirty (Dec 07 2026 - 08:25:16 -0300)
+
+riscv64-linux-gnu-gcc (GCC) 16.2.1 20260810
+GNU ld (GNU Binutils) 2.47
+=> 
+## step cmd[version]: ok 

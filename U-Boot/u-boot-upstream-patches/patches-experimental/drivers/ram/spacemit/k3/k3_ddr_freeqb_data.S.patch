@@ -1,0 +1,19 @@
+diff --git a/drivers/ram/spacemit/k3/k3_ddr_freeqb_data.S b/drivers/ram/spacemit/k3/k3_ddr_freeqb_data.S
+new file mode 100644
+index 00000000000..e0074949162
+--- /dev/null
++++ b/drivers/ram/spacemit/k3/k3_ddr_freeqb_data.S
+@@ -0,0 +1,13 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++/*
++ * Saved training result used by the host-assisted quickboot (SpacemiT_K3_DDR project, experiments 013-019).
++ */
++	.section .rodata.k3_freeqb, "a"
++
++	.balign 8
++	.global k3_freeqb_envelope
++k3_freeqb_envelope:
++	.incbin	K3_REF_ENVELOPE
++	.global k3_freeqb_envelope_end
++k3_freeqb_envelope_end:
++	.balign 4

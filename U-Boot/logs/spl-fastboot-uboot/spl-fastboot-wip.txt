@@ -1,0 +1,80 @@
+### arch/riscv/dts/spacemit-k3-u-boot.dtsi (diff)
+diff --git a/arch/riscv/dts/spacemit-k3-u-boot.dtsi b/arch/riscv/dts/spacemit-k3-u-boot.dtsi
+index 0b51b7ba837..49c7788ff1b 100644
+--- a/arch/riscv/dts/spacemit-k3-u-boot.dtsi
++++ b/arch/riscv/dts/spacemit-k3-u-boot.dtsi
+@@ -27,6 +27,37 @@
+ 		resets = <&syscon_apmu RESET_APMU_UFS_ACLK>;
+ 		bootph-pre-ram;
+ 	};
++
++	/* USB3 port A: the BootROM USB download (FDL) port, used as a gadget */
++	usb3a: usb@cad00000 {
++		compatible = "spacemit,k3-dwc3";
++		reg = <0x0 0xcad00000 0x0 0x10000>;
++		clocks = <&syscon_apmu CLK_APMU_USB3_PORTA_BUS>;
++		clock-names = "usbdrd30";
++		resets = <&syscon_apmu RESET_APMU_USB3_A_AHB>,
++			 <&syscon_apmu RESET_APMU_USB3_A_VCC>,
++			 <&syscon_apmu RESET_APMU_USB3_A_PHY>;
++		reset-names = "ahb", "vcc", "phy";
++		phys = <&usb3a_u2phy>;
++		phy-names = "usb2-phy";
++		phy_type = "utmi";
++		maximum-speed = "high-speed";
++		snps,dis_enblslpm_quirk;
++		snps,dis_u2_susphy_quirk;
++		snps,dis_u3_susphy_quirk;
++		snps,dis-del-phy-power-chg-quirk;
++		snps,dis-tx-ipgap-linecheck-quirk;
++		dr_mode = "peripheral";
++		bootph-pre-ram;
++	};
++
++	usb3a_u2phy: phy@cad20000 {
++		compatible = "spacemit,k3-usb2-phy";
++		reg = <0x0 0xcad20000 0x0 0x200>;
++		clocks = <&syscon_apmu CLK_APMU_USB3_PORTA_BUS>;
++		#phy-cells = <0>;
++		bootph-pre-ram;
++	};
+ };
+ 
+ &i2c2 {
+
+### board/spacemit/k3/spl.c (added block, after board_spl_fit_buffer_addr)
+#if CONFIG_IS_ENABLED(FASTBOOT)
+#include <fastboot.h>
+#include <spl_load.h>
+
+static ulong k3_spl_fastboot_read(struct spl_load_info *load, ulong off,
+				  ulong size, void *buf)
+{
+	memcpy(buf, (void *)(CONFIG_FASTBOOT_BUF_ADDR + off), size);
+
+	return size;
+}
+
+/*
+ * BootROM USB download mode: the host stages SPL with "fastboot stage" and
+ * "fastboot continue"; SPL then serves fastboot itself on the same port and
+ * boots the next stage sent the same way.
+ */
+static int k3_spl_fastboot_load_image(struct spl_image_info *spl_image,
+				      struct spl_boot_device *bootdev)
+{
+	struct spl_load_info load;
+	int ret;
+
+	puts("SPL: waiting for the next stage over USB fastboot\n");
+	ret = fastboot_usb_run(0, NULL, 0);
+	if (ret)
+		return ret;
+
+	spl_load_init(&load, k3_spl_fastboot_read, NULL, 1);
+
+	return spl_load(spl_image, bootdev, &load, 0, 0);
+}
+SPL_LOAD_IMAGE_METHOD("USB fastboot", 0, BOOT_DEVICE_BOARD,
+		      k3_spl_fastboot_load_image);
+#endif
