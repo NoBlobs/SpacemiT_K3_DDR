@@ -58,10 +58,13 @@ Kconfig:
    a relative path is resolved against this repository through the
    ``pmu-fw`` link (for example ``build/envelope/ref6400-fdl-e1.bin``).
 ``SPL_K3_DDR_FREE_SEQ_CTRL`` (hex, 0 = keep the table)
-   written to ``SequenceCtrl`` (DMEM ``0x58008``) after the pre-training
-   table and the DMEM image, so the firmware runs only the selected stages;
-   the SPL prints ``PMU<n> SequenceCtrl 0x....``. Plan B uses ``0x1001``
-   (DevInit + LPCA).
+   ``SequenceCtrl`` (DMEM ``0x58008``) for the run, so the firmware runs
+   only the selected stages. A single store after the pre-training table
+   is ignored (:dc:`06`); the SPL reads the table's message block, changes
+   word 8, writes ``0xd0000 = 0`` and the whole block back in increasing
+   order from ``0x58000`` (as the quickboot path), then prints
+   ``PMU<n> SequenceCtrl 0x...., read back 0x....`` [:exp:`035`]. Plan B
+   uses ``0x1001`` (DevInit + LPCA).
 ``SPL_K3_DDR_FREE_VERIFY``
    after both controllers are enabled (normal post-training table, no
    quickboot), ``k3_ddr_free_verify()`` runs the memory test and halts;

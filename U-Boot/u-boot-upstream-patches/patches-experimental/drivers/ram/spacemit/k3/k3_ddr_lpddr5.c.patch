@@ -1,5 +1,5 @@
 diff --git a/drivers/ram/spacemit/k3/k3_ddr_lpddr5.c b/drivers/ram/spacemit/k3/k3_ddr_lpddr5.c
-index 25c123956df..1f8052bb365 100644
+index 25c123956df..d894b279c09 100644
 --- a/drivers/ram/spacemit/k3/k3_ddr_lpddr5.c
 +++ b/drivers/ram/spacemit/k3/k3_ddr_lpddr5.c
 @@ -13,6 +13,7 @@
@@ -10,7 +10,7 @@ index 25c123956df..1f8052bb365 100644
  
  #include "k3_ddr.h"
  
-@@ -439,20 +440,39 @@ static int k3_lpddr5_phy_train(struct k3_ddr *ddr, unsigned int channel)
+@@ -439,20 +440,56 @@ static int k3_lpddr5_phy_train(struct k3_ddr *ddr, unsigned int channel)
  
  	k3_ddr_phy_zero_dmem(ddr, channel);
  	k3_lpddr5_phy_write_cfg(ddr, channel, &k3_ddr_lpddr5_pre_train_table, &pre);
@@ -25,11 +25,28 @@ index 25c123956df..1f8052bb365 100644
 +			return ret;
 +	}
 +
-+	/* message block SequenceCtrl (byte 0x10 of DMEM 0x58000) */
++	/*
++	 * Message block SequenceCtrl (byte 0x10, DMEM index 0x58008). A single
++	 * store after the pre-training table is dropped (docsClean/06; r77,
++	 * r78 read back 0x125f). The quickboot path, whose message block does
++	 * reach the PMU, writes MicroContMuxSel = 0 and then the whole block
++	 * in increasing order from 0x58000: do the same with the table's
++	 * block, only word 8 changed.
++	 */
 +	if (CONFIG_SPL_K3_DDR_FREE_SEQ_CTRL) {
-+		k3_phy_write(ddr, channel, 0x58008, CONFIG_SPL_K3_DDR_FREE_SEQ_CTRL);
-+		printf("PMU%u SequenceCtrl 0x%04x\n", channel,
-+		       (unsigned int)CONFIG_SPL_K3_DDR_FREE_SEQ_CTRL);
++		void __iomem *dmem = ddr->phy[channel] + 0x58000 * sizeof(u32);
++		u16 mb[0xa0];
++		unsigned int w;
++
++		for (w = 0; w < ARRAY_SIZE(mb); w++)
++			mb[w] = readl(dmem + w * sizeof(u32)) & 0xffff;
++		mb[8] = CONFIG_SPL_K3_DDR_FREE_SEQ_CTRL;
++		k3_phy_write(ddr, channel, 0xd0000, 0);
++		for (w = 0; w < ARRAY_SIZE(mb); w++)
++			k3_phy_write(ddr, channel, 0x58000 + w, mb[w]);
++		printf("PMU%u SequenceCtrl 0x%04x, read back 0x%04x\n", channel,
++		       (unsigned int)CONFIG_SPL_K3_DDR_FREE_SEQ_CTRL,
++		       readl(dmem + 8 * sizeof(u32)) & 0xffff);
 +	}
 +
  	setbits_le32(ddr->ctrl[channel] + K3_DDR_PWRCTL, BIT(11));

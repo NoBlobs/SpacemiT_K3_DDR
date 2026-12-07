@@ -1,8 +1,8 @@
 diff --git a/drivers/ram/spacemit/Kconfig b/drivers/ram/spacemit/Kconfig
-index c40b2781e0a..6b600e3d459 100644
+index c40b2781e0a..50ab1051f86 100644
 --- a/drivers/ram/spacemit/Kconfig
 +++ b/drivers/ram/spacemit/Kconfig
-@@ -36,3 +36,77 @@ config SPL_SPACEMIT_K3_DDR_FW_CROSS_COMPILE
+@@ -36,3 +36,86 @@ config SPL_SPACEMIT_K3_DDR_FW_CROSS_COMPILE
  	help
  	  Prefix of the ARCv2 (EM) toolchain used to build the PMU firmware,
  	  e.g. "arc-elf32-", "arc-zephyr-elf-" or an absolute path prefix.
@@ -80,3 +80,12 @@ index c40b2781e0a..6b600e3d459 100644
 +	  (64 KiB every 256 MiB, address and inverse, errors per block and
 +	  per data bit) and halt. For training experiments of the
 +	  SpacemiT_K3_DDR project.
++
++config SPL_K3_DDR_FREE_RXEN_SWEEP
++	bool "Receive-enable sweep by read stability (development)"
++	depends on SPL_K3_DDR_FREE_VERIFY
++	help
++	  Instead of the memory test, step the receive-enable delay of each
++	  rank (PHY CSR 0x01<d>020 / 021, all dbytes of both PHYs) and report,
++	  per value and byte position, how many words read the same twice.
++	  Plan B step 2 of the SpacemiT_K3_DDR project.
