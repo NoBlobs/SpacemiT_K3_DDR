@@ -32,6 +32,8 @@ compiles the PMU firmware from ``src/``):
 
 Notes
    ``DTC=/usr/bin/dtc`` uses the system pylibfdt (no ``swig``).
+   With OpenSSL 4 on the host add ``HOSTCFLAGS=-DOPENSSL_ENGINE_STUBS``
+   (the host tools still use the ENGINE API).
    ``BINMAN_ALLOW_MISSING=1`` lets binman finish without OpenSBI when only
    the SPL is needed; for ``u-boot.itb`` build ``fw_dynamic.bin`` from
    ``U-Boot/opensbi-upstream``. Always pass ``< /dev/null``: a Kconfig value

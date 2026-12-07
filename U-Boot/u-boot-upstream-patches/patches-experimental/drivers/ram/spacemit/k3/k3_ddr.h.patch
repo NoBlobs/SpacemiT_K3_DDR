@@ -1,15 +1,16 @@
 diff --git a/drivers/ram/spacemit/k3/k3_ddr.h b/drivers/ram/spacemit/k3/k3_ddr.h
-index b441298d7dc..ca4ad8b4c16 100644
+index b441298d7dc..73ef996e8be 100644
 --- a/drivers/ram/spacemit/k3/k3_ddr.h
 +++ b/drivers/ram/spacemit/k3/k3_ddr.h
-@@ -145,6 +145,11 @@ struct k3_ddr {
+@@ -145,6 +145,12 @@ struct k3_ddr {
  	size_t dmem_fw_size;
  };
  
-+int k3_ddr_freeqb_check(void);
-+void k3_ddr_freeqb_pre_pmu(struct k3_ddr *ddr, unsigned int ch);
++int k3_ddr_freeqb_check(struct k3_ddr *ddr);
++int k3_ddr_freeqb_pre_pmu(struct k3_ddr *ddr, unsigned int ch);
 +void k3_ddr_freeqb_post_pmu(struct k3_ddr *ddr, unsigned int ch);
-+u32 k3_ddr_freeqb_memtest(unsigned long base, unsigned long total);
++u32 k3_ddr_memtest(unsigned long base, unsigned long total);
++void k3_ddr_free_verify(struct k3_ddr *ddr, phys_size_t size);
 +
  extern const struct k3_ddr_phy_table k3_ddr_lpddr5_phy_init_table;
  extern const struct k3_ddr_phy_table k3_ddr_lpddr5_pre_train_table;

@@ -17,14 +17,26 @@ Flow
 ----
 
 ``k3_ddr_probe()``
-   ``k3_ddr_freeqb_check()``: the embedded envelope
-   (``SPL_K3_DDR_REF_ENVELOPE``) must be ``0x9800`` bytes with the ``DDRT``
-   magic, otherwise the probe fails before any DDR access.
+   ``k3_ddr_freeqb_check()``, before any DDR access:
+
+   * ``SPL_K3_DDR_QB_SPI``: probe the SPI NOR, read the 128-byte header at
+     ``SPL_K3_DDR_QB_SPI_OFFSET`` and check the CRC-32 of ``[0x08,
+     0x9800)`` against the header (read in 512-byte chunks), then allocate
+     one ``0x49a4``-byte record buffer from the early malloc pool (SRAM);
+   * ``SPL_K3_DDR_QB_EMBEDDED``: the linked envelope must be ``0x9800``
+     bytes;
+   * both: magic ``DDRT``, ``cs_num`` (``0x20``) equal to the part's rank
+     count; ``data_rate`` (``0x24``) is printed.
+
+   On any failure the probe fails and the SPL stops without touching the
+   DDR. Board test of the SPI source: :exp:`034` (memory test 0 errors,
+   chain to U-Boot proper).
 
 ``k3_lpddr5_phy_train()``, per controller
    1. normal DDRC and PHY setup, pre-training table, IMEM and DMEM images
       (:doc:`role`);
-   2. ``k3_ddr_freeqb_pre_pmu()``: the envelope's message block to DMEM with
+   2. ``k3_ddr_freeqb_pre_pmu()``: (SPI source) the controller's record
+      read into the SRAM buffer; the envelope's message block to DMEM with
       ``SequenceCtrl = 1``, ``Quickboot = 1`` and the trained VREF / DFE /
       DCA values copied into ``MR12``, ``MR14``, ``MR15``, ``MR24``,
       ``MR30``; then every ``phypara`` entry written to its CSR in
@@ -48,33 +60,41 @@ eight runtime controls ``0x20020/27/28/2a/31/41/60/78``. ``qb_pass()``
 classifies each CSR as Pass 1, 2 or 3 of :dc:`11`; group ``0x01`` offsets
 in none of its lists are treated as Pass 1.
 
+``k3_ddr_probe()``, after both controllers
+   ``k3_ddr_memtest()`` from ``0x102000000``; on errors the SPL halts,
+   otherwise it loads the next stage.
+
 ``spl_board_init()`` (with ``SPL_BOARD_INIT``)
-   ``k3_ddr_freeqb_memtest()`` from ``0x102000000``, the read-only storage
-   check, then ``hang()``. Without ``SPL_BOARD_INIT`` the SPL loads the
-   next stage (``k3_freeqb_fastboot.config``).
+   the read-only SPI NOR / UFS check, then ``hang()``
+   (``k3_freeqb_storage_upstream.config``).
 
 Memory test
 -----------
 
-``k3_ddr_freeqb_memtest()`` writes and reads back 64 KiB every 256 MiB
+``k3_ddr_memtest()`` (``k3_ddr_memtest.c``, also used by
+``SPL_K3_DDR_FREE_VERIFY``) writes and reads back 64 KiB every 256 MiB
 from ``0x102000000`` over the whole part (64 blocks for 16 GiB), with the
 address as pattern and then its complement. It prints the error count, how
 many wrong words change on a second read, errors per block and per data
-bit, and the first 24 failing words. The per-block and per-bit counts are what identify a rank, a byte
+bit, and the first 24 failing words (``memtest:`` lines). The SPL runs
+with the D-cache on: each write pass is flushed to DRAM and the line is
+invalidated before the re-read, so both reads come from the DRAM. The per-block and per-bit counts are what identify a rank, a byte
 lane or a single bit (:doc:`../hardware/dq-data-path`). It is a sampled
 test, not a full memory test.
 
 The SPL tiny ``printf`` has no ``%llu``/``%llx``: 64-bit values are printed as
 two ``%08x`` halves or as ``unsigned long`` with ``%lx``.
 
-No persistence
---------------
+Persistence
+-----------
 
-Mainline has no saved-training-result support: nothing reads or writes a
-``DDRT`` envelope in flash, so the fixture cannot be saved by mistake. On
-the SpacemiT tree U-Boot proper did save a valid envelope found in
-``DDR_TRAINING_INFO_BUFF``, which is why the SPL there cleared its header
-before leaving [:exp:`014`] (:doc:`spacemit-tree`).
+The SPL only reads the saved result. Nothing writes it automatically yet:
+the envelope at ``bootinfo + 0x10000`` is written by hand from U-Boot proper
+(``fastboot_raw_partition_<name>="0x10000 0xa000"`` and ``fastboot flash``,
+``patches-usb``). In the SpacemiT software U-Boot proper saves the envelope
+the SPL left in ``DDR_TRAINING_INFO_BUFF`` after a full training
+(:doc:`spacemit-tree`), which is why the SPL there cleared its header in
+every experiment [:exp:`014`].
 
 Fixture
 -------

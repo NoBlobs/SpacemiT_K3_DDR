@@ -46,6 +46,7 @@ in `build/bench/` (not versioned).
 | 026 | [quickboot-regression-1419ecd](026-quickboot-regression-1419ecd/readme.md) | done | Commit 1419ecd made `quickboot_run()` restore phypara from empty DMEM, overwriting the SPL restore (SPL hang in DDRC activation); with that code behind `QB_STANDALONE` the reference quickboot is clean again (memtest 0 errors) |
 | 027 | [mainline-free-quickboot](027-mainline-free-quickboot/readme.md) | done | Mainline U-Boot (v2027.01-rc3) + community K3 SPL/DDR patches + our port (free firmware IMEM/DMEM, E1 envelope, host-assisted quickboot): bootrom accepts the image over FDL, memtest 0 errors in 16 GiB (1 boot) |
 | 029 | [uboot-ddr-fw-build](029-uboot-ddr-fw-build/readme.md) | done | `patches-ddr`: mainline U-Boot builds the free PMU firmware from `src/` (symlink `pmu-fw`) or takes external IMEM/DMEM blobs; same bytes as the project build; quickboot + memtest 0 errors (r50) |
+| 034 | [quickboot-from-spi](034-quickboot-from-spi/readme.md) | done | SPL reads the `DDRT` envelope from the SPI NOR at `bootinfo + 0x10000` (CRC checked, read only) and quickboots with the free firmware: memtest 0 errors in 16 GiB, chain to U-Boot proper (r74, envelope saved there by the SpacemiT software); `E1` written by hand from U-Boot proper (r75) and quickboot from it, memtest 0 errors (r76) |
 
 Scope: only DDR PMU firmware work and U-Boot patches for the free DDR
 firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in

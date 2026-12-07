@@ -1,8 +1,8 @@
 diff --git a/board/spacemit/k3/spl.c b/board/spacemit/k3/spl.c
-index e9ca2bea389..fe9c4905dee 100644
+index e9ca2bea389..3e9dc48e5a5 100644
 --- a/board/spacemit/k3/spl.c
 +++ b/board/spacemit/k3/spl.c
-@@ -174,3 +174,88 @@ static int k3_spl_fastboot_load_image(struct spl_image_info *spl_image,
+@@ -174,3 +174,84 @@ static int k3_spl_fastboot_load_image(struct spl_image_info *spl_image,
  SPL_LOAD_IMAGE_METHOD("USB fastboot", 0, BOOT_DEVICE_BOARD,
  		      k3_spl_fastboot_load_image);
  #endif
@@ -17,8 +17,6 @@ index e9ca2bea389..fe9c4905dee 100644
 +#include <spi_flash.h>
 +#include <u-boot/crc.h>
 +#include <ufs.h>
-+
-+u32 k3_ddr_freeqb_memtest(unsigned long base, unsigned long total);
 +
 +/* Read-only checks of the SPI NOR and UFS drivers (no write, no erase). */
 +static void k3_storage_test(void)
@@ -81,11 +79,9 @@ index e9ca2bea389..fe9c4905dee 100644
 +#endif
 +}
 +
++/* the memory test already ran in the DDR driver (k3_ddr_probe()) */
 +void spl_board_init(void)
 +{
-+	u32 bad = k3_ddr_freeqb_memtest(0x102000000UL, gd->ram_size);
-+
-+	printf("FREE QB experiment: memtest %u errors\n", bad);
 +	k3_storage_test();
 +	printf("FREE QB experiment: halting\n");
 +	hang();

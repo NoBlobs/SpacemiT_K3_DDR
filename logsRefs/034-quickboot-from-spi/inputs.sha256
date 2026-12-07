@@ -1,0 +1,6 @@
+1c38300ae5e4d201127cf5d08ea3f666d64813345aa64dece19dcad9fa01cfa6  spl/u-boot-spl-mkimage.bin
+de080ab42756f3becc0cc014893656693cfe6ca1d859bd6e0483a24a5017ed94  u-boot.itb
+49d48eebb3783cdabe57b71ffbac1da1af20146e9f6f211843c4c39e628a7a76  lpddr5_imem.bin
+3e88603258cb1f4b6b4a61f34cbcbf7593133f2bd8652d3fd30c5d698a2166b6  lpddr5_dmem.bin
+8c13601ebb5b61582a513ee34347636965e8d497c56c85f0cef373b3f739fad3 spi-ddrt-0x10000.bin (backup, not in the repository)
+407ef1ff8e87467d6630a1e90ebcc86e8ea159ee6f6d06aab742f9b1c8091033  e1-region.bin

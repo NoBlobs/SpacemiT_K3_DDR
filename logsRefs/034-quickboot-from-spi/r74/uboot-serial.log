@@ -1,0 +1,51 @@
+
+## step spl-device: ok 
+
+## step spl-stage: ok Finished. Total time: 0.063s
+Starting download of 1489221 bytes
+dwc3-generic-peripheral usb@cad00000: request 00000000c0878980 was not queued to ep1in-bulk
+...........
+downloading of 1489221 bytes finished
+dwc3-generic-peripheral usb@cad00000: request 00000000c0878980 was not queued to ep1in-bulk
+dwc3-generic-peripheral usb@cad00000: request 00000000c0878980 was not queued to ep1in-bulk
+
+<debug_uart>
+
+
+U-Boot 2027.01-rc3-00114-g8c0b27dade83-dirty (Dec 07 2026 - 13:10:41 -0300)
+
+DRAM:  16 GiB
+Core:  466 devices, 29 uclasses, devicetree: board
+Loading Environment from SPIFlash...SF:    Detected w25q64dw with page size 256 Bytes, erase size 4 KiB, total 8 MiB
+*** Warning - bad CRC, using default environment
+
+In:    serial
+Out:   serial,vidconsole
+Err:   serial,vidconsole
+Net:   
+Warning: ethernet@cac80000 (eth0) using random MAC address - ba:ba:c1:5a:6a:8c
+eth0: ethernet@cac80000
+[?25h
+=> 
+## step uboot-prompt: ok 
+
+## host> sf probe
+sf probe
+SF:    Detected w25q64dw with page size 256 Bytes, erase size 4 KiB, total 8 MiB
+=> 
+## step cmd[sf probe]: ok 
+
+## host> sf read 0x110000000 0x10000 0x9800
+sf read 0x110000000 0x10000 0x9800
+device 0 offset 0x10000, size 0x9800
+SF: 38912 bytes @ 0x10000 Read: OK
+=> 
+## step cmd[sf read 0x110000000 0x10000 0x9800]: ok 
+
+## host> crc32 0x110000008 0x97f8
+crc32 0x110000008 0x97f8
+crc32 for 110000008 ... 1100097ff ==> c17f785f
+=> 
+## step cmd[crc32 0x110000008 0x97f8]: ok 
+
+## host> md.b 0x110000000 0x9800  (dump omitted: board training data, see readme)

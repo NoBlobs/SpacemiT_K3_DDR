@@ -1,0 +1,80 @@
+diff --git a/drivers/ram/spacemit/k3/k3_ddr_memtest.c b/drivers/ram/spacemit/k3/k3_ddr_memtest.c
+new file mode 100644
+index 00000000000..fbc7e55aa23
+--- /dev/null
++++ b/drivers/ram/spacemit/k3/k3_ddr_memtest.c
+@@ -0,0 +1,74 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * Sampled memory test of the SpacemiT_K3_DDR experiments (011-019, 025,
++ * 027): 64 KiB every 256 MiB over the whole part, address pattern and its
++ * inverse; errors per block and per data bit.
++ *
++ * The SPL runs with the D-cache on, so each write pass is flushed to DRAM
++ * and the line is invalidated before a re-read: every read checked here
++ * comes from the DRAM, not from the cache.
++ *
++ * Copyright (C) 2026 Thalles Campagnani
++ */
++
++#include <asm/io.h>
++#include <cpu_func.h>
++#include <linux/types.h>
++#include <stdio.h>
++
++#include "k3_ddr.h"
++
++#define MT_LINE		64
++
++u32 k3_ddr_memtest(unsigned long base, unsigned long total)
++{
++	unsigned long a, l, step = 256UL << 20;
++	u32 blk = 64 << 10, o, pass, nblk, b, bad = 0, shown = 0, v, v2, e, x, unstable = 0;
++	u32 bitcnt[32] = { 0 }, blkbad[64] = { 0 };
++
++	nblk = total / step;
++	if (nblk > 64)
++		nblk = 64;
++	printf("memtest: %lu MiB from %lx, %u blocks of %u KiB every %lu MiB\n",
++	       total >> 20, base, nblk, blk >> 10, step >> 20);
++	for (pass = 0; pass < 2; pass++) {
++		for (b = 0; b < nblk; b++) {
++			a = base + b * step;
++			for (o = 0; o < blk; o += 4) {
++				e = (u32)(a + o);
++				writel(pass ? ~e : e, (void *)(a + o));
++			}
++			flush_dcache_range(a, a + blk);
++		}
++		for (b = 0; b < nblk; b++)
++			for (a = base + b * step, o = 0; o < blk; o += 4) {
++				e = (u32)(a + o);
++				e = pass ? ~e : e;
++				v = readl((void *)(a + o));
++				if (v == e)
++					continue;
++				l = (a + o) & ~(MT_LINE - 1UL);
++				invalidate_dcache_range(l, l + MT_LINE);
++				v2 = readl((void *)(a + o));
++				if (v2 != v)
++					unstable++;
++				bad++;
++				blkbad[b]++;
++				for (x = v ^ e; x; x &= x - 1)
++					bitcnt[__builtin_ctz(x)]++;
++				if (shown++ < 24)
++					printf("memtest: %lx read %08x want %08x reread %08x\n",
++					       a + o, v, e, v2);
++			}
++	}
++	printf("memtest: %u errors in %u words, %u unstable on re-read\n", bad,
++	       2 * nblk * (blk / 4), unstable);
++	printf("memtest: errors per block:");
++	for (b = 0; b < nblk; b++)
++		printf(" %u", blkbad[b]);
++	printf("\nmemtest: errors per data bit:");
++	for (b = 0; b < 32; b++)
++		printf(" %u", bitcnt[b]);
++	printf("\n");
++	return bad;
++}

@@ -1,0 +1,83 @@
+
+## step e1-file: ok 
+
+## r76: chain, quickboot from E1 in the SPI
+
+## step r76 bootrom-device: ok 
+
+## step r76 bootrom-stage: ok 
+
+fastboot_handle_command: 000416e0
+Starting download of 268000 bytes
+usb_tx_bytes : start len[12]
+usb_rx_bytes : start len[268000]
+usb_tx_bytes : start len[4]
+usb_rx_bytes : start len[4096]
+fastboot_handle_command: continue
+usb_tx_bytes : start len[4]
+j...
+
+<debug_uart>
+clk_register: failed to get external_clk device (parent of espi_sclk)
+
+U-Boot SPL 2027.01-rc3-00114-g8c0b27dade83-dirty (Dec 07 2026 - 13:10:41 -0300)
+DRAM:  QB envelope: SPI NOR w25q64dw at 10000, CRC fa1e9f98 ok
+QB envelope: 2 ranks, 6400 MT/s
+PMU0 QB ucclk 0003
+PMU0 QB pre: not written p0 0 p1 0 p2 0 p3 0, skipped 8, commits 50 (k=5170)
+PMU0 QB run ended: 0
+PMU0 QB live 2004e 000c 2000a 0087 1000c 0099 1000d 0099 1200c 009a 1200d 009b
+PMU0 QB post: not written p0 0 p1 467 p2 404 p3 0, skipped 8, commits 34 (k=5170)
+PMU0 QB 90808 3601 -> 3601, 90813 7a01 -> 7c01
+PMU0 QB acsm read-back: 0 of 4096 differ
+PMU1 QB ucclk 0003
+PMU1 QB pre: not written p0 0 p1 0 p2 0 p3 0, skipped 8, commits 50 (k=5170)
+PMU1 QB run ended: 0
+PMU1 QB live 2004e 000d 2000a 0085 1000c 0098 1000d 0097 1200c 009c 1200d 009c
+PMU1 QB post: not written p0 0 p1 467 p2 404 p3 0, skipped 8, commits 34 (k=5170)
+PMU1 QB 90808 3601 -> 3701, 90813 7901 -> 7e01
+PMU1 QB acsm read-back: 0 of 4096 differ
+memtest: 16384 MiB from 102000000, 64 blocks of 64 KiB every 256 MiB
+memtest: 0 errors in 2097152 words, 0 unstable on re-read
+memtest: errors per block: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+memtest: errors per data bit: 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+FREE QB: memtest clean
+16 GiB
+Trying to boot from USB fastboot
+SPL: waiting for the next stage over USB fastboot
+
+## step r76 spl-waiting: ok 
+
+## step r76 spl-device: ok 
+
+## step r76 spl-stage: ok 
+Starting download of 1489221 bytes
+dwc3-generic-peripheral usb@cad00000: request 00000000c0878980 was not queued to ep1in-bulk
+...........
+downloading of 1489221 bytes finished
+dwc3-generic-peripheral usb@cad00000: request 00000000c0878980 was not queued to ep1in-bulk
+dwc3-generic-peripheral usb@cad00000: request 00000000c0878980 was not queued to ep1in-bulk
+
+<debug_uart>
+
+
+U-Boot 2027.01-rc3-00114-g8c0b27dade83-dirty (Dec 07 2026 - 13:10:41 -0300)
+
+DRAM:  16 GiB
+Core:  466 devices, 29 uclasses, devicetree: board
+Loading Environment from SPIFlash...SF:    Detected w25q64dw with page size 256 Bytes, erase size 4 KiB, total 8 MiB
+*** Warning - bad CRC, using default environment
+
+In:    serial
+Out:   serial,vidconsole
+Err:   serial,vidconsole
+Net:   
+Warning: ethernet@cac80000 (eth0) using random MAC address - 5e:01:27:74:54:a7
+eth0: ethernet@cac80000
+[?25h
+=> 
+## step r76 uboot-prompt: ok 
+
+## step r76 spl-crc: ok fa1e9f98
+
+## step r76 memtest: ok 

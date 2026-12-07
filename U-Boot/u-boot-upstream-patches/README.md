@@ -145,6 +145,10 @@ Fragments in `U-Boot/configs/`, used on top of `spacemit_k3_defconfig` with
   fastboot of `patches-usb`; grows the SPL to `0x49000` because the free
   quickboot code does not fit in 256 KiB with fastboot
   (`U-Boot/logs/spl-sram-usage`). Boot with `tools/fastboot_chain.py`.
+- `k3_free_planb.config`: plan B (`plan.md`, Fase P): free training with
+  `SPL_K3_DDR_FREE_SEQ_CTRL=0x1001` (DevInit + LPCA), the normal
+  post-training table, then `SPL_K3_DDR_FREE_VERIFY` (memory test, halt)
+  and `SPL_K3_DDR_PMU_MBOX_LOG` (mailbox frames for `tools/mbox_decode.py`).
 
 All paths are relative to the repository: the PMU firmware is built with the
 default prefix `arc-elf32-`, so the project's ARC toolchain goes in `PATH`;
@@ -160,6 +164,8 @@ make ARCH=riscv CROSS_COMPILE=riscv64-linux-gnu- O=$O DTC=/usr/bin/dtc olddefcon
 make ARCH=riscv CROSS_COMPILE=riscv64-linux-gnu- O=$O DTC=/usr/bin/dtc BINMAN_ALLOW_MISSING=1 -j$(nproc) < /dev/null
 ```
 
-`DTC=/usr/bin/dtc` uses the system pylibfdt (no `swig`). Always pass
+`DTC=/usr/bin/dtc` uses the system pylibfdt (no `swig`). With OpenSSL 4
+on the host, add `HOSTCFLAGS=-DOPENSSL_ENGINE_STUBS` to the last `make`
+(the host tools still use the ENGINE API). Always pass
 `< /dev/null`: a Kconfig value with no default otherwise prompts forever.
 Stage `$O/spl/u-boot-spl-mkimage.bin` over FDL with `tools/bench.sh`.

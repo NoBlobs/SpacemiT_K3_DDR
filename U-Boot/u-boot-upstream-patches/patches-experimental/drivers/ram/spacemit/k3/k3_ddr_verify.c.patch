@@ -1,0 +1,35 @@
+diff --git a/drivers/ram/spacemit/k3/k3_ddr_verify.c b/drivers/ram/spacemit/k3/k3_ddr_verify.c
+new file mode 100644
+index 00000000000..98d3c416667
+--- /dev/null
++++ b/drivers/ram/spacemit/k3/k3_ddr_verify.c
+@@ -0,0 +1,29 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * Verification of a free-firmware training run (SpacemiT_K3_DDR project,
++ * plan B): after both controllers are enabled, test the memory and halt.
++ * The software-training steps of plan B are added here: they need the PHY
++ * CSRs (struct k3_ddr) and CPU reads through the DDRC.
++ *
++ * Copyright (C) 2026 Thalles Campagnani
++ */
++
++#include <hang.h>
++#include <linux/types.h>
++#include <stdio.h>
++
++#include "k3_ddr.h"
++
++#define VERIFY_BASE	0x102000000UL
++
++void k3_ddr_free_verify(struct k3_ddr *ddr, phys_size_t size)
++{
++	u32 bad;
++
++	/* the SPL tiny printf has no %llu */
++	printf("FREE verify: %s, %lu MiB\n", ddr->profile->part_number,
++	       (unsigned long)(size >> 20));
++	bad = k3_ddr_memtest(VERIFY_BASE, size);
++	printf("FREE verify experiment: memtest %u errors; halting\n", bad);
++	hang();
++}

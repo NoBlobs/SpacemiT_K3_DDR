@@ -17,13 +17,15 @@ series).
 * ``k3_ddr_lpddr5_init()`` stops at the first failing controller, so the
   DDRC ports are never enabled on an untrained PHY.
 
-Not in mainline yet: printing the frames. The SpacemiT tree had a logging
-receiver (``K3_DDR_PMU_MBOX_LOG``, :doc:`spacemit-tree`) whose lines
+With ``SPL_K3_DDR_PMU_MBOX_LOG`` (``patches-experimental``) each frame is
+printed before it is acknowledged:
 
 .. code-block:: text
 
    PMU0 M 20 @123456                      major 0x20 at t = 123456 us
    PMU0 S 0810 4: 00000004 ... @123500    stream id 0x0810, 4 payload words
 
-``tools/mbox_decode.py`` parses; the experiments up to :exp:`026` were
-logged that way.
+The stream id is the upper half (``0xd0034``) read with the count word;
+each payload word is ``0xd0034 << 16 | 0xd0032``. ``tools/mbox_decode.py``
+parses these lines; the SpacemiT tree printed the same format
+(``K3_DDR_PMU_MBOX_LOG``, :doc:`spacemit-tree`).

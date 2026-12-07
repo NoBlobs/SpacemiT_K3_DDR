@@ -1,8 +1,8 @@
 diff --git a/drivers/ram/spacemit/Kconfig b/drivers/ram/spacemit/Kconfig
-index c40b2781e0a..ae4bae1dba7 100644
+index c40b2781e0a..6b600e3d459 100644
 --- a/drivers/ram/spacemit/Kconfig
 +++ b/drivers/ram/spacemit/Kconfig
-@@ -36,3 +36,20 @@ config SPL_SPACEMIT_K3_DDR_FW_CROSS_COMPILE
+@@ -36,3 +36,77 @@ config SPL_SPACEMIT_K3_DDR_FW_CROSS_COMPILE
  	help
  	  Prefix of the ARCv2 (EM) toolchain used to build the PMU firmware,
  	  e.g. "arc-elf32-", "arc-zephyr-elf-" or an absolute path prefix.
@@ -14,12 +14,69 @@ index c40b2781e0a..ae4bae1dba7 100644
 +	  free (GPL) training firmware in quickboot mode while the SPL
 +	  restores a saved training result (phypara, ACSM image, message
 +	  block) around it. Needs the free firmware (built or external IMEM
-+	  and DMEM images). A memory test runs afterwards and the SPL halts.
++	  and DMEM images). A memory test runs afterwards; the SPL halts if
++	  it finds errors.
++
++choice
++	prompt "Source of the saved training result"
++	depends on SPL_K3_DDR_FREE_QUICKBOOT
++	default SPL_K3_DDR_QB_EMBEDDED
++
++config SPL_K3_DDR_QB_EMBEDDED
++	bool "Embedded in the SPL image (development fixture)"
++	help
++	  The DDRT envelope named by SPL_K3_DDR_REF_ENVELOPE is linked into
++	  the SPL.
++
++config SPL_K3_DDR_QB_SPI
++	bool "Read from the SPI NOR flash"
++	depends on SPL_SPI_FLASH_SUPPORT
++	help
++	  Read the 0x9800-byte DDRT envelope from the SPI NOR flash before
++	  DRAM is up, check its magic, CRC-32 and rank count, and restore it
++	  one controller at a time from an SRAM buffer. The SPL never writes
++	  the flash. Without a valid envelope the SPL stops.
++
++endchoice
++
++config SPL_K3_DDR_QB_SPI_OFFSET
++	hex "SPI NOR offset of the DDRT envelope"
++	depends on SPL_K3_DDR_QB_SPI
++	default 0x10000
++	help
++	  Offset of the envelope in the SPI NOR flash. The board flash
++	  layout keeps it at bootinfo + 0x10000.
 +
 +config SPL_K3_DDR_REF_ENVELOPE
 +	string "Saved training result (0x9800-byte DDRT envelope)"
-+	depends on SPL_K3_DDR_FREE_QUICKBOOT
++	depends on SPL_K3_DDR_QB_EMBEDDED
 +	help
 +	  Path of the envelope file. A relative path is relative to the
 +	  SpacemiT_K3_DDR repository (the target of the pmu-fw link), e.g.
 +	  "build/envelope/ref6400-fdl-e1.bin".
++
++config SPL_K3_DDR_PMU_MBOX_LOG
++	bool "Print every PMU mailbox message (development)"
++	depends on SPL_SPACEMIT_K3_DDR
++	help
++	  Print each major message and stream frame of the PMU with a
++	  microsecond time stamp ("PMU<n> M ..." / "PMU<n> S ..." lines, read
++	  by tools/mbox_decode.py of the SpacemiT_K3_DDR project).
++
++config SPL_K3_DDR_FREE_SEQ_CTRL
++	hex "Override SequenceCtrl of the message block (development)"
++	depends on SPL_SPACEMIT_K3_DDR
++	default 0x0
++	help
++	  When non-zero, write this value to SequenceCtrl (PHY DMEM index
++	  0x58008) after the pre-training table, so the free firmware runs
++	  only the selected training stages (e.g. 0x1001: DevInit and LPCA).
++
++config SPL_K3_DDR_FREE_VERIFY
++	bool "Memory test after DDR init, then halt (development)"
++	depends on SPL_SPACEMIT_K3_DDR && !SPL_K3_DDR_FREE_QUICKBOOT
++	help
++	  After both controllers are enabled, run the sampled memory test
++	  (64 KiB every 256 MiB, address and inverse, errors per block and
++	  per data bit) and halt. For training experiments of the
++	  SpacemiT_K3_DDR project.

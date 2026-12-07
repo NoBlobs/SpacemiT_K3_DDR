@@ -1,13 +1,21 @@
 diff --git a/drivers/ram/spacemit/k3/k3_ddr.c b/drivers/ram/spacemit/k3/k3_ddr.c
-index d150d61bc62..d9788675af5 100644
+index c0f5f03f323..d25b6dab42b 100644
 --- a/drivers/ram/spacemit/k3/k3_ddr.c
 +++ b/drivers/ram/spacemit/k3/k3_ddr.c
-@@ -117,10 +117,17 @@ static int k3_ddr_probe(struct udevice *dev)
+@@ -5,6 +5,7 @@
+ 
+ #include <binman_sym.h>
+ #include <dm.h>
++#include <hang.h>
+ #include <dm/device_compat.h>
+ #include <dm/ofnode.h>
+ #include <errno.h>
+@@ -108,6 +109,12 @@ static int k3_ddr_probe(struct udevice *dev)
  	      priv->ddr.profile->part_size_mb, priv->ddr.profile->ranks,
  	      priv->ddr.profile->device_width);
  
 +	if (IS_ENABLED(CONFIG_SPL_K3_DDR_FREE_QUICKBOOT)) {
-+		ret = k3_ddr_freeqb_check();
++		ret = k3_ddr_freeqb_check(&priv->ddr);
 +		if (ret)
 +			return ret;
 +	}
@@ -15,8 +23,23 @@ index d150d61bc62..d9788675af5 100644
  	ret = k3_ddr_lpddr5_init(&priv->ddr);
  	if (ret)
  		return ret;
- 
-+
- 	priv->info.base = 0x100000000ULL;
+@@ -116,6 +123,19 @@ static int k3_ddr_probe(struct udevice *dev)
  	priv->info.size = (phys_size_t)priv->ddr.profile->part_size_mb *
  			  K3_DDR_NUM_CHANNELS * SZ_1M;
+ 
++	if (IS_ENABLED(CONFIG_SPL_K3_DDR_FREE_VERIFY))
++		k3_ddr_free_verify(&priv->ddr, priv->info.size);
++
++	if (IS_ENABLED(CONFIG_SPL_K3_DDR_FREE_QUICKBOOT)) {
++		u32 bad = k3_ddr_memtest(0x102000000UL, priv->info.size);
++
++		if (bad) {
++			printf("FREE QB: memtest %u errors; halting\n", bad);
++			hang();
++		}
++		printf("FREE QB: memtest clean\n");
++	}
++
+ 	return 0;
+ }
+ 

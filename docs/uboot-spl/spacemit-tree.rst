@@ -10,7 +10,7 @@ branch (based on ``k3-br-v1.0.y``) of
 repository (``../u-boot_SpacemiT_K3``). ``make fsbl`` and
 ``tools/build_fsbl.sh`` still build it. The record is kept because the
 experiments cite it and because some hooks (plan B verification, read-eye
-scan, RdDQS probe, logging receiver) are not ported to mainline yet.
+scan, RdDQS probe, probe-firmware dumps) are not ported to mainline yet.
 For reference, ``U-Boot/u-boot-spacemit`` and ``U-Boot/u-boot-downstream``
 (+ ``u-boot-downstream-patches``) hold the SpacemiT tree and its 2022.10
 base.

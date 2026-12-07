@@ -1,9 +1,9 @@
 diff --git a/drivers/ram/spacemit/k3/k3_ddr_freeqb.c b/drivers/ram/spacemit/k3/k3_ddr_freeqb.c
 new file mode 100644
-index 00000000000..1739f74adef
+index 00000000000..3d99f97617a
 --- /dev/null
 +++ b/drivers/ram/spacemit/k3/k3_ddr_freeqb.c
-@@ -0,0 +1,346 @@
+@@ -0,0 +1,414 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * Host-assisted quickboot with the free PMU firmware (SpacemiT_K3_DDR
@@ -24,7 +24,11 @@ index 00000000000..1739f74adef
 +#include <linux/string.h>
 +#include <linux/types.h>
 +#include <errno.h>
++#include <malloc.h>
++#include <spi.h>
++#include <spi_flash.h>
 +#include <stdio.h>
++#include <u-boot/crc.h>
 +
 +#include "k3_ddr.h"
 +#include "k3_ddr_phypara.h"
@@ -46,9 +50,111 @@ index 00000000000..1739f74adef
 +#define MB_SequenceCtrl		0x010
 +#define MB_Quickboot		0x019
 +
-+extern const u8 k3_freeqb_envelope[], k3_freeqb_envelope_end[];
++/* envelope header (docsClean appendix-reference-envelope-*) */
++#define ENV_MAGIC		0x54524444	/* "DDRT" */
++#define ENV_CRC			0x04		/* zlib CRC-32 of [0x08, 0x9800) */
++#define ENV_CS_NUM		0x20
++#define ENV_DATA_RATE		0x24
 +
 +static u32 qb_ucclk[K3_DDR_NUM_CHANNELS];
++
++static u32 le32(const u8 *p)
++{
++	return p[0] | (p[1] << 8) | (p[2] << 16) | ((u32)p[3] << 24);
++}
++
++#if IS_ENABLED(CONFIG_SPL_K3_DDR_QB_SPI)
++/*
++ * Saved result in the SPI NOR flash. Read before DRAM exists, so one
++ * controller record (0x49a4 bytes) at a time goes to an SRAM buffer from
++ * the early malloc pool; the SPL only reads the flash.
++ */
++static struct spi_flash *qb_flash;
++static u8 *qb_rec;
++static int qb_rec_ch = -1;
++
++static int qb_read(u32 off, u32 len, void *buf)
++{
++	return spi_flash_read(qb_flash, CONFIG_SPL_K3_DDR_QB_SPI_OFFSET + off, len, buf);
++}
++
++static int qb_source_open(u8 *hdr)
++{
++	u8 chunk[512];
++	u32 off, len, crc = 0;
++	int ret;
++
++	qb_flash = spi_flash_probe(CONFIG_SF_DEFAULT_BUS, CONFIG_SF_DEFAULT_CS,
++				   CONFIG_SF_DEFAULT_SPEED, CONFIG_SF_DEFAULT_MODE);
++	if (!qb_flash) {
++		printf("QB envelope: SPI NOR probe failed\n");
++		return -ENODEV;
++	}
++	ret = qb_read(0, QB_ENV_HDR, hdr);
++	if (ret)
++		return ret;
++	for (off = 0x08; off < QB_ENV_SIZE; off += len) {
++		len = min_t(u32, sizeof(chunk), QB_ENV_SIZE - off);
++		ret = qb_read(off, len, chunk);
++		if (ret)
++			return ret;
++		crc = crc32(crc, chunk, len);
++	}
++	if (crc != le32(hdr + ENV_CRC)) {
++		printf("QB envelope: SPI %x CRC %08x, header says %08x\n",
++		       CONFIG_SPL_K3_DDR_QB_SPI_OFFSET, crc, le32(hdr + ENV_CRC));
++		return -EBADMSG;
++	}
++	qb_rec = malloc(QB_REC_SIZE);
++	if (!qb_rec)
++		return -ENOMEM;
++	printf("QB envelope: SPI NOR %s at %x, CRC %08x ok\n", qb_flash->name,
++	       CONFIG_SPL_K3_DDR_QB_SPI_OFFSET, crc);
++	return 0;
++}
++
++/* load the record of one controller; called first in k3_ddr_freeqb_pre_pmu() */
++static int qb_source_load(unsigned int ch)
++{
++	int ret;
++
++	if (qb_rec_ch == ch)
++		return 0;
++	ret = qb_read(QB_ENV_HDR + ch * QB_REC_SIZE, QB_REC_SIZE, qb_rec);
++	if (ret)
++		return ret;
++	qb_rec_ch = ch;
++	return 0;
++}
++
++static const u8 *rec(unsigned int ch)
++{
++	return qb_rec;
++}
++#else
++extern const u8 k3_freeqb_envelope[], k3_freeqb_envelope_end[];
++
++static int qb_source_open(u8 *hdr)
++{
++	if (k3_freeqb_envelope_end - k3_freeqb_envelope != QB_ENV_SIZE) {
++		printf("QB envelope: embedded size %ld invalid\n",
++		       (long)(k3_freeqb_envelope_end - k3_freeqb_envelope));
++		return -EINVAL;
++	}
++	memcpy(hdr, k3_freeqb_envelope, QB_ENV_HDR);
++	return 0;
++}
++
++static int qb_source_load(unsigned int ch)
++{
++	return 0;
++}
++
++static const u8 *rec(unsigned int ch)
++{
++	return k3_freeqb_envelope + QB_ENV_HDR + ch * QB_REC_SIZE;
++}
++#endif
 +
 +static inline void pw(struct k3_ddr *ddr, unsigned int ch, u32 csr, u16 v)
 +{
@@ -58,11 +164,6 @@ index 00000000000..1739f74adef
 +static inline u16 pr(struct k3_ddr *ddr, unsigned int ch, u32 csr)
 +{
 +	return readl(ddr->phy[ch] + csr * sizeof(u32)) & 0xffff;
-+}
-+
-+static const u8 *rec(unsigned int ch)
-+{
-+	return k3_freeqb_envelope + QB_ENV_HDR + ch * QB_REC_SIZE;
 +}
 +
 +static u16 rec_phypara(unsigned int ch, unsigned int k)
@@ -213,26 +314,37 @@ index 00000000000..1739f74adef
 +	pw(ddr, ch, 0x2f052, 0);
 +}
 +
-+int k3_ddr_freeqb_check(void)
++int k3_ddr_freeqb_check(struct k3_ddr *ddr)
 +{
-+	const u8 *e = k3_freeqb_envelope;
-+	u32 magic = e[0] | (e[1] << 8) | (e[2] << 16) | (e[3] << 24);
++	u8 hdr[QB_ENV_HDR];
++	int ret;
 +
-+	if (k3_freeqb_envelope_end - k3_freeqb_envelope != QB_ENV_SIZE ||
-+	    magic != 0x54524444) {
-+		printf("QB envelope: size %ld magic %08x invalid\n",
-+		       (long)(k3_freeqb_envelope_end - k3_freeqb_envelope), magic);
++	ret = qb_source_open(hdr);
++	if (ret) {
++		printf("QB envelope: unusable (%d)\n", ret);
++		return ret;
++	}
++	if (le32(hdr) != ENV_MAGIC) {
++		printf("QB envelope: magic %08x invalid\n", le32(hdr));
 +		return -EINVAL;
 +	}
++	if (le32(hdr + ENV_CS_NUM) != ddr->profile->ranks) {
++		printf("QB envelope: %u ranks, part %s has %u\n", le32(hdr + ENV_CS_NUM),
++		       ddr->profile->part_number, ddr->profile->ranks);
++		return -EINVAL;
++	}
++	printf("QB envelope: %u ranks, %u MT/s\n", le32(hdr + ENV_CS_NUM),
++	       le32(hdr + ENV_DATA_RATE));
 +	return 0;
 +}
 +
 +/* After the pre-training table and the firmware DMEM image: message block, Pass 1-3. */
-+void k3_ddr_freeqb_pre_pmu(struct k3_ddr *ddr, unsigned int ch)
++int k3_ddr_freeqb_pre_pmu(struct k3_ddr *ddr, unsigned int ch)
 +{
-+	const u8 *m = rec(ch);
++	const u8 *m;
 +	u8 msg[QB_MSG_SIZE];
 +	unsigned int i;
++	int ret;
 +	/* trained values copied into the MR shadows (init_snps_ddrc_quick()) */
 +	static const u8 mr_from[][2] = {
 +		{ 0x06e, 0x033 }, { 0x06f, 0x034 }, { 0x070, 0x04e }, { 0x071, 0x04f },	/* MR12 */
@@ -241,6 +353,13 @@ index 00000000000..1739f74adef
 +		{ 0x09a, 0x0d1 }, { 0x09b, 0x0d6 }, { 0x09c, 0x0db }, { 0x09d, 0x0e0 },	/* MR24 */
 +		{ 0x0ae, 0x0d2 }, { 0x0af, 0x0d7 }, { 0x0b0, 0x0dc }, { 0x0b1, 0x0e1 },	/* MR30 */
 +	};
++
++	ret = qb_source_load(ch);
++	if (ret) {
++		printf("PMU%u QB record read failed: %d\n", ch, ret);
++		return ret;
++	}
++	m = rec(ch);
 +
 +	pw(ddr, ch, PHY_MUX_SEL, 0);
 +	memcpy(msg, m, QB_MSG_SIZE);
@@ -262,6 +381,7 @@ index 00000000000..1739f74adef
 +	pw(ddr, ch, 0x20090, 1);
 +	pw(ddr, ch, 0x20060, 3);
 +	pw(ddr, ch, 0xc0086, 1);
++	return 0;
 +}
 +
 +/* After the PMU halted: Pass 3 again, 0x90808/13, ACSM image, mission mode. */
@@ -297,56 +417,4 @@ index 00000000000..1739f74adef
 +	pw(ddr, ch, 0xd00e7, 0x0600);
 +	pw(ddr, ch, PHY_UCCLK, 0x0002);
 +	pw(ddr, ch, PHY_MUX_SEL, 0x0001);
-+}
-+
-+/*
-+ * Memory check of experiments 011-019: 64 KiB blocks every 256 MiB over the
-+ * whole part, address pattern and its inverse; errors per block and per bit.
-+ */
-+u32 k3_ddr_freeqb_memtest(unsigned long base, unsigned long total)
-+{
-+	unsigned long a, step = 256UL << 20;
-+	u32 blk = 64 << 10, o, pass, nblk, b, bad = 0, shown = 0, v, v2, e, x, unstable = 0;
-+	u32 bitcnt[32] = { 0 }, blkbad[64] = { 0 };
-+
-+	nblk = total / step;
-+	if (nblk > 64)
-+		nblk = 64;
-+	printf("QB memtest: %lu MiB, %u blocks of %u KiB every %lu MiB\n",
-+	       total >> 20, nblk, blk >> 10, step >> 20);
-+	for (pass = 0; pass < 2; pass++) {
-+		for (b = 0; b < nblk; b++)
-+			for (a = base + b * step, o = 0; o < blk; o += 4) {
-+				e = (u32)(a + o);
-+				writel(pass ? ~e : e, (void *)(a + o));
-+			}
-+		for (b = 0; b < nblk; b++)
-+			for (a = base + b * step, o = 0; o < blk; o += 4) {
-+				e = (u32)(a + o);
-+				e = pass ? ~e : e;
-+				v = readl((void *)(a + o));
-+				if (v == e)
-+					continue;
-+				v2 = readl((void *)(a + o));
-+				if (v2 != v)
-+					unstable++;
-+				bad++;
-+				blkbad[b]++;
-+				for (x = v ^ e; x; x &= x - 1)
-+					bitcnt[__builtin_ctz(x)]++;
-+				if (shown++ < 24)
-+					printf("QB memtest: %lx read %08x want %08x reread %08x\n",
-+					       a + o, v, e, v2);
-+			}
-+	}
-+	printf("QB memtest: %u errors in %u words, %u unstable on re-read\n", bad,
-+	       2 * nblk * (blk / 4), unstable);
-+	printf("QB memtest: errors per block:");
-+	for (b = 0; b < nblk; b++)
-+		printf(" %u", blkbad[b]);
-+	printf("\nQB memtest: errors per data bit:");
-+	for (b = 0; b < 32; b++)
-+		printf(" %u", bitcnt[b]);
-+	printf("\n");
-+	return bad;
 +}

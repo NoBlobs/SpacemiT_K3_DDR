@@ -1,0 +1,59 @@
+diff --git a/drivers/ram/spacemit/k3/k3_ddr_phy.c b/drivers/ram/spacemit/k3/k3_ddr_phy.c
+index 81df5cb0db6..fc155b530d1 100644
+--- a/drivers/ram/spacemit/k3/k3_ddr_phy.c
++++ b/drivers/ram/spacemit/k3/k3_ddr_phy.c
+@@ -6,6 +6,8 @@
+ #include <asm/io.h>
+ #include <errno.h>
+ #include <linux/iopoll.h>
++#include <stdio.h>
++#include <time.h>
+ 
+ #include "k3_ddr.h"
+ 
+@@ -16,6 +18,7 @@
+ #define  K3_PHY_UCT_EMPTY		BIT(0)
+ #define K3_PHY_DCT_WRITE_PROT		0xd0031
+ #define K3_PHY_UCT_WRITE_ONLY_SHADOW	0xd0032
++#define K3_PHY_UCT_DATA_WRITE_ONLY_SHADOW	0xd0034
+ 
+ #define K3_PHY_MSG_STREAM		0x08
+ #define K3_PHY_MSG_COMPLETE		0x07
+@@ -137,6 +140,8 @@ int k3_ddr_phy_wait_training(struct k3_ddr *ddr, unsigned int channel)
+ 
+ 		message = k3_phy_read(ddr, channel, K3_PHY_UCT_WRITE_ONLY_SHADOW);
+ 		message_id = message & 0xff;
++		if (IS_ENABLED(CONFIG_SPL_K3_DDR_PMU_MBOX_LOG))
++			printf("PMU%u M %02x @%lu\n", channel, message, timer_get_us());
+ 
+ 		ret = k3_phy_ack_message(ddr, channel);
+ 		if (ret)
+@@ -150,6 +155,10 @@ int k3_ddr_phy_wait_training(struct k3_ddr *ddr, unsigned int channel)
+ 			return ret;
+ 
+ 		count = k3_phy_read(ddr, channel, K3_PHY_UCT_WRITE_ONLY_SHADOW);
++		if (IS_ENABLED(CONFIG_SPL_K3_DDR_PMU_MBOX_LOG))
++			printf("PMU%u S %04x %u:", channel,
++			       k3_phy_read(ddr, channel, K3_PHY_UCT_DATA_WRITE_ONLY_SHADOW),
++			       count);
+ 
+ 		ret = k3_phy_ack_message(ddr, channel);
+ 		if (ret)
+@@ -160,10 +169,17 @@ int k3_ddr_phy_wait_training(struct k3_ddr *ddr, unsigned int channel)
+ 			if (ret)
+ 				return ret;
+ 
++			if (IS_ENABLED(CONFIG_SPL_K3_DDR_PMU_MBOX_LOG))
++				printf(" %04x%04x",
++				       k3_phy_read(ddr, channel, K3_PHY_UCT_DATA_WRITE_ONLY_SHADOW),
++				       k3_phy_read(ddr, channel, K3_PHY_UCT_WRITE_ONLY_SHADOW));
++
+ 			ret = k3_phy_ack_message(ddr, channel);
+ 			if (ret)
+ 				return ret;
+ 		}
++		if (IS_ENABLED(CONFIG_SPL_K3_DDR_PMU_MBOX_LOG))
++			printf(" @%lu\n", timer_get_us());
+ 	} while (message_id != K3_PHY_MSG_COMPLETE && message_id != K3_PHY_MSG_ERROR);
+ 
+ 	return message_id == K3_PHY_MSG_COMPLETE ? 0 : -EIO;
