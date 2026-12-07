@@ -131,6 +131,104 @@ static inline void acsm_pack_burst_1d_rdc(unsigned int cs, uint16_t out[10][4])
 }
 
 /*
+ * WrLvl 3-command DES/NOP sync burst (docsClean/07 2574eaf), 12 slots at
+ * DfiFreqRatio = 4: slots 0, 6, 8 set, all others 0. cs = 1 or 2.
+ */
+#define ACSM_WRLVL_SYNC_SLOTS	12u
+
+static inline void acsm_pack_wrlvl_sync(unsigned int cs, uint16_t out[ACSM_WRLVL_SYNC_SLOTS][4])
+{
+	uint16_t hi = (uint16_t)((cs & 3u) << 14), s3 = cs == 2u ? 0x0010u : 0u;
+	unsigned int e, k;
+
+	for (e = 0; e < ACSM_WRLVL_SYNC_SLOTS; e++)
+		for (k = 0; k < 4; k++)
+			out[e][k] = 0;
+	out[0][0] = hi;
+	out[0][1] = 0x4000u;
+	out[0][2] = 0x0001u;
+	out[0][3] = s3;
+	out[6][3] = 0x2b00u;
+	out[8][0] = hi;
+	out[8][2] = 0x0001u;
+	out[8][3] = s3;
+}
+
+/*
+ * WrLvl Part A (30 slots) and Part B (378 slots) bursts at DfiFreqRatio = 4
+ * (docsClean/07 2137261), one slot at a time (Part B is too large for a
+ * DMEM buffer). Reading of the listing: a slot given by one word only
+ * carries it in S0 (MRW groups) or S3 (the rest); S1 = S2 = 0 unless given;
+ * Part B S3 defaults to 0x0400 on even and 0 on odd slots; slots 353..375
+ * are default NOPs (question AH1).
+ */
+#define ACSM_WRLVL_A_SLOTS	30u
+#define ACSM_WRLVL_B_SLOTS	378u
+
+static inline void acsm_wrlvl_a_slot(unsigned int e, unsigned int cs, uint16_t o[4])
+{
+	o[0] = o[1] = o[2] = o[3] = 0;
+	switch (e) {
+	case 4: o[1] = 0x4000u; o[3] = 0x0400u; break;
+	case 6: case 16: case 20: o[3] = 0x0400u; break;
+	case 8: o[3] = 0x5f00u; break;
+	case 9: o[3] = 0x1000u; break;
+	case 10: o[0] = 0x0001u; o[1] = 0x0003u; o[3] = 0x0400u; break;
+	case 12: case 22: o[3] = 0x6f00u; break;
+	case 13: o[3] = 0x0800u; break;
+	case 14: o[3] = 0x1e80u; break;
+	case 18: o[3] = 0x0500u; break;
+	default: break;
+	}
+	if (cs == 2u && (e == 4 || e == 6 || e == 14 || e == 20 || e == 24))
+		o[3] |= 0x0010u;
+}
+
+static inline void acsm_wrlvl_b_slot(unsigned int e, unsigned int cs, uint16_t o[4])
+{
+	static const uint16_t mrw[4] = { 0x6c58u, 0x52a5u, 0x6448u, 0x2448u };
+	static const uint16_t s3_98[8] = { 0x7f00, 0x2400, 0x7e00, 0x0400,
+					   0x0400, 0x0000, 0x0500, 0x0000 };
+	int r1 = cs == 2u, csbit = 0;
+
+	o[0] = o[1] = o[2] = 0;
+	o[3] = (e & 1u) ? 0 : 0x0400u;
+	if (e == 0 || e == 250 || e == 376) {
+		o[3] = 0x7f00u;
+	} else if (e == 1 || e == 251 || e == 377) {
+		o[3] = 0x2400u;
+	} else if (e >= 27 && e <= 90) {
+		o[0] = mrw[(e - 27) / 16];
+		csbit = e <= 74;
+	} else if (e >= 98 && e <= 105) {
+		o[3] = s3_98[e - 98];
+	} else if (e >= 106 && e <= 233) {
+		o[1] = ((e - 106) & 8u) ? 0x1000u : 0x2000u;
+		csbit = 1;
+	} else if (e >= 234 && e <= 249) {
+		switch (e) {
+		case 236: o[3] = 0x4f00u; break;
+		case 237: o[3] = 0x1400u; break;
+		case 238: o[0] = 0x0081u; o[1] = 0x0003u; break;
+		case 240: case 244: o[3] = 0x6f00u; break;
+		case 241: case 245: o[3] = 0x0800u; break;
+		case 242: o[1] = 0x0003u; break;
+		case 246: o[3] = 0x0480u; break;
+		default: break;
+		}
+	} else if (e >= 305 && e <= 352) {
+		o[0] = mrw[(e - 305) / 16];
+		csbit = 1;
+	}
+	if (r1) {
+		if ((o[0] & 0xc000u) == 0x4000u)
+			o[0] = (uint16_t)((o[0] & 0x3fffu) | 0x8000u);
+		if (csbit)
+			o[3] |= 0x0010u;
+	}
+}
+
+/*
  * RxEn mode 0 slot-0 bursts (docsClean/07 e56f1e7). phase 1: 34 slots
  * (0..33); phase 2: 36 slots (0..35, RDC #3/#4 one slot later). Rank 0 is
  * cs = 1 (S0 0x40xx); rank 1 is cs = 2 (S0 0x80xx) with S3 |= 0x0010 on
@@ -205,6 +303,11 @@ int acsm_mrw_burst(uint8_t ps, uint8_t shift, unsigned int cs,
 unsigned int acsm_load_burst_p0(uint8_t ps, unsigned int cs);
 unsigned int acsm_load_burst_1d_rdc(unsigned int cs);
 unsigned int acsm_load_burst_1d_rdc_ps(uint8_t ps, unsigned int cs);
+unsigned int acsm_load_slots(uint8_t ps, uint16_t start_slot, const uint16_t *w,
+			     unsigned int nslots);
+unsigned int acsm_load_gen(uint8_t ps, uint16_t start_slot, unsigned int nslots,
+			   void (*gen)(unsigned int, unsigned int, uint16_t *),
+			   unsigned int cs);
 unsigned int acsm_load_rxen_burst(uint8_t ps, int phase2, unsigned int cs,
 				  unsigned int *nslots);
 

@@ -97,7 +97,7 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 
 	for (r = 0; r < 2; r++) {
 		uint16_t aa[4], p1[4], p2[4], p3[4], cm[4];
-		uint32_t b7b8 = 0;
+		uint32_t b7b8 = 0, b7b8_1 = 0;
 		uint8_t hist[4] = { 0xff, 0xff, 0xff, 0xff };
 		unsigned int done = 0, bad;
 
@@ -154,9 +154,12 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 		for (pass = 0; pass < 40 && done != 0xfu; pass++) {
 			if (acsm_run_oneshot(ps, 0, (uint16_t)(n2 - 1u), 0, shift, &polls))
 				goto acsm_fail;
-			if (pass < 16)
+			if (pass < 16) {
 				b7b8 |= (uint32_t)(csr_rd(DB_CSR(pb, 0, 0, 0xb7)) != 0) << pass |
 					(uint32_t)(csr_rd(DB_CSR(pb, 0, 0, 0xb8)) != 0) << (16 + pass);
+				b7b8_1 |= (uint32_t)(csr_rd(DB_CSR(pb, 1, 0, 0xb7)) != 0) << pass |
+					  (uint32_t)(csr_rd(DB_CSR(pb, 1, 0, 0xb8)) != 0) << (16 + pass);
+			}
 			for (d = 0; d < 4; d++) {
 				if (done & (1u << d))
 					continue;
@@ -201,8 +204,8 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 		 * the commit; tag 0x390 | rank: dbyte 0 phase-1 aa, b7/b8 != 0 per
 		 * phase-2 pass (bits 0..15 / 16..31), phase-1 aa of dbytes 1..3
 		 */
-		log_words(0, LOG_ID_ASSERT, 5, 0x390u | r, p1[0], b7b8,
-			  ((uint32_t)p1[1] << 16) | p1[2], p1[3]);
+		log_words(0, LOG_ID_ASSERT, 6, 0x390u | r, p1[0], b7b8,
+			  ((uint32_t)p1[1] << 16) | p1[2], p1[3], b7b8_1);
 		log_words(0, LOG_ID_ASSERT, 11, 0x380u | r, (pass << 16) | done,
 			  (uint32_t)hist[0] | ((uint32_t)hist[1] << 8) |
 			  ((uint32_t)hist[2] << 16) | ((uint32_t)hist[3] << 24),

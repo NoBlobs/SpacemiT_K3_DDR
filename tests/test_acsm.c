@@ -76,5 +76,60 @@ int main(void)
 		CHECK(rb[12][3] == 0x2e00u && rb[30][0] == 0x807cu && rb[34][0] == 0x8000u);
 	}
 
+	{
+		uint16_t sb[ACSM_WRLVL_SYNC_SLOTS][4];
+
+		/* docsClean/07 2574eaf WrLvl sync burst */
+		acsm_pack_wrlvl_sync(1, sb);
+		CHECK(sb[0][0] == 0x4000u && sb[0][1] == 0x4000u && sb[0][2] == 1u && sb[0][3] == 0);
+		CHECK(sb[6][3] == 0x2b00u && sb[8][0] == 0x4000u && sb[8][1] == 0 && sb[8][2] == 1u);
+		CHECK(sb[1][0] == 0 && sb[11][3] == 0);
+		acsm_pack_wrlvl_sync(2, sb);
+		CHECK(sb[0][0] == 0x8000u && sb[0][3] == 0x0010u && sb[8][0] == 0x8000u && sb[8][3] == 0x0010u);
+		CHECK(sb[6][0] == 0 && sb[6][3] == 0x2b00u);
+	}
+
+	{
+		uint16_t o[4];
+
+		/* docsClean/07 2137261 WrLvl Part A / Part B */
+		acsm_wrlvl_a_slot(10, 1, o);
+		CHECK(o[0] == 0x0001u && o[1] == 0x0003u && o[2] == 0 && o[3] == 0x0400u);
+		acsm_wrlvl_a_slot(4, 2, o);
+		CHECK(o[1] == 0x4000u && o[3] == 0x0410u);
+		acsm_wrlvl_a_slot(24, 2, o);
+		CHECK(o[3] == 0x0010u);
+		acsm_wrlvl_a_slot(14, 1, o);
+		CHECK(o[3] == 0x1e80u);
+		acsm_wrlvl_b_slot(0, 1, o);
+		CHECK(o[3] == 0x7f00u);
+		acsm_wrlvl_b_slot(2, 1, o);
+		CHECK(o[0] == 0 && o[3] == 0x0400u);
+		acsm_wrlvl_b_slot(27, 1, o);
+		CHECK(o[0] == 0x6c58u && o[3] == 0);
+		acsm_wrlvl_b_slot(27, 2, o);
+		CHECK(o[0] == 0xac58u && o[3] == 0x0010u);
+		acsm_wrlvl_b_slot(75, 2, o);
+		CHECK(o[0] == 0x2448u && o[3] == 0);
+		acsm_wrlvl_b_slot(100, 1, o);
+		CHECK(o[3] == 0x7e00u);
+		acsm_wrlvl_b_slot(106, 2, o);
+		CHECK(o[1] == 0x2000u && o[3] == 0x0410u);
+		acsm_wrlvl_b_slot(114, 1, o);
+		CHECK(o[1] == 0x1000u && o[3] == 0x0400u);
+		acsm_wrlvl_b_slot(238, 1, o);
+		CHECK(o[0] == 0x0081u && o[1] == 0x0003u && o[3] == 0x0400u);
+		acsm_wrlvl_b_slot(242, 1, o);
+		CHECK(o[0] == 0 && o[1] == 0x0003u && o[3] == 0x0400u);
+		acsm_wrlvl_b_slot(246, 1, o);
+		CHECK(o[3] == 0x0480u);
+		acsm_wrlvl_b_slot(340, 2, o);
+		CHECK(o[0] == 0xa448u);
+		acsm_wrlvl_b_slot(353, 1, o);
+		CHECK(o[0] == 0 && o[3] == 0);
+		acsm_wrlvl_b_slot(377, 1, o);
+		CHECK(o[3] == 0x2400u);
+	}
+
 	CHECK_DONE("test_acsm");
 }	

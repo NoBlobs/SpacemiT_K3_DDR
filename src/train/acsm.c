@@ -176,3 +176,49 @@ unsigned int acsm_load_rxen_burst(uint8_t ps, int phase2, unsigned int cs,
 	*nslots = n;
 	return acsm_write_verified(ps, 0, &buf[0][0], 4u * n);
 }
+
+unsigned int acsm_load_slots(uint8_t ps, uint16_t start_slot, const uint16_t *w,
+			     unsigned int nslots)
+{
+	return acsm_write_verified(ps, start_slot, w, 4u * nslots);
+}
+
+/* the gated, verified SRAM write, one generated slot at a time */
+unsigned int acsm_load_gen(uint8_t ps, uint16_t start_slot, unsigned int nslots,
+			   void (*gen)(unsigned int, unsigned int, uint16_t *),
+			   unsigned int cs)
+{
+	uint16_t s37 = csr_rd(0x20037u);
+	uint16_t s41 = csr_rd(0x20041u + ps), s2a = csr_rd(0x2002au);
+	unsigned int e, k, t, bad = 0;
+
+	csr_wr(0x20041u + ps, 0);
+	csr_wr(0x2002au, 0);
+	csr_wr(0x20037u, (uint16_t)(s37 | (1u << 6)));
+	for (t = 0; t < 4; t++) {
+		uint32_t a = ACSM_SRAM_ARC + 8u * start_slot;
+
+		if (t)
+			timer_delay_ticks(400000);
+		bad = 0;
+		for (e = 0; e < nslots; e++) {
+			uint16_t o[4];
+
+			gen(e, cs, o);
+			for (k = 0; k < 4; k++, a += 2u) {
+				wr16(a, o[k]);
+				if (rd16(a) != o[k]) {
+					if (!bad && t == 3)
+						log_words(0, LOG_ID_ASSERT, 4, start_slot, e, k, o[k]);
+					bad++;
+				}
+			}
+		}
+		if (!bad)
+			break;
+	}
+	csr_wr(0x20037u, (uint16_t)(s37 & ~(1u << 6)));
+	csr_wr(0x2002au, s2a);
+	csr_wr(0x20041u + ps, s41);
+	return bad;
+}

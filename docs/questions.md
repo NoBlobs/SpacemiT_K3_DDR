@@ -9,10 +9,10 @@ and cites them.
 
 This file keeps **only the questions still open**. Answered questions
 (Q1–Q7, F, G, H, J, K, L, M, N, O, P, R, S, T, U, V, W, X, Y, Z, AA1,
-AB1–AB4, AC1–AC6, AD1–AD4, AE1, AE2, AF1–AF5, AG1–AG4, R1 with the 4800 MT/s envelope) are in
+AB1–AB4, AC1–AC6, AD1–AD4, AE1, AE2, AF1–AF5, AG1–AG4, AH1, AH2, AI1, AI2, R1 with the 4800 MT/s envelope) are in
 `docsClean/` and in the git history of this file (last full version:
 `git show 983586a:docs/questions.md`). docsClean was last read at
-`e56f1e7` (2026-12-07).
+`2505e39` (2026-12-07).
 
 Notation: PHY CSR indices are host DPHY word indices (ARC address
 `0x90000000 + 2*index`); `0x01<d><l><off>` is dbyte `d`, lane `l`, offset
@@ -23,38 +23,44 @@ Notation: PHY CSR indices are host DPHY word indices (ARC address
 
 | Id | Topic | Blocks | Status |
 |---|---|---|---|
-| **AH1** | WrLvl complete register sequence (bursts, MR18, commit) | WrLvl, and RxEn after it (plan A) | new, experiment 038 |
-| **AH2** | Does RxEn mode 0 need WrLvl first? | RxEn (plan A) | new, experiment 038 |
+| **AJ1** | WrLvl Part A runs away on 3 of 4 units; Part B `b7 = 0x10` constant | WrLvl (plan A) | new, experiment 040 `r87` |
+| **AJ2** | RdDQS one-shot still 243 polls after the broadcast restore | RdDQS (plan A) | new, experiment 040 `r87` |
 
 ---
 
-### AH1 — WrLvl: complete register sequence
+### AJ1 — WrLvl after `2505e39` (experiment 040 `r87`)
 
-docsClean/07 "WrLvl (`SequenceCtrl[1]`, per rank)" gives the pre-table setup,
-the 19-entry table and the sweep, but not, as RxEn mode 0 now does:
+With the DQ-feedback routing, the Part B arming and the broadcast restore
+of `2505e39`, per unit in the order ChA R0, ChA R1, ChB R0, ChB R1 (the
+19-entry table, then `0x02007a = 0` / `0xf0`, `0x02007e = 0`,
+`0x01<d>fb5 = 0` on the other channel; MRW `MR18 | 0x48` with `cs = rank`):
 
-1. the SRAM halfwords (`S0..S3`) of the 3-command `DES/NOP` sync burst
-   ("`flags = 0x41 << 19`, `cycles = 4`, `cs = rank_mask`" …) and of the
-   burst fired at each sweep step (slots, start/end `0x020022/23`,
-   `0x020027`), for rank 0 and rank 1 at `DfiFreqRatio = 4`;
-2. the DRAM side: which MRs enable and disable WCK2CK leveling (`MR18`
-   `OP[6]`?) and when, per rank or broadcast;
-3. the sweep: the start value written to `0x01<d>f2a/2b`, the
-   "normalizes modulo `DfiFreqRatio << 6`" step, the exact iteration (fine
-   and coarse fields, 11 iterations, `coarse += 2`), what `b7` (lane 0)
-   reads before and after the edge (as given for RxEn phase 2: `b7 + b8`
-   per step and the expected sequence), and where the result is committed
-   (`0x01<d>02a + r`? `0x01<d>00c/00d`? the `- 0x20`);
-4. the per-rank order with RxEn, and which state WrLvl leaves for RxEn
-   (`0x020042`, `0x020044`, `0x02003d/3e`, `0x02003f`, `MR18`).
+- Part A, `0x01<d>0aa` after the 9-burst one-shot / at the end:
+  ChA R0 `0x2408` / `0x503f`; **ChA R1 `0x1c38`, `0x1c18` / `0x2000`,
+  `0x1c1a`** (tracks); ChB R0 and R1 `0x2408` / `0x503f`.
+- Part B: `b7 = 0x0010`, `b8 = 0` on every step, every active dbyte.
+- RxEn afterwards trains all four dbytes (6 of 8 in the `E1` range).
 
-### AH2 — Is WrLvl a precondition of RxEn mode 0?
+1. Only the second unit (ChA R1) tracks. What state must be set before
+   Part A that ChA R0 lacks and ChA R1 inherits from the first unit's
+   Part B arming (`0x01f0b9/ba = 0xffff`, `0x01ffbe/bf = 0`,
+   `0x01<d>fb5 = 1`) or Part B burst (`MR18 = 0xc8` / `0x80` on the
+   rank)? Why do ChB R0/R1 run away again?
+2. Is the channel selected for the MRW and the bursts only by
+   `0x02007a = 0`/`0xf0`, or also by `0x02007e`, `0x020072/73`, or the
+   `cs` field? Are the per-rank `MR18 | 0x48` writes sent to one channel
+   at a time?
+3. Part B: what does `b7 = 0x0010`, `b8 = 0` (constant) mean — 16 failing
+   beats and no compared passing beat? Which `b7`/`b8` values does the
+   reference read in the `0` and `1` phases?
 
-With `SequenceCtrl = 0x100d` (DevInit + LPCA + RxEn + RdDQS, no WrLvl), cold,
-the documented phase-1/2 bursts (experiment 038 `r83`): dbytes 0, 2, 3 read
-`b7 != 0`, `b8 = 0` on all 40 phase-2 passes (no beat matches) and dbyte 1
-reads `b7 = 0` from the first pass; phase 1 leaves `aa = 0x0c21` (dbyte 1:
-`0x001f`). Does RxEn mode 0 find the preamble only after WrLvl (WCK2CK
-aligned), or should it work in a `0x100d` run? Which of the listed
-reference values (`b7`/`b8` alternating, three zeros at pass 12) were taken
-with WrLvl enabled?
+### AJ2 — RdDQS one-shot still 243 polls (experiment 040 `r87`)
+
+With the broadcast restore of the 15 CSRs (`0x02f057`, `0x01f093`,
+`0x01f005`, `0x01f097`, `0x01f08b`, `0x01f095`, `0x02f03d/3e/3f/37/2a/41/74`,
+`0x07f011`) and the routing teardown (`0x01f00b/005 = 0`, `0x01f094 = 0`,
+`0x01f00a = 1`, `0x01f089/8a/8c/8d = 0`), the 10-slot 1D RDC one-shot at
+entry 200 still takes 243 polls (18 without WrLvl). What else does WrLvl
+or RxEn leave that lengthens the one-shot (`0x01f0b9/ba = 0xffff` from
+the Part B arming? the DRAM `MR18 = 0x80` written at the end of the Part B
+burst?), and what restores it?
