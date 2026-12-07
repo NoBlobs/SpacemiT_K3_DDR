@@ -19,6 +19,7 @@ struct train_ctx {
 enum train_status { TRAIN_OK = 0, TRAIN_FAIL, TRAIN_NOT_IMPLEMENTED, TRAIN_PARTIAL };
 
 enum train_status stage_devinit(struct train_ctx *c);
+void devinit_epilogue(void);
 enum train_status stage_wrlvl(struct train_ctx *c);
 enum train_status stage_rxen(struct train_ctx *c);
 enum train_status stage_rddqs(struct train_ctx *c);

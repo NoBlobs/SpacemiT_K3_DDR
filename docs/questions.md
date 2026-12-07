@@ -9,103 +9,104 @@ and cites them.
 
 This file keeps **only the questions still open**. Answered questions
 (Q1–Q7, F, G, H, J, K, L, M, N, O, P, R, S, T, U, V, W, X, Y, Z, AA1,
-AB1–AB4, AC1, AC2, AC5, AD1–AD4, R1 with the 4800 MT/s envelope) are in
+AB1–AB4, AC1–AC6, AD1–AD4, AE1, AE2, R1 with the 4800 MT/s envelope) are in
 `docsClean/` and in the git history of this file (last full version:
 `git show 983586a:docs/questions.md`). docsClean was last read at
-`fec7e62` (2026-12-07).
+`34dc559` (2026-12-07).
 
 Notation: PHY CSR indices are host DPHY word indices (ARC address
 `0x90000000 + 2*index`); `0x01<d><l><off>` is dbyte `d`, lane `l`, offset
-`off` of group `0x01`. "DevInit" is `SequenceCtrl[0]`, "LPCA" is
-`SequenceCtrl[12]`. Experiments are `logsRefs/NNN-*/readme.md`.
+`off` of group `0x01`. "DevInit" is `SequenceCtrl[0]`. Experiments are
+`logsRefs/NNN-*/readme.md`.
 
-## Summary (priority order)
+## Summary
 
 | Id | Topic | Blocks | Status |
 |---|---|---|---|
-| **AE1** | `0x01<d>00f` during the training stages: `0x1004` or `0x1006` | every compare stage (plan A) | new, inconsistency |
-| **AE2** | `0x020011` during the training stages: `0x006f` or `0x000f` | every compare stage (plan A) | new, inconsistency |
-| AC4 | Nominal write-path values without WrLvl; write forwarding | plan B | open (2 parts) |
-| AC3 | Which CSRs a full training changes | plan B | open (reduced) |
-| AC6 | The message-block write window with `0xc0080 = 3` | confirmation | open (reduced) |
+| **AF1** | Where DevInit writes `0x01<d>00c/00d = 0x001e` | WrLvl start state (plan A) | new |
+| **AF2** | Step 3.6 per-rank latch vs the new `0x01<d>00f` lifecycle | every compare stage (plan A) | new, inconsistency |
+| **AF3** | Which writes moved from Step 6.3 to the global post-training epilogue | stage state (plan A) | new |
+| AF4 | RdDQS companion CSRs `0x01<d>015/016` | RdDQS commit | new |
+| **AF5** | `b7`/`b8` read as counters summing to 180, not `0x0200`/`0x0400` | compare evaluation (plan A) | new, experiment 037 |
 
 ---
 
-## 1. Inconsistencies in the training preconditions (plan A)
+### AF1 — `0x01<d>00c/00d = 0x001e` in DevInit
 
-`d9daa53` and `fec7e62` give the live register state before the first
-RdDQS burst. Two of those values differ from what docsClean says DevInit
-leaves, and our firmware follows the DevInit description. Since a wrong
-value here may again keep the compare from working, please state which one
-holds at the start of WrLvl, RxEn, RdDQS and WrDq, and who writes it.
+`34dc559` says DevInit sets `0x01<d>00c/00d = 0x001e` (WrLvl then moves
+them to `~0x009a`), and that they reset to `0`. The DevInit step list in
+docsClean/06 and docsClean/07 does not contain this write, and our
+DevInit does not write them (experiment 013 found `0x0000` after a
+quickboot without Pass 1).
 
-### AE1 — `0x01<d>00f`: `0x1004` or `0x1006`?
+1. In which DevInit step (and under which condition: `Quickboot`,
+   `MsgMisc`, `DfiFreqRatio`) are they written, and in which order relative
+   to the neighbouring writes?
+2. Broadcast (`0x01f00c/00d`) or per dbyte? Is `0x001e` fixed at 6400 and
+   4800 MT/s, or derived from a message field?
+3. Are other group-`0x01` delay CSRs (`0x01<d>02a/02b`, `0x01<d><l>26..29`,
+   `0x01<d>020/021`) given a starting value in DevInit or LPCA, or are they
+   `0` until their stage?
 
-- docsClean/07 (DevInit Step 3.5/3.6 lifecycle): the host table writes
-  `0x1086`, Step 3.5 makes it `0x1006`, **Step 3.6 leaves `0x1004`**, the
-  host post-training table writes `0x1089`. Our DevInit ends with `0x1004`
-  (confirmed in the earlier answer N1).
-- docsClean/07 (RdDQS preconditions, `d9daa53`): `CSR[0x01000f] = 0x1006`
-  "during training, before host post-training sets `0x1089`".
+### AF2 — Step 3.6 per-rank latch vs the `0x01<d>00f` lifecycle
 
-1. Which value does `0x01<d>00f` hold when the training stages run?
-2. If `0x1006`: which stage or step writes it back after Step 3.6, and is
-   it written for every dbyte (`0x01<d>00f`, `d = 0..3`) or only dbyte 0?
+`34dc559` says `0x01<d>00f` holds **`0x1006`** at the end of DevInit and
+through WrLvl, RxEn, RdDQS and WrDq, because each calibration pulse reads
+`old_0f = 0x1006`, writes `0x1005` and restores `old_0f & ~1 = 0x1006`.
 
-### AE2 — `0x020011`: `0x006f` or `0x000f`?
+The per-rank latch in the same chapter (docsClean/07, Step 3.6, "Latch the
+per-rank calibration result", items 2 and 4) still reads:
 
-- docsClean/06 and the answers K2/M1: in a full training with
-  `Quickboot == 0`, Step 6.3 restores `0x020011` from `0x8000042a`, and all
-  15 FDL reference captures end with `0x020011 = 0x006f`.
-- docsClean/07 (RdDQS preconditions, `d9daa53`): `CSR[0x020011] = 0x000f`.
+2. `CSR[0x01<r>00f] = (CSR[0x01<r>00f] & ~0x0003) | 0x0001`;
+4. `CSR[0x01<r>00f] &= ~0x0001` (a read-modify-write of the **current**
+   value).
 
-1. Which value does `0x020011` hold when the training stages run, and
-   which value at the end of the run?
-2. If it changes between DevInit and the stages: where (stage, step) and
-   with which write?
-3. Bit 5 of the saved pre-training `0x020011` enables the 2D WrDq passes
-   (docsClean/07, WrDq). Is that the value saved before Step 3.5 (`0x006f`)
-   or a value seen at the start of WrDq?
+Read literally, items 2 and 4 give `0x1006 → 0x1005 → 0x1004`, which is
+what our DevInit does (`0x1004` at the end, as the earlier answer N1
+confirmed). Please correct one of the two descriptions:
 
----
+1. Is item 4 a restore of the value read **before** item 2 (`old_0f`), or a
+   read-modify-write of the live register?
+2. The same for the broadcast pulse after the rank loop.
 
-## 2. Software training from the host (plan B)
+### AF3 — The global post-training epilogue
 
-Plan B trains from the host CPU: the PMU runs DevInit + LPCA only
-(`SequenceCtrl = 0x1001`), the host applies the post-training table,
-enables the DDRC and judges each delay by CPU reads through the DDRC
-(experiments 025, 035, r80). `fec7e62` answered most of it (host CSR
-access, commit triad, read stall); these parts are left.
+`34dc559` moves the `Quickboot == 0` restores (`0x020011`, `0x01<r>0a3`,
+`0x020072/73`, `0x090808/13`) and `0x02006e = 0` from the end of DevInit
+to a "global post-training epilogue" that runs after all enabled stages.
 
-### AC4 — Write path without WrLvl (reduced)
+1. Which writes of the former Step 6.3 stay at the end of DevInit
+   (`0x02007a/7e`, `0x020042 = 0x0108`, `0x020044`, `0x02f0a0` pulse,
+   `0x0000a4 = 1`, the lane state) and which move to the epilogue?
+2. So `0x01<r>0a3` stays at the Step 3.3 masked value (`& 0x000c`) through
+   all stages? And `0x02006e` keeps which value during the stages (the
+   RdDQS preconditions set it to `1`)?
+3. With `SequenceCtrl = 0x1001` (DevInit + LPCA only), does the epilogue
+   run after LPCA?
+4. Is anything else in the epilogue (message-block outputs, `PmuRevision`,
+   `CsTestFail`, the `0x07` completion) or does it end with the major
+   message?
 
-`fec7e62` says host writes need calibrated `0x01<d>00c/00d` (`~0x97..0x9c`),
-`0x01<d>02a/2b` (`~0x200..0x280`) and `0x01<d><l>26..29` (`~0xb9..0xba`),
-none of which the host pre-training table writes.
+### AF4 — RdDQS companion CSRs `0x01<d>015/016`
 
-1. docsClean/07 also says `SequenceCtrl = 0x0009` (DevInit + RdDQS)
-   "skips WrLvl and RxEn because the pre-training tables already hold
-   nominal leveling values". Which table and which values are meant, given
-   that these registers reset to `0` and the host tables do not write them?
-2. Does the DDRC forward write data to a read of the same address in the
-   same burst window, so that a read right after a write can return data
-   that never reached the DRAM? (Experiment 035: written words never read
-   back, first reads repeat every 64 bytes.)
+`34dc559` lists `0x01<d>015/016` (`~0x017c..0x0186`) among the CSRs that
+RdDQS changes, but the RdDQS contract does not write them. What are they,
+and how does RdDQS compute and commit them (1D or 2D pass, per rank)?
 
-### AC3 — Which CSRs a full training changes (reduced)
+### AF5 — `b7` and `b8` read as counters (experiment 037)
 
-The per-stage contracts now name the committed CSRs. To check a host-side
-or PMU training against the reference in one step: which `phypara`
-entries differ between the state after DevInit + LPCA and the end of a
-full `0x125f` run (index list, or the stage that writes each)?
+With the `d9daa53` preconditions, cold (DevInit + LPCA, RxEn not run),
+`0x01<d>f4e` swept 0..126 with the 10-slot 1D RDC burst (`MR33 = 0x3c`,
+`MR34 = 0x5a`, `MR31 = MR32 = 0`, `0x020027 = 0xf`): `0x01<d>0bc = 0x01ff`
+and `0x01<d>0bd = 0x01ff` on every dbyte at every tap, and lane 0 of dbyte
+0 reads **`b7` and `b8` in `0x4d`–`0x66` with `b7 + b8 = 180` at every
+tap** (dbyte 1: `b8` = 90 or 97). docsClean says `b7 = 0x0200` (FAIL) /
+`0` (PASS) and `b8 = 0x0400` (PASS) / `0x0200` (FAIL).
 
-### AC6 — Message-block write window (reduced)
-
-`fec7e62` says host DMEM access (`0x58000`–`0x5ffff`) needs
-`0xc0080 = 7`. On the board, after the pre-training table (which leaves
-`0xc0080 = 3`), a single store to `0x58008` was ignored, but rewriting the
-whole block (`0xa0` halfwords) in increasing order from `0x58000` after
-`0xd0000 = 0` was accepted (experiment 035), and the quickboot path has
-always written the message block the same way. Is the rule "`0xc0080 = 7`",
-an address-order rule, or both? Does it also apply to the DMEM data area
-at `0x5a000`?
+1. Are `b7`/`b8` fail/pass counters (of what unit: beats, bits, bursts —
+   180 per one-shot of 16 bursts?) and the `0x0200`/`0x0400` values of
+   `d9daa53` a particular case, or does a CSR select flag vs counter mode?
+2. Does "PASS" for the stage loops mean `b7 == 0` exactly (zero errors in
+   all 180), as docsClean/07 says?
+3. Is a half/half split the expected signature of an untrained receive
+   gate (RxEn not run), i.e. random data against the RDC pattern?

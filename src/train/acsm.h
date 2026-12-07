@@ -157,5 +157,6 @@ int acsm_mrw_burst(uint8_t ps, uint8_t shift, unsigned int cs,
 		   uint32_t *polls_out);
 unsigned int acsm_load_burst_p0(uint8_t ps, unsigned int cs);
 unsigned int acsm_load_burst_1d_rdc(unsigned int cs);
+unsigned int acsm_load_burst_1d_rdc_ps(uint8_t ps, unsigned int cs);
 
 #endif

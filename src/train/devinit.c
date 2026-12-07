@@ -16,8 +16,10 @@
  *            3.7 period latch and frequency buckets;
  *   phase 6  6.1 ACSM dividers and one-shot NOP flush, block disable;
  *            6.2 MemResetL release and the one-shot MRW burst;
- *            6.3 lane state, channel commit, 0x2006e = 0, restore of 0x20011,
- *                0x01<r>0a3, 0x20072/73 and 0x90808/13, 0x000a4.
+ *            6.3 lane state, channel commit, 0x01<d>00c/00d = 0x001e, 0x000a4;
+ *                0x2006e = 0 and the restore of 0x20011, 0x01<r>0a3,
+ *                0x20072/73, 0x90808/13 run later, in devinit_epilogue(),
+ *                after every training stage (docsClean 34dc559).
  *            6.2 also sends the ZQ calibration MPC burst (variant 1).
  *
  * Delays follow the two-tier model of docsClean/07: delay_dfi_clks(n) waits
@@ -361,12 +363,18 @@ static void dq_gate_latch(struct devinit *d, unsigned int r, uint32_t gate, uint
 {
 	unsigned int rr = r == 0xf ? 0 : r;
 
+	uint16_t old_0f = csr_rd(RANK_CSR(rr, 0x00f) + d->ps);
+
+	/*
+	 * docsClean 34dc559: the pulse writes (old & ~3) | 1 and then restores
+	 * old & ~1, so 0x01<d>00f stays 0x1006 through DevInit and the stages
+	 * (a read-modify-write of the live value would leave 0x1004).
+	 */
 	csr_wr(RANK_CSR(r, gate), (uint16_t)(csr_rd(RANK_CSR(rr, gate)) | gbit));
-	csr_wr(RANK_CSR(r, 0x00f) + d->ps,
-	       (uint16_t)((csr_rd(RANK_CSR(rr, 0x00f) + d->ps) & ~3u) | 1u));
+	csr_wr(RANK_CSR(r, 0x00f) + d->ps, (uint16_t)((old_0f & ~3u) | 1u));
 	delay_dfi_clks(d, ((uint32_t)(csr_rd(RANK_CSR(rr, 0x014) + d->ps) << 1) & 0x01feu) * 160u + 160u);
 	csr_wr(RANK_CSR(r, gate), (uint16_t)(csr_rd(RANK_CSR(rr, gate)) & ~gbit));
-	csr_wr(RANK_CSR(r, 0x00f) + d->ps, (uint16_t)(csr_rd(RANK_CSR(rr, 0x00f) + d->ps) & ~1u));
+	csr_wr(RANK_CSR(r, 0x00f) + d->ps, (uint16_t)(old_0f & ~1u));
 }
 
 /*
@@ -673,6 +681,13 @@ static int devinit_phase6_2(struct devinit *d)
 }
 
 /* Step 6.3 — post-DevInit lane state. */
+/* state the post-training epilogue restores (set at the end of DevInit) */
+static struct {
+	uint8_t pending, ps, nranks, cs_a, cs_b, ver;
+	uint16_t cal_ctrl;
+	uint16_t a3[MAX_RANKS];
+} epi;
+
 static void devinit_phase6_3(struct devinit *d)
 {
 	unsigned int r;
@@ -682,20 +697,51 @@ static void devinit_phase6_3(struct devinit *d)
 	csr_wr(0x20042, (uint16_t)(d->mult | 0x0100));
 	csr_wr(0x20044, d->ratio == 2 ? 3 : 2);
 	channel_commit(d);
-	csr_wr(0x2006e, 0);
+	/*
+	 * docsClean 34dc559: 0x2006e = 0 and the Quickboot == 0 restores
+	 * (0x20011, 0x01<r>0a3, 0x20072/73, 0x90808/13) run in the global
+	 * post-training epilogue, after every enabled stage: 0x20011 stays
+	 * 0x000f during the stages. Save what the epilogue needs.
+	 */
 	if (!MB_GET(Quickboot)) {
-		csr_wr(CSR_CAL_CTRL + d->ps, d->cal_ctrl);
+		/*
+		 * Write-leveling start value (docsClean 34dc559: DevInit sets
+		 * 0x01<d>00c/00d = 0x001e; the step is not given yet, AF1).
+		 */
+		csr_wr(BCAST_CSR(0x00c), 0x001e);
+		csr_wr(BCAST_CSR(0x00d), 0x001e);
+		epi.pending = 1;
+		epi.ps = d->ps;
+		epi.cal_ctrl = d->cal_ctrl;
+		epi.nranks = d->nranks;
 		for (r = 0; r < d->nranks; r++)
-			csr_wr(RANK_CSR(r, 0x0a3), d->a3[r]);
-		csr_wr(0x20072, d->c->cs_a);
-		csr_wr(0x20073, d->c->cs_b);
-		if (d->ver >= 8) {
-			csr_wr(0x90808, (uint16_t)((csr_rd(0x20314) << 8) | 1));
-			csr_wr(0x90813, (uint16_t)((csr_rd(0x20315) << 8) | 1));
-		}
+			epi.a3[r] = d->a3[r];
+		epi.cs_a = d->c->cs_a;
+		epi.cs_b = d->c->cs_b;
+		epi.ver = d->ver;
 	}
 	csr_wr(0x000a4, 1);
 	report_state(d, 0x63);
+}
+
+/* Global post-training epilogue (docsClean/07 Step 6.3 as of 34dc559). */
+void devinit_epilogue(void)
+{
+	unsigned int r;
+
+	if (!epi.pending)
+		return;
+	epi.pending = 0;
+	csr_wr(0x2006e, 0);
+	csr_wr(CSR_CAL_CTRL + epi.ps, epi.cal_ctrl);
+	for (r = 0; r < epi.nranks; r++)
+		csr_wr(RANK_CSR(r, 0x0a3), epi.a3[r]);
+	csr_wr(0x20072, epi.cs_a);
+	csr_wr(0x20073, epi.cs_b);
+	if (epi.ver >= 8) {
+		csr_wr(0x90808, (uint16_t)((csr_rd(0x20314) << 8) | 1));
+		csr_wr(0x90813, (uint16_t)((csr_rd(0x20315) << 8) | 1));
+	}
 }
 
 /*

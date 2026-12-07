@@ -65,8 +65,16 @@ static void pulse_2f0a0(uint8_t shift)
 	csr_wr(0x2f0a0u, 0);
 }
 
+/*
+ * Live preconditions before the first RdDQS burst (docsClean/07 @ d9daa53,
+ * "Critical hardware preconditions"). Changes from 2cff13d: capture and
+ * compare enables 0x01f0b9/ba = 1 (0 forces b7 = 0 at every tap), routing
+ * 0x30084 = 1 and 0x01000a = 1, 0x2006e = 1, 0x20041 = 0, 0x01f0b2 = 0.
+ * 0x20011 = 0x000f and 0x01<d>00f = 0x1006 come from DevInit (34dc559).
+ * g7_* is the pattern-generator state of the pattern used.
+ */
 static void rddqs_arm(uint32_t pb, uint8_t ps, uint8_t ratio,
-		      uint8_t cs_a, uint8_t cs_b, uint16_t g7_11, uint16_t g7_60)
+		      uint8_t cs_a, uint8_t cs_b, int rdc)
 {
 	unsigned int d, l, off;
 
@@ -84,51 +92,62 @@ static void rddqs_arm(uint32_t pb, uint8_t ps, uint8_t ratio,
 	csr_wr(0x2f0a5u, 1);
 	csr_wr(0x2f077u, 0);
 
+	/* capture & routing enables */
+	csr_wr(DB_CSR(pb, 0xf, 0, 0xb9), 1);
+	csr_wr(DB_CSR(pb, 0xf, 0, 0xba), 1);
+	csr_wr(0x2006eu, 1);
+	csr_wr(0x2002au, 1);
+	csr_wr(0x20041u + ps, 0);
+	csr_wr(DB_CSR(pb, 0xf, 0, 0x0a), 1);
+	csr_wr(0x3f084u, 1);
+
 	csr_wr(0x20072u, cs_a);
 	csr_wr(0x20073u, cs_b);
 	csr_wr(0x2007au, 0);
 	csr_wr(0x2007eu, 0);
-	csr_wr(0x2006eu, 0);
+	csr_wr(0x20079u, 0x0040u);
 	csr_wr(DB_CSR(pb, 0xf, 0, 0x56), 1);
 	csr_wr(DB_CSR(pb, 0xf, 0, 0xa7), 0);
+	csr_wr(DB_CSR(pb, 0xf, 0, 0xb0), ratio == 4 ? 0x34u : 0x30u);
+	csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 1);
+	csr_wr(DB_CSR(pb, 0xf, 0, 0xb2), 0);
+	csr_wr(DB_CSR(pb, 0xf, 0, 0xb3), 1);
+	csr_wr(DB_CSR(pb, 0xf, 0, 0xb4), 1);
 	csr_wr(0x200c0u, 0);
 	csr_wr(0x200c1u, 0);
 	csr_wr(0x20042u, 0);
 	csr_wr(0x20044u, 0);
-	csr_wr(0x20079u, 0x0040u);
-	csr_wr(DB_CSR(pb, 0xf, 0, 0xb3), 1);
-	csr_wr(DB_CSR(pb, 0xf, 0, 0xb4), 1);
-	csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 1);
-	csr_wr(DB_CSR(pb, 0xf, 0, 0xb0), ratio == 4 ? 0x34u : 0x30u);
 
-	for (off = 0x61; off <= 0x64; off++)
-		csr_wr(0x7f000u | off, 0xffffu);
+	/* pattern generator */
 	for (l = 0; l < NLANES; l++)
 		for (off = 0x24; off <= 0x2b; off++)
 			csr_wr(0x70000u | (l << 8) | off, 0x5a3cu);
-	csr_wr(0x7f065u, 0);
 	csr_wr(0x7f0d6u, 0x0100u);
 	csr_wr(0x7f0d7u, 0x0100u);
-	csr_wr(0x7f011u, g7_11);
-	csr_wr(0x7f060u, g7_60);
-
-	csr_wr(0x3f084u, 0);
-	csr_wr(DB_CSR(pb, 0xf, 0, 0x0a), 0);
-	csr_wr(0x2002au, 1);
-	csr_wr(0x20041u + ps, 1);
+	if (rdc) {
+		/* Pattern != 0 (RDC, 1D) */
+		csr_wr(0x7f011u, 0x0010u);
+		csr_wr(0x7f060u, 0x0085u);
+		csr_wr(0x7f061u, 0xffffu);
+		csr_wr(0x7f063u, 0xffffu);
+		csr_wr(0x7f062u, 0x007fu);
+		csr_wr(0x7f064u, 0x007fu);
+		csr_wr(0x7f065u, 0x01ffu);
+	} else {
+		/* Pattern = 0 (WFF -> RFF, 2D pass 1) */
+		for (off = 0x61; off <= 0x64; off++)
+			csr_wr(0x7f000u | off, 0xffffu);
+		csr_wr(0x7f065u, 0);
+		csr_wr(0x7f011u, 0x0016u);
+		csr_wr(0x7f060u, ratio == 4 ? 0x0088u : 0x0008u);
+	}
 	csr_wr(0x20028u, 1);
 	csr_wr(0x2f0a5u, 1);
 	csr_wr(0x2f077u, 0);
 
-	/*
-	 * Comparator arming (docsClean 2cff13d): feedback capture off for
-	 * RdDQS, b5 bit 0 arms b7 (bit 14 stays clear on K3 LPDDR5), then the
-	 * 5-write initial sticky clear.
-	 */
-	csr_wr(DB_CSR(pb, 0xf, 0, 0xb9), 0);
-	csr_wr(DB_CSR(pb, 0xf, 0, 0xba), 0);
+	/* comparator arming: b5 bit 0 arms b7, then the 5-write sticky clear */
 	for (d = 0; d < 4; d++)
-		csr_wr(DB_CSR(pb, d, 0xf, 0xb5), RDDQS_B5(8u));
+		csr_wr(DB_CSR(pb, d, 0xf, 0xb5), RDDQS_B5(5u));
 	sticky_clear_init(pb);
 }
 
@@ -151,99 +170,48 @@ static void rddqs_set_margin(unsigned int r, uint8_t mh, uint8_t mv)
 }
 
 /*
- * Experiment 024 (temporary): find the register that reports a failing read.
- * Snapshot groups 0x01 (dbyte 0, lanes 0..8), 0x07 (lanes 0..8) and 0x02
- * (0x000..0x3ff) right after one entry-200 burst with the trained read
- * delays, take a second good snapshot to mark registers that change on
- * their own, then compare against bursts with 0x4e/0x4f = 0 and = 126 on all
- * dbytes. Each stable register that differs is streamed as 0x341.
+ * Comparator check (experiment 037, temporary): with the d9daa53 contract,
+ * step 0x01<d>f4e on all dbytes over 0..126 (step 2) with the 1D RDC burst
+ * and stream, per tap and dbyte, the lane fail mask (b7 != 0), the lane-0
+ * status b8 (0x0400 pass / 0x0200 fail / 0 idle), the data-received mask
+ * 0bc and the error summary 0bd. Then stop the run.
  */
-#define CD_N1	(9u * 256u)
-#define CD_N	(CD_N1 * 2u + 0x400u)
-static uint16_t cd_snap[CD_N];
-static uint8_t cd_noisy[CD_N / 8u];
-
-static uint32_t cd_index(uint32_t pb, unsigned int i)
+static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep)
 {
-	if (i < CD_N1)
-		return DB_CSR(pb, 0, i >> 8, i & 0xffu);
-	if (i < 2u * CD_N1)
-		return 0x70000u | (i - CD_N1);
-	return 0x20000u | (i - 2u * CD_N1);
-}
-
-static int cd_burst(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep, uint16_t tap)
-{
-	uint32_t polls = 0;
-	unsigned int d, l;
-
-	if (tap != 0xffffu)
-		for (d = 0; d < 4; d++) {
-			csr_wr(DB_CSR(pb, d, 0xf, 0x4e), tap);
-			csr_wr(DB_CSR(pb, d, 0xf, 0x4f), tap);
-		}
-	(void)l;
-	return acsm_run_oneshot(ps, 200, 219, rep, shift, &polls);
-}
-
-static void csrdiff_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep)
-{
-	static uint16_t s4e[4][NLANES], s4f[4][NLANES];
-	static const uint16_t taps[2] = { 0, 126 };
-	unsigned int i, d, l, t, nnoisy = 0, ndiff;
+	uint16_t s4e[4][NLANES];
+	uint32_t w[2 + 8], polls = 0;
+	unsigned int d, l, x;
+	int rc;
 
 	for (d = 0; d < 4; d++)
-		for (l = 0; l < NLANES; l++) {
+		for (l = 0; l < NLANES; l++)
 			s4e[d][l] = csr_rd(DB_CSR(pb, d, l, 0x4e));
-			s4f[d][l] = csr_rd(DB_CSR(pb, d, l, 0x4f));
-		}
-	log_words(0, LOG_ID_ASSERT, 3, 0x342u, 0, CD_N);
 	sticky_clear(pb);
-	cd_burst(pb, ps, shift, rep, 0xffffu);
-	for (i = 0; i < CD_N; i++)
-		cd_snap[i] = csr_rd(cd_index(pb, i));
-	log_words(0, LOG_ID_ASSERT, 3, 0x342u, 1, 0);
-	sticky_clear(pb);
-	cd_burst(pb, ps, shift, rep, 0xffffu);
-	for (i = 0; i < CD_N; i++) {
-		if (csr_rd(cd_index(pb, i)) != cd_snap[i]) {
-			cd_noisy[i >> 3] |= (uint8_t)(1u << (i & 7u));
-			nnoisy++;
-		}
-	}
-	log_words(0, LOG_ID_ASSERT, 3, 0x342u, 2, nnoisy);
-	for (t = 0; t < 2; t++) {
-		sticky_clear(pb);
-		cd_burst(pb, ps, shift, rep, taps[t]);
-		ndiff = 0;
-		for (i = 0; i < CD_N; i++) {
-			uint32_t idx = cd_index(pb, i);
-			uint16_t v;
+	for (x = 0; x < 64; x++) {
+		uint16_t tap = (uint16_t)(x * 2u);
 
-			if (cd_noisy[i >> 3] & (1u << (i & 7u)))
-				continue;
-			v = csr_rd(idx);
-			if (v != cd_snap[i]) {
-				if (ndiff < 120u)
-					log_words(0, LOG_ID_ASSERT, 5, 0x341u, taps[t],
-						  idx, cd_snap[i], v);
-				ndiff++;
-			}
-		}
-		log_words(0, LOG_ID_ASSERT, 4, 0x342u, 3u + t, taps[t], ndiff);
 		for (d = 0; d < 4; d++)
-			for (l = 0; l < NLANES; l++) {
-				csr_wr(DB_CSR(pb, d, l, 0x4e), s4e[d][l]);
-				csr_wr(DB_CSR(pb, d, l, 0x4f), s4f[d][l]);
-			}
-	}
-	/* noisy list, for reference */
-	for (i = 0, t = 0; i < CD_N && t < 60u; i++)
-		if (cd_noisy[i >> 3] & (1u << (i & 7u))) {
-			log_words(0, LOG_ID_ASSERT, 3, 0x343u, cd_index(pb, i), cd_snap[i]);
-			t++;
+			csr_wr(DB_CSR(pb, d, 0xf, 0x4e), tap);
+		rc = acsm_run_oneshot(ps, 200, 209, rep, shift, &polls);
+		w[0] = ((uint32_t)tap << 16) | (rc ? 0x8000u : 0) | (polls & 0x7fffu);
+		w[1] = csr_rd(DB_CSR(pb, 0, 0, 0xb7));
+		for (d = 0; d < 4; d++) {
+			uint16_t m = b7_fail_mask(pb, d, NLANES);
+
+			w[2 + 2 * d] = ((uint32_t)m << 16) | csr_rd(DB_CSR(pb, d, 0, 0xbd));
+			w[3 + 2 * d] = ((uint32_t)csr_rd(DB_CSR(pb, d, 0, 0xb8)) << 16) |
+				       csr_rd(DB_CSR(pb, d, 0, 0xbc));
 		}
-	sticky_clear(pb);
+		log_words(0, LOG_ID_ASSERT, 11, 0x370u, w[0], w[1], w[2], w[3], w[4],
+			  w[5], w[6], w[7], w[8], w[9]);
+		sticky_clear(pb);
+		if (rc)
+			break;
+	}
+	for (d = 0; d < 4; d++)
+		for (l = 0; l < NLANES; l++)
+			csr_wr(DB_CSR(pb, d, l, 0x4e), s4e[d][l]);
+	return -1;
 }
 
 static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
@@ -255,16 +223,20 @@ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 	for (r = 0; r < 2; r++) {
 		if (!(c->cs_a & (1u << r)) && !(c->cs_b & (1u << r)))
 			continue;
-		if (acsm_load_burst_p0(ps, 1u << r))
-			return -1;
-		for (d = 0; d < 4; d++)
-			csr_wr(DB_CSR(pb, d, 0xf, 0xb5), RDDQS_B5(8u));
+		/* Pattern 4 (RDC): pattern MRs, then the 10-slot burst at entry 200 */
+		{
+			static const uint8_t ma[4] = { 33, 34, 31, 32 };
+			static const uint8_t op[4] = { 0x3c, 0x5a, 0x00, 0x00 };
 
-		/* Experiment 024 (temporary): CSR snapshot diff, then stop. */
-		if (r == 0) {
-			csrdiff_probe(pb, ps, shift, rep);
-			return -1;
+			if (acsm_mrw_burst(ps, shift, 3, ma, op, 4, &polls))
+				return -1;
 		}
+		if (acsm_load_burst_1d_rdc_ps(ps, 1u << r))
+			return -1;
+
+		/* Experiment 037 (temporary): comparator check, then stop. */
+		if (r == 0)
+			return cmp_probe(pb, ps, shift, rep);
 
 		for (pass = 0; pass < 2; pass++) {
 			uint8_t reg = pass ? 0x4fu : 0x4eu;
@@ -328,8 +300,7 @@ enum train_status stage_rddqs(struct train_ctx *c)
 		}
 	}
 
-	rddqs_arm(pb, ps, ratio, c->cs_a, c->cs_b, 0x0016u,
-		  ratio == 4 ? 0x0088u : 0x0008u);
+	rddqs_arm(pb, ps, ratio, c->cs_a, c->cs_b, 1);
 	pulse_2f0a0(shift);
 	/*
 	 * Pattern = 0 writes the pattern into the DRAM write FIFO and reads it

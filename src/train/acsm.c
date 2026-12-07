@@ -156,3 +156,12 @@ unsigned int acsm_load_burst_1d_rdc(unsigned int cs)
 	}
 	return bad;
 }
+
+/* the same burst through the verified ACSM SRAM write (gate 0x20037 bit 6) */
+unsigned int acsm_load_burst_1d_rdc_ps(uint8_t ps, unsigned int cs)
+{
+	uint16_t buf[10][4];
+
+	acsm_pack_burst_1d_rdc(cs, buf);
+	return acsm_write_verified(ps, ACSM_BURST_ENTRY, &buf[0][0], 40);
+}

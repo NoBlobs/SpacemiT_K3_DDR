@@ -148,6 +148,8 @@ int main(void)
 		if (stage_rddqs(&ctx) == TRAIN_FAIL)
 			fw_fatal();
 	}
+	/* global post-training epilogue: restores held back since DevInit */
+	devinit_epilogue();
 	if (!incomplete && !MB_GET(Quickboot) && ctx.seq != SEQ_DEVINIT)
 		compute_cdd(&ctx);
 	if (incomplete) {
