@@ -1,0 +1,72 @@
+From 22d85cad66a1cfefd05b4db970565bf84a0ad0d4 Mon Sep 17 00:00:00 2001
+From: Thalles Campagnani <thallescampagnani@gmail.com>
+Date: Mon, 7 Dec 2026 11:57:18 -0300
+Subject: [PATCH 1/9] clk: spacemit: k3: Keep the PLL1 outputs of the CPU and
+ bus clocks running
+
+The PLL1 output gates in MPMU_ACGR feed the CPU clusters, the CCI and the
+AXI bus, but nothing enables them through the clock framework. When a
+peripheral clock with such a parent is reparented, clk_set_parent()
+disables the old parent, which drops its count to zero and gates it:
+moving the K3 display controller mclk from pll1_d4_614p4 to pll1_d8_307p2
+stopped the board.
+
+Mark the 1228.8, 819.2, 614.4, 491.52, 409.6, 307.2 and 245.76 MHz PLL1
+outputs as critical, so clk_disable() leaves them running.
+
+Signed-off-by: Thalles Campagnani <thallescampagnani@gmail.com>
+---
+ drivers/clk/spacemit/clk-k3.c | 16 ++++++++--------
+ 1 file changed, 8 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/clk/spacemit/clk-k3.c b/drivers/clk/spacemit/clk-k3.c
+index b7e0120fab5..cf1433fe103 100644
+--- a/drivers/clk/spacemit/clk-k3.c
++++ b/drivers/clk/spacemit/clk-k3.c
+@@ -341,7 +341,7 @@ CCU_FACTOR_GATE_DEFINE(CLK_PLL8_D8, pll8_d8, pll8_d8, "pll8",
+ 
+ /* MPMU clocks start */
+ CCU_GATE_DEFINE(CLK_MPMU_PLL1_307P2, pll1_d8_307p2, pll1_d8_307p2, "pll1_d8",
+-		MPMU_ACGR, BIT(13), 0);
++		MPMU_ACGR, BIT(13), CLK_IS_CRITICAL);
+ CCU_FACTOR_DEFINE(CLK_MPMU_PLL1_76P8, pll1_d32_76p8, pll1_d32_76p8, "pll1_d8_307p2", 4, 1);
+ CCU_FACTOR_DEFINE(CLK_MPMU_PLL1_61P44, pll1_d40_61p44, pll1_d40_61p44, "pll1_d8_307p2", 5, 1);
+ CCU_FACTOR_DEFINE(CLK_MPMU_PLL1_153P6, pll1_d16_153p6, pll1_d16_153p6, "pll1_d8", 2, 1);
+@@ -367,27 +367,27 @@ CCU_FACTOR_DEFINE(CLK_MPMU_PLL1_1P6, pll1_d1536_1p6, pll1_d1536_1p6, "pll1_d384_
+ CCU_FACTOR_DEFINE(CLK_MPMU_PLL1_0P8, pll1_d3072_0p8, pll1_d3072_0p8, "pll1_d384_6p4", 8, 1);
+ 
+ CCU_GATE_DEFINE(CLK_MPMU_PLL1_409P6, pll1_d6_409p6, pll1_d6_409p6, "pll1_d6",
+-		MPMU_ACGR, BIT(0), 0);
++		MPMU_ACGR, BIT(0), CLK_IS_CRITICAL);
+ CCU_FACTOR_GATE_DEFINE(CLK_MPMU_PLL1_204P8, pll1_d12_204p8, pll1_d12_204p8, "pll1_d6",
+ 		       MPMU_ACGR, BIT(5), 2, 1);
+ 
+ CCU_GATE_DEFINE(CLK_MPMU_PLL1_491, pll1_d5_491p52, pll1_d5_491p52, "pll1_d5",
+-		MPMU_ACGR, BIT(21), 0);
+-CCU_FACTOR_GATE_DEFINE(CLK_MPMU_PLL1_245P76, pll1_d10_245p76, pll1_d10_245p76, "pll1_d5",
+-		       MPMU_ACGR, BIT(18), 2, 1);
++		MPMU_ACGR, BIT(21), CLK_IS_CRITICAL);
++CCU_FACTOR_GATE_FLAGS_DEFINE(CLK_MPMU_PLL1_245P76, pll1_d10_245p76, pll1_d10_245p76, "pll1_d5",
++			     MPMU_ACGR, BIT(18), 2, 1, CLK_IS_CRITICAL);
+ 
+ CCU_GATE_DEFINE(CLK_MPMU_PLL1_614, pll1_d4_614p4, pll1_d4_614p4, "pll1_d4",
+-		MPMU_ACGR, BIT(15), 0);
++		MPMU_ACGR, BIT(15), CLK_IS_CRITICAL);
+ CCU_FACTOR_GATE_DEFINE(CLK_MPMU_PLL1_47P26, pll1_d52_47p26, pll1_d52_47p26, "pll1_d4",
+ 		       MPMU_ACGR, BIT(10), 13, 1);
+ CCU_FACTOR_GATE_DEFINE(CLK_MPMU_PLL1_31P5, pll1_d78_31p5, pll1_d78_31p5, "pll1_d4",
+ 		       MPMU_ACGR, BIT(6), 39, 2);
+ 
+ CCU_GATE_DEFINE(CLK_MPMU_PLL1_819, pll1_d3_819p2, pll1_d3_819p2, "pll1_d3",
+-		MPMU_ACGR, BIT(14), 0);
++		MPMU_ACGR, BIT(14), CLK_IS_CRITICAL);
+ 
+ CCU_GATE_DEFINE(CLK_MPMU_PLL1_1228, pll1_d2_1228p8, pll1_d2_1228p8, "pll1_d2",
+-		MPMU_ACGR, BIT(16), 0);
++		MPMU_ACGR, BIT(16), CLK_IS_CRITICAL);
+ 
+ static const char * const apb_parents[] = {
+ 	"pll1_d96_25p6", "pll1_d48_51p2", "pll1_d96_25p6", "pll1_d24_102p4",
+-- 
+2.56.1
+

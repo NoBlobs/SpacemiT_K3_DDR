@@ -1,0 +1,36 @@
+From 295bbb3eb4bdaf46229690a537c51a05aa1f5c35 Mon Sep 17 00:00:00 2001
+From: Thalles Campagnani <thallescampagnani@gmail.com>
+Date: Mon, 7 Dec 2026 11:58:07 -0300
+Subject: [PATCH 9/9] doc: spacemit: k3: Describe the display output of the
+ Pico-ITX
+
+Tell that U-Boot shows its console on the DisplayPort output of the
+USB-C port and how the mode is chosen.
+
+Signed-off-by: Thalles Campagnani <thallescampagnani@gmail.com>
+---
+ doc/board/spacemit/spacemit-pico-itx.rst | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/doc/board/spacemit/spacemit-pico-itx.rst b/doc/board/spacemit/spacemit-pico-itx.rst
+index 3d5e3efbed9..1a6e2d7887b 100644
+--- a/doc/board/spacemit/spacemit-pico-itx.rst
++++ b/doc/board/spacemit/spacemit-pico-itx.rst
+@@ -119,6 +119,14 @@ U-Boot proper serves fastboot on the same port too. "fastboot flash" and
+ 
+       fastboot flash test <image>
+ 
++Display
++~~~~~~~
++U-Boot shows its console on the DisplayPort output of the USB-C port as well as
++on the serial port. The board negotiates the DisplayPort alternate mode by
++itself, so a USB-C monitor or a USB-C to HDMI adapter works. The mode comes from
++the sink's EDID, limited to 1920x1080; without a usable EDID 1920x1080@60 is
++used.
++
+ .. _archive: https://archive.spacemit.com/image/k3/version/bianbu/v4.0.7/
+ .. _uboot: https://bianbu-linux.spacemit.com/en/device/boot#21-firmware-layout
+ 
+-- 
+2.56.1
+

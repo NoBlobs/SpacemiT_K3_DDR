@@ -1,0 +1,344 @@
+
+## step bootrom-device: ok 
+
+## step bootrom-stage: ok 
+fastboot_handle_command: 0004a8a0
+Starting download of 305312 bytes
+usb_tx_bytes : start len[12]
+usb_rx_bytes : start len[305312]
+usb_tx_bytes : start len[4]
+usb_rx_bytes : start len[4096]
+fastboot_handle_command: continue
+usb_tx_bytes : start len[4]
+j...
+
+<debug_uart>
+clk_register: failed to get external_clk device (parent of espi_sclk)
+
+U-Boot SPL 2027.01-rc3-00114-g2d98a3141da6-dirty (Dec 07 2026 - 12:24:51 -0300)
+DRAM:  PMU0 QB ucclk 0003
+PMU0 QB pre: not written p0 0 p1 0 p2 0 p3 0, skipped 8, commits 50 (k=5170)
+PMU0 QB run ended: 0
+PMU0 QB live 2004e 000c 2000a 0087 1000c 0099 1000d 0099 1200c 009a 1200d 009b
+PMU0 QB post: not written p0 0 p1 467 p2 404 p3 0, skipped 8, commits 34 (k=5170)
+PMU0 QB 90808 3601 -> 3601, 90813 7a01 -> 7b01
+PMU0 QB acsm read-back: 0 of 4096 differ
+PMU1 QB ucclk 0003
+PMU1 QB pre: not written p0 0 p1 0 p2 0 p3 0, skipped 8, commits 50 (k=5170)
+PMU1 QB run ended: 0
+PMU1 QB live 2004e 000d 2000a 0085 1000c 0098 1000d 0097 1200c 009c 1200d 009c
+PMU1 QB post: not written p0 0 p1 467 p2 404 p3 0, skipped 8, commits 34 (k=5170)
+PMU1 QB 90808 3601 -> 3601, 90813 7901 -> 7a01
+PMU1 QB acsm read-back: 0 of 4096 differ
+16 GiB
+Trying to boot from USB fastboot
+SPL: waiting for the next stage over USB fastboot
+
+## step spl-waiting: ok 
+
+## step spl-device: ok 
+
+## step spl-stage: ok 
+Starting download of 1489221 bytes
+dwc3-generic-peripheral usb@cad00000: request 00000000c08739c0 was not queued to ep1in-bulk
+...........
+downloading of 1489221 bytes finished
+dwc3-generic-peripheral usb@cad00000: request 00000000c08739c0 was not queued to ep1in-bulk
+dwc3-generic-peripheral usb@cad00000: request 00000000c08739c0 was not queued to ep1in-bulk
+
+<debug_uart>
+
+
+U-Boot 2027.01-rc3-00114-g2d98a3141da6-dirty (Dec 07 2026 - 12:24:51 -0300)
+
+DRAM:  16 GiB
+Core:  466 devices, 29 uclasses, devicetree: board
+Loading Environment from SPIFlash...SF:    Detected w25q64dw with page size 256 Bytes, erase size 4 KiB, total 8 MiB
+*** Warning - bad CRC, using default environment
+
+In:    serial
+Out:   serial,vidconsole
+Err:   serial,vidconsole
+Net:   
+Warning: ethernet@cac80000 (eth0) using random MAC address - 4e:77:32:81:35:fd
+eth0: ethernet@cac80000
+[?25h
+=> 
+## step uboot-prompt: ok 
+
+## host> scsi scan
+scsi scan
+scanning bus for devices...
+ufshcd-spacemit ufs@c0e00000: [RX, TX]: gear=[3, 3], lane[2, 2], pwr[FAST MODE, FAST MODE], rate = 2
+  Device 0: (0:0) Vendor: KINGSTON Prod.: TY7B-128 Rev: 0004
+            Type: Hard Disk
+            Capacity: 122136.0 MB = 119.2 GB (31266816 x 4096)
+=> 
+## step cmd[scsi scan]: ok 
+
+## host> bootflow scan -l scsi
+bootflow scan -l scsi
+Scanning for bootflows with label 'scsi'
+Seq  Method       State   Uclass    Part  Name                      Filename
+---  -----------  ------  --------  ----  ------------------------  ----------------
+Hunting with: scsi
+scanning bus for devices...
+  Device 0: (0:0) Vendor: KINGSTON Prod.: TY7B-128 Rev: 0004
+            Type: Hard Disk
+            Capacity: 122136.0 MB = 119.2 GB (31266816 x 4096)
+Scanning bootdev 'ufs_scsi.id0lun0.bootdev':
+  0  efi          ready   scsi         1  ufs_scsi.id0lun0.bootdev. /EFI/BOOT/BOOTRISCV64.EFI
+No more bootdevs
+---  -----------  ------  --------  ----  ------------------------  ----------------
+(1 bootflow, 1 valid)
+=> 
+## step cmd[bootflow scan -l scsi]: ok 
+
+## host> bootflow select 0
+bootflow select 0
+=> 
+## step cmd[bootflow select 0]: ok 
+
+## host> bootflow boot
+bootflow boot
+** Booting bootflow 'ufs_scsi.id0lun0.bootdev.part_1' with efi
+7[r[999;999H[6n8Booting /\EFI\BOOT\BOOTRISCV64.EFI
+error: term/serial.c:grub_cmd_serial:358:serial port `com0' isn't found.
+error: commands/terminal.c:handle_command:138:terminal `serial' isn't found.
+error: commands/terminal.c:handle_command:138:terminal `serial' isn't found.
+[?25l[0;37;40m[0;37;40m[0;37;40m[2J[1;1H[0;37;40m[2;28HGNU GRUB  version 2:2.16-1
+
+[0;37;40m[4;2H┌─────────────────────────────────────────────────��──────────────────────────┐[5;2H│[5;79H│[6;2H│[6;79H│[7;2H│[7;79H│[8;2H│[8;79H│[9;2H│[9;79H│[10;2H│[10;79H│[11;2H│[11;79H│[12;2H│[12;79H│[13;2H│[13;79H│[14;2H│[14;79H│[15;2H│[15;79H│[16;2H│[16;79H│[17;2H│[17;79H│[18;2H└────────────────────────────────────────────────────────────────────────────┘[0;37;40m[19;2H[20;2H[0;37;40m     Use the ▲ and ▼ keys to select which entry is highlighted.          
+      Press enter to boot the selected OS, `e' to edit the commands       
+      before booting or `c' for a command-line.                           [5;80H [0;30;47m[5;3H*Arch Linux (kernel do fabricante 6.18.3-generic)                           [0;37;40m[5;78H[0;37;40m[0;37;40m[6;3H BXM test 00021 +GPU DTB 7.4.0-rc4-00021-g39f8ac690b24                      [0;37;40m[6;78H[0;37;40m[0;37;40m[7;3H Bianbu LXQt 4.0.8 (UFS, kernel 6.18.3-generic)                             [0;37;40m[7;78H[0;37;40m[0;37;40m[8;3H TEST Imagination 7.4.0-rc4-00021-g39f8ac690b24                             [0;37;40m[8;78H[0;37;40m[0;37;40m[9;3H Arch Linux, with Linux linux                                               [0;37;40m[9;78H[0;37;40m[0;37;40m[10;3H Arch Linux Custom (7.4.0-rc4-00052-g85048650de3c)                          [0;37;40m[10;78H[0;37;40m[0;37;40m[11;3H                                                                            [0;37;40m[11;78H[0;37;40m[0;37;40m[12;3H                                                                            [0;37;40m[12;78H[0;37;40m[0;37;40m[13;3H                                                                            [0;37;40m[13;78H[0;37;40m[0;37;40m[14;3H                                                                            [0;37;40m[14;78H[0;37;40m[0;37;40m[15;3H                                                                            [0;37;40m[15;78H[0;37;40m[0;37;40m[16;3H                                                                            [0;37;40m[16;78H[0;37;40m[0;37;40m[17;3H                                                                            [0;37;40m[17;78H[0;37;40m[17;80H [5;78H[23;1H   The highlighted entry will be executed automatically in 5s.                 [5;78H
+## step grub-menu: ok 
+
+## host: 5 x down, enter
+[23;1H                                                                               [24;1H                                                                               [5;78H[0;37;40m[5;3H Arch Linux (kernel do fabricante 6.18.3-generic)                           [0;37;40m[5;78H[0;37;40m[0;30;47m[6;3H*BXM test 00021 +GPU DTB 7.4.0-rc4-00021-g39f8ac690b24                      [0;37;40m[6;78H[0;37;40m[0;37;40m[6;3H BXM test 00021 +GPU DTB 7.4.0-rc4-00021-g39f8ac690b24                      [0;37;40m[6;78H[0;37;40m[0;30;47m[7;3H*Bianbu LXQt 4.0.8 (UFS, kernel 6.18.3-generic)                             [0;37;40m[7;78H[0;37;40m[0;37;40m[7;3H Bianbu LXQt 4.0.8 (UFS, kernel 6.18.3-generic)                             [0;37;40m[7;78H[0;37;40m[0;30;47m[8;3H*TEST Imagination 7.4.0-rc4-00021-g39f8ac690b24                             [0;37;40m[8;78H[0;37;40m[0;37;40m[8;3H TEST Imagination 7.4.0-rc4-00021-g39f8ac690b24                             [0;37;40m[8;78H[0;37;40m[0;30;47m[9;3H*Arch Linux, with Linux linux                                               [0;37;40m[9;78H[0;37;40m[0;37;40m[9;3H Arch Linux, with Linux linux                                               [0;37;40m[9;78H[0;37;40m[0;30;47m[10;3H*Arch Linux Custom (7.4.0-rc4-00052-g85048650de3c)                          [0;37;40m[10;78H[0;37;40m[?25h[0;37;40m[0;37;40m[2J[1;1H[0;37;40m[0;37;40m[0;37;40m[2J[1;1H[0;37;40m[    0.000000] Booting Linux on hartid 0
+[    0.000000] Linux version 7.4.0-rc4-00052-g85048650de3c (thalles@qtj1) (riscv64-linux-gnu-gcc (GCC) 16.2.1 20260810, GNU ld (GNU Binutils) 2.47) #2 SMP PREEMPT_DYNAMIC Sun Nov 29 08:56:52 -03 2026
+[    0.000000] Machine model: SpacemiT K3 Pico-ITX
+[    0.000000] SBI specification v3.0 detected
+[    0.000000] SBI implementation ID=0x1 Version=0x10009
+[    0.000000] SBI TIME extension detected
+[    0.000000] SBI IPI extension detected
+[    0.000000] SBI RFENCE extension detected
+[    0.000000] SBI SRST extension detected
+[    0.000000] SBI DBCN extension detected
+[    0.000000] SBI FWFT extension detected
+[    0.000000] earlycon: uart8250 MMIO32:0x00000000d4017000 (options '')
+[    0.000000] printk: legacy bootconsole [uart8250] enabled
+[    0.000000] efi: EFI v2.11 by Das U-Boot
+[    0.000000] efi: RTPROP=0x4fe5c9040 SMBIOS 3.0=0x4fe726000 INITRD=0x4fe57c040 MEMRESERVE=0x4fe57b040 
+[    0.000000] OF: reserved mem: Reserved memory: No reserved-memory node in the DT
+[    0.000000] SBI HSM extension detected
+[    0.000000] riscv: base ISA extensions abcdfhimv
+[    0.000000] riscv: ELF capabilities abcdfimv
+[    0.000000] Queued spinlock using Ziccrse: enabled
+[    0.000000] Zone ranges:
+[    0.000000]   DMA32    empty
+[    0.000000]   Normal   [mem 0x0000000100000000-0x00000004ffffffff]
+[    0.000000] Movable zone start for each node
+[    0.000000] Early memory node ranges
+[    0.000000]   node   0: [mem 0x0000000100000000-0x00000001000bffff]
+[    0.000000]   node   0: [mem 0x00000001000c0000-0x00000004fe3fffff]
+[    0.000000]   node   0: [mem 0x00000004fe400000-0x00000004fe400fff]
+[    0.000000]   node   0: [mem 0x00000004fe401000-0x00000004fe5c8fff]
+[    0.000000]   node   0: [mem 0x00000004fe5c9000-0x00000004fe5c9fff]
+[    0.000000]   node   0: [mem 0x00000004fe5ca000-0x00000004fe5cafff]
+[    0.000000]   node   0: [mem 0x00000004fe5cb000-0x00000004fe5ebfff]
+[    0.000000]   node   0: [mem 0x00000004fe5ec000-0x00000004fe5edfff]
+[    0.000000]   node   0: [mem 0x00000004fe5ee000-0x00000004fe5eefff]
+[    0.000000]   node   0: [mem 0x00000004fe5ef000-0x00000004fe725fff]
+[    0.000000]   node   0: [mem 0x00000004fe726000-0x00000004fe726fff]
+[    0.000000]   node   0: [mem 0x00000004fe727000-0x00000004ff71bfff]
+[    0.000000]   node   0: [mem 0x00000004ff71c000-0x00000004ff71dfff]
+[    0.000000]   node   0: [mem 0x00000004ff71e000-0x00000004ffffffff]
+[    0.000000] Initmem setup node 0 [mem 0x0000000100000000-0x00000004ffffffff]
+[    0.000000] percpu: Embedded 31 pages/cpu s88984 r8192 d29800 u126976
+[    0.000000] pcpu-alloc: s88984 r8192 d29800 u126976 alloc=31*4096
+[    0.000000] pcpu-alloc: [0] 0 [0] 1 [0] 2 [0] 3 [0] 4 [0] 5 [0] 6 [0] 7 
+[    0.000000] Kernel command line: BOOT_IMAGE=/boot/custom/linux-7.4.0-rc4-00052-g85048650de3c/Image root=PARTLABEL=ArchRootFs rw rootwait console=ttyS0,115200 earlycon=uart8250,mmio32,0xd4017000 loglevel=8
+[    0.000000] printk: log buffer data + meta data: 131072 + 458752 = 589824 bytes
+[    0.000000] Dentry cache hash table entries: 2097152 (order: 12, 16777216 bytes, linear)
+[    0.000000] Inode-cache hash table entries: 1048576 (order: 11, 8388608 bytes, linear)
+[    0.000000] software IO TLB: SWIOTLB bounce buffer size adjusted to 16MB
+[    0.000000] software IO TLB: area num 8.
+[    0.000000] software IO TLB: mapped [mem 0x00000004e8200000-0x00000004e9200000] (16MB)
+[    0.000000] Built 1 zonelists, mobility grouping on.  Total pages: 4194304
+[    0.000000] mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+[    0.000000] SLUB: HWalign=64, Order=0-3, MinObjects=0, CPUs=8, Nodes=1
+[    0.000000] Dynamic Preempt: lazy
+[    0.000000] rcu: Preemptible hierarchical RCU implementation.
+[    0.000000] rcu: 	RCU event tracing is enabled.
+[    0.000000] rcu: 	RCU restricting CPUs from NR_CPUS=256 to nr_cpu_ids=8.
+[    0.000000] 	Trampoline variant of Tasks RCU enabled.
+[    0.000000] 	Tracing variant of Tasks RCU enabled.
+[    0.000000] rcu: RCU calculated value of scheduler-enlistment delay is 25 jiffies.
+[    0.000000] rcu: Adjusting geometry for rcu_fanout_leaf=16, nr_cpu_ids=8
+[    0.000000] RCU Tasks: Setting shift to 3 and lim to 1 rcu_task_cb_adjust=1 rcu_task_cpu_ids=8.
+[    0.000000] NR_IRQS: 64, nr_irqs: 64, preallocated irqs: 0
+[    0.000000] riscv-intc: 64 local interrupts mapped using AIA
+[    0.000000] riscv-imsic: interrupt-controller@e0400000: providing IPIs using interrupt 1
+[    0.000000] rcu: srcu_init: Setting srcu_struct sizes based on contention.
+[    0.000000] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+[    0.000000] clocksource: riscv_clocksource: mask: 0xffffffffffffffff max_cycles: 0x588fe9dc0, max_idle_ns: 440795202592 ns
+[    0.000000] sched_clock: 64 bits at 24MHz, resolution 41ns, wraps every 4398046511097ns
+[    0.008120] riscv-timer: Timer interrupt in S-mode is available via sstc extension
+[    0.016291] Console: colour dummy device 80x25
+[    0.020894] Calibrating delay loop (skipped), value calculated using timer frequency.. 48.00 BogoMIPS (lpj=96000)
+[    0.031334] pid_max: default: 32768 minimum: 301
+[    0.036536] Mount-cache hash table entries: 32768 (order: 6, 262144 bytes, linear)
+[    0.044273] Mountpoint-cache hash table entries: 32768 (order: 6, 262144 bytes, linear)
+[    0.052735] VFS: Finished mounting rootfs on nullfs
+[    0.060257] riscv: ELF compat mode unsupported
+[    0.060284] ASID allocator using 16 bits (65536 entries)
+[    0.070345] rcu: Hierarchical SRCU implementation.
+[    0.075221] rcu: 	Max phase no-delay instances is 1000.
+[    0.080774] Timer migration: 1 hierarchy levels; 8 children per group; 1 crossnode level
+[    0.089197] Remapping and enabling EFI services.
+[    0.094304] smp: Bringing up secondary CPUs ...
+[    0.105100] smp: Brought up 1 node, 8 CPUs
+[    0.110328] Memory: 16385868K/16777216K available (12711K kernel code, 5956K rwdata, 6144K rodata, 2533K init, 483K bss, 382188K reserved, 0K cma-reserved)
+[    0.125037] devtmpfs: initialized
+[    0.135801] posixtimers hash table entries: 4096 (order: 4, 65536 bytes, linear)
+[    0.143488] futex hash table entries: 2048 (131072 bytes on 1 NUMA nodes, total 128 KiB, linear).
+[    0.153525] DMI: SMBIOS 3.7.0 present.
+[    0.157363] DMI: spacemit SpacemiT K3 Pico-ITX/SpacemiT K3 Pico-ITX, BIOS 2027.01-rc3-00114-g2d98a3141da6-dirty 01/01/2027
+[    0.168599] DMI: Memory slots populated: 0/0
+[    0.173421] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+[    0.180130] DMA: preallocated 2048 KiB GFP_KERNEL pool for atomic allocations
+[    0.187417] audit: initializing netlink subsys (disabled)
+[    0.193084] audit: type=2000 audit(0.104:1): state=initialized audit_enabled=0 res=1
+[    0.193514] thermal_sys: Registered thermal governor 'step_wise'
+[    0.201042] cpuidle: using governor menu
+[    0.216117] /soc/dp@cac88000: Fixed dependency cycle(s) with /soc/dpu@c0440000
+[    0.223501] /soc/dpu@c0440000: Fixed dependency cycle(s) with /soc/dp@cac88000
+[    0.238087] /soc/system-controller@d4282800: Fixed dependency cycle(s) with /soc/dp@cac88000/phy
+[    0.247101] /soc/dp@cac88000: Fixed dependency cycle(s) with /soc/dp@cac88000/phy
+[    0.254719] /soc/dp@cac88000: Fixed dependency cycle(s) with /soc/system-controller@d4282800
+[    0.264827] HugeTLB: registered 64.0 KiB page size, pre-allocated 0 pages
+[    0.271736] HugeTLB: 0 KiB vmemmap can be freed for a 64.0 KiB page
+[    0.278107] HugeTLB: registered 2.00 MiB page size, pre-allocated 0 pages
+[    0.284996] HugeTLB: 28 KiB vmemmap can be freed for a 2.00 MiB page
+[    0.292329] ACPI: Interpreter disabled.
+[    0.296578] iommu: Default domain type: Translated
+[    0.301456] iommu: DMA domain TLB invalidation policy: strict mode
+[    0.319865] SCSI subsystem initialized
+[    0.323852] libata version 3.00 loaded.
+[    0.327969] usbcore: registered new interface driver usbfs
+[    0.333675] usbcore: registered new interface driver hub
+[    0.339164] usbcore: registered new device driver usb
+[    0.345046] efivars: Registered efivars operations
+[    0.350416] Advanced Linux Sound Architecture Driver Initialized.
+[    0.357784] vgaarb: loaded
+[    0.360902] clocksource: Switched to clocksource riscv_clocksource
+[    0.375926] pnp: PnP ACPI: disabled
+[    0.379779] NET: Registered PF_INET protocol family
+[    0.385212] IP idents hash table entries: 262144 (order: 9, 2097152 bytes, linear)
+[    0.407598] tcp_listen_portaddr_hash hash table entries: 8192 (order: 5, 131072 bytes, linear)
+[    0.416430] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)
+[    0.424305] TCP established hash table entries: 131072 (order: 8, 1048576 bytes, linear)
+[    0.433063] TCP bind hash table entries: 65536 (order: 9, 2097152 bytes, linear)
+[    0.441382] TCP: Hash tables configured (established 131072 bind 65536)
+[    0.448202] UDP hash table entries: 8192 (order: 7, 524288 bytes, linear)
+[    0.455559] NET: Registered PF_UNIX/PF_LOCAL protocol family
+[    0.461817] RPC: Registered named UNIX socket transport module.
+[    0.467881] RPC: Registered udp transport module.
+[    0.472713] RPC: Registered tcp transport module.
+[    0.477496] RPC: Registered tcp-with-tls transport module.
+[    0.483062] RPC: Registered tcp NFSv4.1 backchannel transport module.
+[    0.505663] cpu4: scalar unaligned word access speed is 1.77x byte access speed (fast)
+[    0.505662] cpu3: scalar unaligned word access speed is 1.58x byte access speed (fast)
+[    0.505665] cpu2: scalar unaligned word access speed is 1.56x byte access speed (fast)
+[    0.505665] cpu5: scalar unaligned word access speed is 1.77x byte access speed (fast)
+[    0.505666] cpu7: scalar unaligned word access speed is 1.91x byte access speed (fast)
+[    0.505667] cpu6: scalar unaligned word access speed is 2.36x byte access speed (fast)
+[    0.505666] cpu1: scalar unaligned word access speed is 1.78x byte access speed (fast)
+[    0.505668] cpu0: scalar unaligned word access speed is 1.68x byte access speed (fast)
+[    0.589037] cpu0: vector unaligned word access speed is 4.13x byte access speed (fast)
+[    0.589044] cpu1: vector unaligned word access speed is 4.12x byte access speed (fast)
+[    0.589056] cpu3: vector unaligned word access speed is 4.12x byte access speed (fast)
+[    0.589065] cpu6: vector unaligned word access speed is 4.13x byte access speed (fast)
+[    0.589068] cpu5: vector unaligned word access speed is 4.12x byte access speed (fast)
+[    0.589074] cpu7: vector unaligned word access speed is 4.13x byte access speed (fast)
+[    0.589075] cpu4: vector unaligned word access speed is 4.13x byte access speed (fast)
+[    0.597444] cpu2: vector unaligned word access speed is 4.12x byte access speed (fast)
+[    0.653397] PCI: CLS 0 bytes, default 64
+[    0.657469] NET: Registered PF_INET6 protocol family
+[    0.663638] Segment Routing with IPv6
+[    0.667420] In-situ OAM (IOAM) with IPv6
+[    0.671847] Unpacking initramfs...
+[    0.672923] workingset: timestamp_bits=46 (anon: 41) max_order=22 bucket_order=0 (anon: 0)
+[    0.684205] Key type nfs_keyring registered
+[    0.688796] NFS: Registering the id_resolver key type
+[    0.693982] Key type id_resolver registered
+[    0.698239] Key type id_legacy registered
+[    0.702347] nfs4filelayout_init: NFSv4 File Layout Driver Registering...
+[    0.709168] nfs4flexfilelayout_init: NFSv4 Flexfile Layout Driver Registering...
+[    0.716968] 9p: Installing v9fs 9p2000 file system support
+[    0.722805] Block layer SCSI generic (bsg) driver version 0.4 loaded (major 244)
+[    0.730547] io scheduler mq-deadline registered
+[    0.735168] io scheduler kyber registered
+[    0.739282] io scheduler bfq registered
+[    0.745666] riscv-imsic: interrupt-controller@e0400000:  hart-index-bits: 4,  guest-index-bits: 6
+[    0.754694] riscv-imsic: interrupt-controller@e0400000: group-index-bits: 0, group-index-shift: 24
+[    0.763806] riscv-imsic: interrupt-controller@e0400000: per-CPU IDs 511 at base address 0x00000000e0400000
+[    0.773608] riscv-imsic: interrupt-controller@e0400000: total 4080 interrupts available
+[    0.850985] Serial: 8250/16550 driver, 4 ports, IRQ sharing disabled
+[    0.871843] loop: module loaded
+[    0.878220] e1000e: Intel(R) PRO/1000 Network Driver
+[    0.883269] e1000e: Copyright(c) 1999 - 2015 Intel Corporation.
+[    0.890341] usbcore: registered new interface driver uas
+[    0.895806] usbcore: registered new interface driver usb-storage
+[    0.902111] mousedev: PS/2 mouse device common for all mice
+[    0.911207] usbcore: registered new interface driver usbhid
+[    0.916886] usbhid: USB HID core driver
+[    0.921395] riscv-pmu-sbi: SBI PMU extension is available
+[    0.926932] riscv-pmu-sbi: 16 firmware and 18 hardware counters
+[    0.937908] NET: Registered PF_PACKET protocol family
+[    0.943115] 9pnet: Installing 9P2000 support
+[    0.947541] Key type dns_resolver registered
+[    1.000860] riscv-aplic e0804000.interrupt-controller: 512 interrupts forwarded to MSI base 0x00000000e0400000
+[    1.016942] /soc/i2c@d401d800/p1@41: Fixed dependency cycle(s) with /soc/i2c@d401d800/p1@41/regulators/buck4
+[    1.041252] spacemit-p1-rtc spacemit-p1-rtc.2.auto: registered as rtc0
+[    1.048650] spacemit-p1-rtc spacemit-p1-rtc.2.auto: setting system clock to 2026-12-06T15:29:19 UTC (1796570959)
+[    1.060094] ufshcd-spacemit c0e00000.ufs: ufshcd_populate_vreg: Unable to find vdd-hba-supply regulator, assuming enabled
+[    1.071251] ufshcd-spacemit c0e00000.ufs: ufshcd_populate_vreg: Unable to find vcc-supply regulator, assuming enabled
+[    1.082032] ufshcd-spacemit c0e00000.ufs: ufshcd_populate_vreg: Unable to find vccq-supply regulator, assuming enabled
+[    1.092904] ufshcd-spacemit c0e00000.ufs: ufshcd_populate_vreg: Unable to find vccq2-supply regulator, assuming enabled
+[    1.106120] scsi host0: ufshcd
+[    1.294615] scsi 0:0:0:49488: Well-known LUN    KINGSTON TY7B-128         0004 PQ: 0 ANSI: 6
+[    1.295655] printk: console [ttyS0] disabled
+[    1.307973] d4017000.serial: ttyS0 MMIO32:0x00000000d4017000 (irq = 18, base_baud = 907421) is a XScale
+[    1.309257] scsi 0:0:0:49476: Well-known LUN    KINGSTON TY7B-128         0004 PQ: 0 ANSI: 6
+[    1.326150] printk: console [ttyS0] enabled
+[    1.326150] printk: console [ttyS0] enabled
+[    1.331463] ufshcd-spacemit c0e00000.ufs: ufshcd_scsi_add_wlus: BOOT WLUN not found
+[    1.334679] printk: legacy bootconsole [uart8250] disabled
+[    1.340605] scsi 0:0:0:0: Direct-Access     KINGSTON TY7B-128         0004 PQ: 0 ANSI: 6
+[    1.331463] ufshcd-spacemit c0e00000.ufs: ufshcd_scsi_add_wlus: BOOT WLUN not found
+[    1.334679] printk: legacy bootconsole [uart8250] disabled
+[    1.340605] scsi 0:0:0:0: Direct-Access     KINGSTON TY7B-128         0004 PQ: 0 ANSI: 6
+[    1.378791] clk: Disabling unused clocks
+[    1.379462] PM: genpd: Disabling unused power domains
+[    1.379477] ALSA device list:
+[    1.379483]   No soundcards found.
+[    1.383542] sd 0:0:0:0: [sda] 31266816 4096-byte logical blocks: (128 GB/119 GiB)
+[    1.383718] sd 0:0:0:0: [sda] Write Protect is off
+[    1.383728] sd 0:0:0:0: [sda] Mode Sense: 00 32 00 10
+[    1.383849] sd 0:0:0:0: [sda] Write cache: enabled, read cache: enabled, supports DPO and FUA
+[    1.383906] sd 0:0:0:0: [sda] Preferred minimum I/O size 524288 bytes
+[    1.383915] sd 0:0:0:0: [sda] Optimal transfer size 524288 bytes
+[    1.439501]  sda: sda1 sda2 sda3 sda4
+[    1.440233] sd 0:0:0:0: [sda] Attached SCSI disk
+[    1.660606] [    1.663197] Freeing unused kernel image (initmem) memory: 2532K
+[    1.666708] Checked W+X mappings: passed, no W+X pages found
+[    1.666728] Run /init as init process
+[    1.666732]   with arguments:
+[    1.666735]     /init
+[    1.666738]   with environment:
+[    1.666741]     HOME=/
+[    1.666744]     TERM=linux
+mount: /sys/firmware/efi/efivars: unknown filesystem type 'efivarfs'.
+       dmesg(1) may have more information after failed mount system call.
+:: running early hook [udev]

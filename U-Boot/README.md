@@ -7,7 +7,7 @@ firmware of this project on the SpacemiT K3.
 | Path | What |
 |---|---|
 | `u-boot-upstream/` | submodule: mainline U-Boot, pinned at `3257d2b37be`; never edited by hand |
-| `u-boot-upstream-patches/` | patches applied to `u-boot-upstream`: community series, our series (DDR firmware, UFS, USB fastboot) and development-only patches; see its `README.md` |
+| `u-boot-upstream-patches/` | patches applied to `u-boot-upstream`: community series, our series (DDR firmware, UFS, USB fastboot, DisplayPort video), a mainline fastboot fix and development-only patches; see its `README.md` |
 | `configs/` | config fragments for board tests, merged on top of `spacemit_k3_defconfig` |
 | `logs/` | board logs of U-Boot work that is not the DDR firmware (storage, USB boot, SPL layout) |
 | `opensbi-upstream/` | submodule: upstream OpenSBI, builds `fw_dynamic.bin` for `u-boot.itb` (K3 supported upstream) |

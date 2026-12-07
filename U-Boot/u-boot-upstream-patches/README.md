@@ -11,21 +11,28 @@ by hand: apply the patches, build, test.
 | `patches-ddr/` | **our series** (cover letter + 4 patches): PMU firmware cross compiled in the U-Boot build by default (`drivers/ram/spacemit/k3/pmu-fw` → symlink to this project's `src/`) or taken as external `lpddr5_imem.bin` / `lpddr5_dmem.bin` blobs; `base-commit` = the community series | **not ready** (see the notes in the cover letter and patch 2) |
 | `patches-ufs/` | **our series, ready to send**: cover letter + 6 patches, `base-commit` = the community series | to send |
 | `patches-usb/` | **our series**: SPL loads the next stage over USB fastboot on the BootROM download port, U-Boot proper flashes the SPI NOR over fastboot (cover letter + 5 patches); on top of `patches-ufs` (defconfig context only), needs `boot-dev/` | to send |
+| `patches-video/` | **our series**: DisplayPort video output (cover letter + 9 patches): K3 PLL1 clock fix, power domains, DPU and DP drivers, DT, Pico ITX USB-C DP; on top of `patches-usb` (defconfig/doc context only) | to send |
+| `patches-fastboot/` | one fix for mainline fastboot (`fb_block.c` tests `!dev_desc` instead of `!*dev_desc`); based on plain mainline, independent of everything else | to send |
 
 ## Apply
 
 ```sh
 cd U-Boot/u-boot-upstream
-git checkout -b k3-upstream 3257d2b37be
+# always start again from the pinned upstream commit: no local branches,
+# nothing left over from an earlier apply
+git am --abort 2>/dev/null
+git checkout -f --detach 3257d2b37be
+git clean -fd
 git am ../u-boot-upstream-patches/patches-community/pinctrl/000[1-9]-*.patch \
        ../u-boot-upstream-patches/patches-community/pinctrl/001[0-3]-*.patch \
        ../u-boot-upstream-patches/patches-community/ddr/000[1-5]-*.patch \
        ../u-boot-upstream-patches/patches-community/spl-nor/000[1-5]-*.patch \
        ../u-boot-upstream-patches/patches-community/boot-dev/000[1-4]-*.patch
-# each series applies on its own on top of patches-community
+# in this order: ufs, usb and video each sit on the one before (context only)
 git am ../u-boot-upstream-patches/patches-ddr/000[1-4]*.patch
 git am ../u-boot-upstream-patches/patches-ufs/000[1-6]*.patch
 git am ../u-boot-upstream-patches/patches-usb/000[1-5]*.patch
+git am ../u-boot-upstream-patches/patches-video/000[1-9]*.patch
 # development only:
 find ../u-boot-upstream-patches/patches-experimental -name '*.patch' | sort | xargs -n1 git apply
 ```
@@ -78,6 +85,32 @@ split into patches: `U-Boot/logs/spl-fastboot-uboot` (r56); the exact
 series (patches 1–4; patch 5 only fixed the doc example offset afterwards)
 in r61: USB chain to the U-Boot prompt, `fastboot flash` of the last 64 KiB
 of the 8 MiB NOR verified with crc32 and restored to its original content.
+
+## The `patches-video` series
+
+1. `clk: spacemit: k3: Keep the PLL1 outputs of the CPU and bus clocks running` — the PLL1 output gates (1228.8 … 245.76 MHz) feed the CPU clusters, CCI and AXI but nobody enables them; reparenting the DPU `mclk` gated `pll1_d4_614p4` and stopped the board. Marked `CLK_IS_CRITICAL`.
+2. `dt-bindings: power: Add SpacemiT K3 power domain IDs` — copy of the header of Yixun Lan's Linux series v5 (<https://lore.kernel.org/all/20261118-04-k3-pm-support-v5-0-42394acdf3e3@kernel.org/>), until it reaches `dts/upstream`.
+3. `power: domain: Add SpacemiT K3 power domain driver` — bound to the APMU node like the reset driver; sequences from the Linux driver.
+4. `video: spacemit: Add K3 display controller driver` — DPU (`spacemit,k3-dpu`): power, resets, clocks, mode from the display at the end of its port, one ARGB8888 layer; register sequence from the SpacemiT vendor U-Boot (undocumented).
+5. `video: spacemit: Add K3 DisplayPort transmitter driver` — Innosilicon DP controller + PHY (`spacemit,k3-dp`): AUX, DPCD, EDID (first mode up to 1920x1080, else 1080p60), link training (lowest rate/lanes that fit, sink's swing/pre-emphasis applied), core and pixel PLLs, MSA.
+6. `riscv: dts: spacemit: k3: Describe display controller 1 and DP1` — `arch/riscv/dts/spacemit-k3-display.dtsi` (a board includes it: `k3-pico-itx-u-boot.dtsi` is processed before `spacemit-k3-u-boot.dtsi`); `external_clk` fixed clock so `edp1_pxclk` can take the PHY pixel clock.
+7. `riscv: dts: spacemit: k3-pico-itx: Enable the DisplayPort output` — DP over USB-C (alternate mode by the board), HPD on GPIO 24 function 6.
+8. `configs: spacemit_k3: Enable the display output` — video, power domains; `stdout`/`stderr` = `serial,vidconsole` in the default environment.
+9. `doc: spacemit: k3: Describe the display output of the Pico-ITX`.
+
+Checks: every patch builds on its own with `spacemit_k3_defconfig`;
+`checkpatch.pl` 0 errors, 0 checks (MAINTAINERS reminders, covered by
+`N: spacemit`; one long URL). Board test: `U-Boot/logs/k3-video-dp` (r62–r70;
+r70 is the exact series). No Linux binding exists for the DPU and the DP
+transmitter yet.
+
+## The `patches-fastboot` fix
+
+`fastboot: blk: Check the block device returned by blk_get_dev()` — found
+while enabling fastboot in U-Boot proper (`patches-usb`); builds with
+`qcm6490_defconfig`, the only mainline board with `FASTBOOT_FLASH_BLOCK`;
+not run on hardware (K3 uses the SPI NOR provider). Maintainer: Mattijs
+Korpershoek (FASTBOOT).
 
 ## Community series
 

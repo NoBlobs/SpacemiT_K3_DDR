@@ -1,0 +1,284 @@
+From ed39542133142abd5e341dd51e496440a5456312 Mon Sep 17 00:00:00 2001
+From: Thalles Campagnani <thallescampagnani@gmail.com>
+Date: Mon, 7 Dec 2026 11:58:42 -0300
+Subject: [PATCH 3/9] power: domain: Add SpacemiT K3 power domain driver
+
+The APMU system controller of the K3 also switches the power domains of
+the VPU, the GPU, the audio block and the two display controllers; its
+binding already has #power-domain-cells. Add a driver for them, bound to
+the APMU node next to the clock and reset drivers.
+
+The power sequences follow the Linux SpacemiT power domain driver.
+
+Signed-off-by: Thalles Campagnani <thallescampagnani@gmail.com>
+---
+ drivers/clk/spacemit/clk-k3.c                 |  12 +-
+ drivers/power/domain/Kconfig                  |   8 +
+ drivers/power/domain/Makefile                 |   1 +
+ .../power/domain/spacemit-k3-power-domain.c   | 172 ++++++++++++++++++
+ include/soc/spacemit/k3-power-domain.h        |  13 ++
+ 5 files changed, 205 insertions(+), 1 deletion(-)
+ create mode 100644 drivers/power/domain/spacemit-k3-power-domain.c
+ create mode 100644 include/soc/spacemit/k3-power-domain.h
+
+diff --git a/drivers/clk/spacemit/clk-k3.c b/drivers/clk/spacemit/clk-k3.c
+index cf1433fe103..91901423456 100644
+--- a/drivers/clk/spacemit/clk-k3.c
++++ b/drivers/clk/spacemit/clk-k3.c
+@@ -9,6 +9,7 @@
+ #include <dm/device_compat.h>
+ #include <regmap.h>
+ #include <linux/clk-provider.h>
++#include <soc/spacemit/k3-power-domain.h>
+ #include <soc/spacemit/k3-reset.h>
+ #include <soc/spacemit/k3-syscon.h>
+ 
+@@ -1971,7 +1972,16 @@ static int k3_apbc_clk_bind(struct udevice *dev)
+ 
+ static int k3_apmu_clk_bind(struct udevice *dev)
+ {
+-	return spacemit_k3_reset_bind(dev, SPACEMIT_K3_RESET_APMU);
++	int ret;
++
++	ret = spacemit_k3_reset_bind(dev, SPACEMIT_K3_RESET_APMU);
++	if (ret)
++		return ret;
++
++	if (CONFIG_IS_ENABLED(SPACEMIT_K3_POWER_DOMAIN))
++		return spacemit_k3_power_domain_bind(dev);
++
++	return 0;
+ }
+ 
+ static int k3_dciu_clk_bind(struct udevice *dev)
+diff --git a/drivers/power/domain/Kconfig b/drivers/power/domain/Kconfig
+index 13a661ce04f..aa84e14072e 100644
+--- a/drivers/power/domain/Kconfig
++++ b/drivers/power/domain/Kconfig
+@@ -125,6 +125,14 @@ config SCMI_POWER_DOMAIN
+ 	  Enable power domain implementation based on SCMI power domain
+ 	  management protocol.
+ 
++config SPACEMIT_K3_POWER_DOMAIN
++	bool "Enable SpacemiT K3 power domain driver"
++	depends on POWER_DOMAIN && CLK_SPACEMIT_K3
++	help
++	  Enable support for the power domains of the SpacemiT K3 SoC (VPU,
++	  GPU, audio and the two display controllers), switched by the APMU
++	  system controller.
++
+ config TEGRA186_POWER_DOMAIN
+ 	bool "Enable Tegra186 BPMP-based power domain driver"
+ 	depends on TEGRA186_BPMP
+diff --git a/drivers/power/domain/Makefile b/drivers/power/domain/Makefile
+index 3b816ed3bed..c9a9267a6ea 100644
+--- a/drivers/power/domain/Makefile
++++ b/drivers/power/domain/Makefile
+@@ -29,6 +29,7 @@ obj-$(CONFIG_RENESAS_R8A78000_POWER_DOMAIN) += renesas-r8a78000-power-domain.o
+ obj-$(CONFIG_SANDBOX_POWER_DOMAIN) += sandbox-power-domain.o
+ obj-$(CONFIG_SANDBOX_POWER_DOMAIN) += sandbox-power-domain-test.o
+ obj-$(CONFIG_SCMI_POWER_DOMAIN) += scmi-power-domain.o
++obj-$(CONFIG_SPACEMIT_K3_POWER_DOMAIN) += spacemit-k3-power-domain.o
+ obj-$(CONFIG_TEGRA186_POWER_DOMAIN) += tegra186-power-domain.o
+ obj-$(CONFIG_TI_OMAP_PRM_POWER_DOMAIN) += ti-omap-prm.o
+ obj-$(CONFIG_TI_POWER_DOMAIN) += ti-power-domain.o
+diff --git a/drivers/power/domain/spacemit-k3-power-domain.c b/drivers/power/domain/spacemit-k3-power-domain.c
+new file mode 100644
+index 00000000000..c7973bafa26
+--- /dev/null
++++ b/drivers/power/domain/spacemit-k3-power-domain.c
+@@ -0,0 +1,172 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * SpacemiT K3 power domains, part of the APMU system controller
++ *
++ * Based on the Linux SpacemiT power domain driver by Yixun Lan and on the
++ * SpacemiT vendor U-Boot.
++ *
++ * Copyright (c) 2026 SpacemiT Technology Co. Ltd
++ * Copyright (C) 2026 Thalles Campagnani <thallescampagnani@gmail.com>
++ */
++
++#include <dm.h>
++#include <dm/device_compat.h>
++#include <dm/lists.h>
++#include <power-domain-uclass.h>
++#include <asm/io.h>
++#include <dt-bindings/power/spacemit,k3-power.h>
++#include <linux/bitops.h>
++#include <linux/delay.h>
++#include <linux/iopoll.h>
++
++#define APMU_POWER_STATUS_REG	0xf0
++#define APMU_POWER_TIMEOUT_US	10000
++
++struct k3_pd_param {
++	u16 reg_pwr_ctrl;
++	u8 bit_auto_pwr_on;
++	u8 bit_isolation;
++	u8 bit_sleep1;
++	u8 bit_sleep2;
++	u8 bit_hw_mode;
++	u8 bit_pwr_stat;
++	u8 bit_hw_pwr_stat;
++	bool use_hw;
++};
++
++static const struct k3_pd_param k3_pd_params[] = {
++	[K3_PMDOMAIN_VPU] = {
++		.reg_pwr_ctrl = 0xa8, .bit_auto_pwr_on = 0, .bit_isolation = 1,
++		.bit_sleep1 = 2, .bit_sleep2 = 3, .bit_hw_mode = 4,
++		.bit_pwr_stat = 2, .bit_hw_pwr_stat = 9, .use_hw = true,
++	},
++	[K3_PMDOMAIN_GPU] = {
++		.reg_pwr_ctrl = 0xd0, .bit_auto_pwr_on = 0, .bit_isolation = 1,
++		.bit_sleep1 = 2, .bit_sleep2 = 3, .bit_hw_mode = 4,
++		.bit_pwr_stat = 0, .bit_hw_pwr_stat = 8, .use_hw = true,
++	},
++	[K3_PMDOMAIN_AUDIO] = {
++		.reg_pwr_ctrl = 0x378, .bit_auto_pwr_on = 0, .bit_isolation = 1,
++		.bit_sleep1 = 2, .bit_sleep2 = 3, .bit_hw_mode = 4,
++		.bit_pwr_stat = 3,
++	},
++	[K3_PMDOMAIN_LCD0] = {
++		.reg_pwr_ctrl = 0x380, .bit_auto_pwr_on = 0, .bit_isolation = 1,
++		.bit_sleep1 = 2, .bit_sleep2 = 3, .bit_hw_mode = 4,
++		.bit_pwr_stat = 4, .bit_hw_pwr_stat = 12, .use_hw = true,
++	},
++	[K3_PMDOMAIN_LCD1] = {
++		.reg_pwr_ctrl = 0x3f4, .bit_auto_pwr_on = 0, .bit_isolation = 1,
++		.bit_sleep1 = 2, .bit_sleep2 = 3, .bit_hw_mode = 4,
++		.bit_pwr_stat = 5, .bit_hw_pwr_stat = 15, .use_hw = true,
++	},
++};
++
++struct k3_pd_priv {
++	void __iomem *base;
++};
++
++static u32 k3_pd_stat_bit(const struct k3_pd_param *p)
++{
++	return BIT(p->use_hw ? p->bit_hw_pwr_stat : p->bit_pwr_stat);
++}
++
++static int k3_pd_wait(struct power_domain *pd, bool on)
++{
++	struct k3_pd_priv *priv = dev_get_priv(pd->dev);
++	const struct k3_pd_param *p = &k3_pd_params[pd->id];
++	u32 bit = k3_pd_stat_bit(p), val;
++	int ret;
++
++	ret = readl_poll_timeout(priv->base + APMU_POWER_STATUS_REG, val,
++				 on ? (val & bit) : !(val & bit),
++				 APMU_POWER_TIMEOUT_US);
++	if (ret)
++		dev_err(pd->dev, "domain %lu: power %s timed out\n", pd->id,
++			on ? "on" : "off");
++
++	return ret;
++}
++
++static int k3_pd_on(struct power_domain *pd)
++{
++	struct k3_pd_priv *priv = dev_get_priv(pd->dev);
++	const struct k3_pd_param *p = &k3_pd_params[pd->id];
++	void __iomem *ctrl = priv->base + p->reg_pwr_ctrl;
++
++	if (readl(priv->base + APMU_POWER_STATUS_REG) & k3_pd_stat_bit(p))
++		return 0;
++
++	if (p->use_hw) {
++		setbits_le32(ctrl, BIT(p->bit_auto_pwr_on) | BIT(p->bit_hw_mode));
++		udelay(300);
++	} else {
++		setbits_le32(ctrl, BIT(p->bit_sleep1));
++		udelay(20);
++		setbits_le32(ctrl, BIT(p->bit_sleep1) | BIT(p->bit_sleep2));
++		udelay(20);
++		setbits_le32(ctrl, BIT(p->bit_isolation));
++		udelay(15);
++	}
++
++	return k3_pd_wait(pd, true);
++}
++
++static int k3_pd_off(struct power_domain *pd)
++{
++	struct k3_pd_priv *priv = dev_get_priv(pd->dev);
++	const struct k3_pd_param *p = &k3_pd_params[pd->id];
++	void __iomem *ctrl = priv->base + p->reg_pwr_ctrl;
++
++	if (p->use_hw) {
++		clrbits_le32(ctrl, BIT(p->bit_auto_pwr_on) | BIT(p->bit_hw_mode));
++		udelay(15);
++	} else {
++		clrbits_le32(ctrl, BIT(p->bit_isolation));
++		udelay(15);
++		clrbits_le32(ctrl, BIT(p->bit_sleep1) | BIT(p->bit_sleep2));
++		udelay(15);
++	}
++
++	return k3_pd_wait(pd, false);
++}
++
++static int k3_pd_request(struct power_domain *pd)
++{
++	if (pd->id >= ARRAY_SIZE(k3_pd_params))
++		return -EINVAL;
++
++	return 0;
++}
++
++static int k3_pd_probe(struct udevice *dev)
++{
++	struct k3_pd_priv *priv = dev_get_priv(dev);
++
++	priv->base = dev_remap_addr(dev);
++	if (!priv->base)
++		return -ENODEV;
++
++	return 0;
++}
++
++static const struct power_domain_ops k3_pd_ops = {
++	.request = k3_pd_request,
++	.on = k3_pd_on,
++	.off = k3_pd_off,
++};
++
++U_BOOT_DRIVER(spacemit_k3_power_domain) = {
++	.name = "spacemit_k3_power_domain",
++	.id = UCLASS_POWER_DOMAIN,
++	.probe = k3_pd_probe,
++	.priv_auto = sizeof(struct k3_pd_priv),
++	.ops = &k3_pd_ops,
++};
++
++int spacemit_k3_power_domain_bind(struct udevice *parent)
++{
++	return device_bind_driver_to_node(parent, "spacemit_k3_power_domain",
++					  "power-domain", dev_ofnode(parent),
++					  NULL);
++}
+diff --git a/include/soc/spacemit/k3-power-domain.h b/include/soc/spacemit/k3-power-domain.h
+new file mode 100644
+index 00000000000..fa1c5dbaeab
+--- /dev/null
++++ b/include/soc/spacemit/k3-power-domain.h
+@@ -0,0 +1,13 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * SpacemiT K3 power domain driver, bound to the APMU system controller
++ */
++
++#ifndef _SOC_SPACEMIT_K3_POWER_DOMAIN_H
++#define _SOC_SPACEMIT_K3_POWER_DOMAIN_H
++
++struct udevice;
++
++int spacemit_k3_power_domain_bind(struct udevice *parent);
++
++#endif /* _SOC_SPACEMIT_K3_POWER_DOMAIN_H */
+-- 
+2.56.1
+

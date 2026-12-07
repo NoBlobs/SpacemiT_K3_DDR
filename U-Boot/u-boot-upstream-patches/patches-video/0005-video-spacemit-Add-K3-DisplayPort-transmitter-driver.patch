@@ -1,0 +1,1276 @@
+From 9f4388c2e593029982ad9b4eace7d9ad726dd48e Mon Sep 17 00:00:00 2001
+From: Thalles Campagnani <thallescampagnani@gmail.com>
+Date: Mon, 7 Dec 2026 11:57:40 -0300
+Subject: [PATCH 5/9] video: spacemit: Add K3 DisplayPort transmitter driver
+
+Add a display driver for the DisplayPort transmitter of the SpacemiT K3,
+an Innosilicon controller with its PHY: AUX channel, sink capabilities,
+EDID over I2C-over-AUX, link training (clock recovery and channel
+equalization, at the lowest rate and lane count that carries the mode),
+the core and pixel PLLs of the PHY, and the main stream attributes.
+
+The mode is the first EDID timing up to 1920x1080, or 1920x1080@60 when
+the sink has no usable EDID. The PHY pixel PLL also gives the pixel
+clock of the display controller, selected through the external_clk
+parent of the eDP pixel clock mux.
+
+Based on the SpacemiT vendor U-Boot; the PHY swing and pre-emphasis the
+sink asks for during training are now applied.
+
+Signed-off-by: Thalles Campagnani <thallescampagnani@gmail.com>
+---
+ drivers/video/spacemit/Kconfig     |   9 +
+ drivers/video/spacemit/Makefile    |   1 +
+ drivers/video/spacemit/k3-dp-phy.c | 439 +++++++++++++++++++++
+ drivers/video/spacemit/k3-dp.c     | 590 +++++++++++++++++++++++++++++
+ drivers/video/spacemit/k3-dp.h     | 166 ++++++++
+ 5 files changed, 1205 insertions(+)
+ create mode 100644 drivers/video/spacemit/k3-dp-phy.c
+ create mode 100644 drivers/video/spacemit/k3-dp.c
+ create mode 100644 drivers/video/spacemit/k3-dp.h
+
+diff --git a/drivers/video/spacemit/Kconfig b/drivers/video/spacemit/Kconfig
+index 080e557672c..217d1378c83 100644
+--- a/drivers/video/spacemit/Kconfig
++++ b/drivers/video/spacemit/Kconfig
+@@ -9,6 +9,15 @@ config VIDEO_SPACEMIT_K3
+ 	  out a 32 bpp frame buffer to the display device at the other end of
+ 	  its port, which gives the mode.
+ 
++config VIDEO_SPACEMIT_K3_DP
++	bool "SpacemiT K3 DisplayPort transmitter"
++	depends on VIDEO_SPACEMIT_K3
++	default y
++	help
++	  Enable the DisplayPort transmitter of the SpacemiT K3 (Innosilicon
++	  controller and PHY). The mode comes from the sink's EDID, limited to
++	  1920x1080; without a usable EDID 1920x1080@60 is used.
++
+ config VIDEO_SPACEMIT_K3_MAX_XRES
+ 	int "Maximum horizontal resolution of the frame buffer"
+ 	depends on VIDEO_SPACEMIT_K3
+diff --git a/drivers/video/spacemit/Makefile b/drivers/video/spacemit/Makefile
+index d2bddfa7ceb..cc4749bd274 100644
+--- a/drivers/video/spacemit/Makefile
++++ b/drivers/video/spacemit/Makefile
+@@ -1,3 +1,4 @@
+ # SPDX-License-Identifier: GPL-2.0-only
+ 
+ obj-$(CONFIG_VIDEO_SPACEMIT_K3) += k3-dpu.o
++obj-$(CONFIG_VIDEO_SPACEMIT_K3_DP) += k3-dp.o k3-dp-phy.o
+diff --git a/drivers/video/spacemit/k3-dp-phy.c b/drivers/video/spacemit/k3-dp-phy.c
+new file mode 100644
+index 00000000000..ff91d1b8445
+--- /dev/null
++++ b/drivers/video/spacemit/k3-dp-phy.c
+@@ -0,0 +1,439 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * SpacemiT K3 DisplayPort transmitter: Innosilicon PHY (core and pixel PLLs,
++ * lane drivers)
++ *
++ * Based on the SpacemiT vendor U-Boot (drivers/video/spacemit/dp).
++ *
++ * Copyright (C) 2025 Spacemit Co., Ltd.
++ * Copyright (C) 2026 Thalles Campagnani <thallescampagnani@gmail.com>
++ */
++
++#include <div64.h>
++#include <log.h>
++#include <asm/io.h>
++#include <linux/bitops.h>
++#include <linux/delay.h>
++#include <linux/errno.h>
++#include <linux/kernel.h>
++#include "k3-dp.h"
++
++#define VCO_MIN_KHZ		1000000
++#define VCO_MAX_KHZ		3000000
++#define PLL_FRAC_MOD		BIT(24)
++#define PLL_ERR_KHZ		10
++
++void k3_dp_write(void __iomem *regs, u32 offset, u32 high, u32 low, u32 val)
++{
++	u32 mask = GENMASK(high, low);
++
++	clrsetbits_le32(regs + offset, mask, (val << low) & mask);
++}
++
++u32 k3_dp_read(void __iomem *regs, u32 offset, u32 high, u32 low)
++{
++	return (readl(regs + offset) & GENMASK(high, low)) >> low;
++}
++
++struct pll_cfg {
++	bool valid;
++	u32 vco_khz;
++	u8 prediv;
++	u16 fbdiv;
++	u32 frac;
++	/* core PLL */
++	u8 postdiv;
++	bool postdiv_en;
++	u8 clkdiv_16m;
++	/* pixel PLL */
++	bool div5_en;
++	u8 divm;
++	u8 divaux;
++	u8 pclk_div;
++};
++
++/* Prefer integer mode, then a lower pre-divider, then a higher VCO */
++static bool pll_better(const struct pll_cfg *a, const struct pll_cfg *best)
++{
++	if (!best->valid)
++		return true;
++	if (!a->frac != !best->frac)
++		return !a->frac;
++	if (a->prediv != best->prediv)
++		return a->prediv < best->prediv;
++
++	return a->vco_khz > best->vco_khz;
++}
++
++/* Find prediv, fbdiv and frac so that ref * (fbdiv + frac / 2^24) / prediv = vco */
++static int pll_solve(u32 vco_khz, u32 ref_khz, struct pll_cfg *cfg)
++{
++	u32 ref_hz = ref_khz * 1000;
++	u64 vco_hz = (u64)vco_khz * 1000;
++	u64 best_err = U64_MAX;
++	bool found = false;
++	int pre;
++
++	for (pre = 1; pre <= 63; pre++) {
++		u64 fb = vco_hz * pre, frac, vi, vf, err;
++		u32 rem = do_div(fb, ref_hz);
++
++		if (fb > 4095)
++			continue;
++
++		frac = (u64)rem * PLL_FRAC_MOD + ref_hz / 2;
++		do_div(frac, ref_hz);
++		frac = min_t(u64, frac, PLL_FRAC_MOD - 1);
++
++		vi = (u64)ref_hz * fb;
++		do_div(vi, pre);
++		vf = (u64)ref_hz * frac;
++		do_div(vf, pre);
++		do_div(vf, PLL_FRAC_MOD);
++		err = abs((s64)(vi + vf) - (s64)vco_hz);
++
++		if (err < best_err || (err == best_err && !frac && cfg->frac)) {
++			best_err = err;
++			cfg->prediv = pre;
++			cfg->fbdiv = fb;
++			cfg->frac = frac;
++			found = true;
++		}
++	}
++
++	return found ? 0 : -EINVAL;
++}
++
++/* Output rate in kHz of a solved PLL followed by a divider of div */
++static u32 pll_rate_khz(const struct pll_cfg *cfg, u32 ref_khz, u32 div)
++{
++	u64 ref_hz = (u64)ref_khz * 1000, vi, vf;
++
++	vi = ref_hz * cfg->fbdiv + cfg->prediv / 2;
++	do_div(vi, cfg->prediv);
++	vf = ref_hz * cfg->frac + cfg->prediv / 2;
++	do_div(vf, cfg->prediv);
++	vf += PLL_FRAC_MOD / 2;
++	do_div(vf, PLL_FRAC_MOD);
++	vi += vf + div / 2;
++	do_div(vi, div);
++	vi += 500;
++	do_div(vi, 1000);
++
++	return vi;
++}
++
++static bool pll_try(struct pll_cfg *c, u32 vco_khz, u32 ref_khz, u32 div,
++		    u32 target_khz)
++{
++	if (vco_khz < VCO_MIN_KHZ || vco_khz > VCO_MAX_KHZ)
++		return false;
++	if (pll_solve(vco_khz, ref_khz, c))
++		return false;
++	if (abs((int)pll_rate_khz(c, ref_khz, div) - (int)target_khz) > PLL_ERR_KHZ)
++		return false;
++
++	c->vco_khz = vco_khz;
++	c->valid = true;
++
++	return true;
++}
++
++static int k3_dp_phy_set_core_pll(struct k3_dp_phy *phy, u32 rate_khz)
++{
++	static const u8 postdivs[] = { 1, 2, 4, 8, 16, 32 };
++	static const u8 postdiv_reg[] = { 0, 0, 1, 3, 5, 7 };
++	struct pll_cfg best = {}, c;
++	void __iomem *r = phy->regs;
++	int i;
++
++	/* The core PLL runs at half the bit rate, times the post divider */
++	for (i = 0; i < ARRAY_SIZE(postdivs); i++) {
++		c = (struct pll_cfg){};
++		if (!pll_try(&c, rate_khz / 2 * postdivs[i], phy->ref_khz,
++			     postdivs[i], rate_khz / 2))
++			continue;
++		c.postdiv = postdiv_reg[i];
++		c.postdiv_en = postdivs[i] > 1;
++		c.clkdiv_16m = rate_khz / 2 / 64000;
++		if (pll_better(&c, &best))
++			best = c;
++	}
++	if (!best.valid)
++		return -EINVAL;
++
++	k3_dp_write(r, DP_MPLL_PD, 1);
++	mdelay(2);
++	k3_dp_write(r, DP_MPLL_PREDIV, best.prediv);
++	k3_dp_write(r, DP_MPLL_FBDIV_L, best.fbdiv & 0xff);
++	k3_dp_write(r, DP_MPLL_FBDIV_H, best.fbdiv >> 8);
++	k3_dp_write(r, DP_MPLL_DACPD, !best.frac);
++	k3_dp_write(r, DP_MPLL_DSMPD, !best.frac);
++	k3_dp_write(r, DP_MPLL_FRAC_L, best.frac & 0xff);
++	k3_dp_write(r, DP_MPLL_FRAC_M, (best.frac >> 8) & 0xff);
++	k3_dp_write(r, DP_MPLL_FRAC_H, (best.frac >> 16) & 0xff);
++	k3_dp_write(r, DP_MPLL_POSTDIV, best.postdiv);
++	k3_dp_write(r, DP_MPLL_POSTDIV_EN, best.postdiv_en);
++	k3_dp_write(r, DP_MPLL_VCOCLK_DIV8_EN, best.postdiv_en);
++	k3_dp_write(r, DP_MPLL_CLKDIV_16M, best.clkdiv_16m);
++	k3_dp_write(r, DP_PREPLL_LOCK_BYPASS, 1);
++	k3_dp_write(r, DP_MPLL_PD, 0);
++	mdelay(2);
++
++	return 0;
++}
++
++int k3_dp_phy_set_pixel_clock(struct k3_dp_phy *phy, u32 pclk_khz)
++{
++	static const u8 divm_factor[] = { 1, 2, 3, 5 };
++	struct pll_cfg best = {}, c;
++	void __iomem *r = phy->regs;
++	u32 ref = phy->ref_khz;
++	int p, i;
++
++	k3_dp_write(r, DP_PREPLL_DP_EN, 1);
++	k3_dp_write(r, DP_PREPLL_HDMI_EN, 0);
++
++	/* VCO divided by 5 */
++	c = (struct pll_cfg){ .div5_en = true };
++	if (pll_try(&c, pclk_khz * 5, ref, 5, pclk_khz))
++		best = c;
++
++	for (p = 1; p <= 31; p++) {
++		/* VCO divided by 2 * divm * pclk_div */
++		for (i = 0; i < ARRAY_SIZE(divm_factor); i++) {
++			u32 div = 2 * divm_factor[i] * p;
++
++			c = (struct pll_cfg){ .divaux = 1, .divm = i, .pclk_div = p };
++			if (pll_try(&c, pclk_khz * div, ref, div, pclk_khz) &&
++			    pll_better(&c, &best))
++				best = c;
++		}
++		/* VCO divided by 2 * divaux * pclk_div */
++		for (i = 2; i <= 31; i++) {
++			u32 div = 2 * i * p;
++
++			c = (struct pll_cfg){ .divaux = i, .pclk_div = p };
++			if (pll_try(&c, pclk_khz * div, ref, div, pclk_khz) &&
++			    pll_better(&c, &best))
++				best = c;
++		}
++	}
++	if (!best.valid)
++		return -EINVAL;
++
++	k3_dp_write(r, DP_PREPLL_PD, 1);
++	mdelay(2);
++	k3_dp_write(r, DP_PREPLL_PREDIV, best.prediv);
++	k3_dp_write(r, DP_PREPLL_FBDIV_L, best.fbdiv & 0xff);
++	k3_dp_write(r, DP_PREPLL_FBDIV_H, best.fbdiv >> 8);
++	k3_dp_write(r, DP_PREPLL_DACPD, !best.frac);
++	k3_dp_write(r, DP_PREPLL_DSMPD, !best.frac);
++	k3_dp_write(r, DP_PREPLL_FRAC_L, best.frac & 0xff);
++	k3_dp_write(r, DP_PREPLL_FRAC_M, (best.frac >> 8) & 0xff);
++	k3_dp_write(r, DP_PREPLL_FRAC_H, (best.frac >> 16) & 0xff);
++	k3_dp_write(r, DP_PREPLL_DIVM, best.divm);
++	k3_dp_write(r, DP_PREPLL_DIVAUX, best.divaux);
++	k3_dp_write(r, DP_PREPLL_DIV5_EN, best.div5_en);
++	k3_dp_write(r, DP_PREPLL_PCLK_DIV, best.pclk_div);
++	k3_dp_write(r, DP_PREPLL_PD, 0);
++	k3_dp_write(r, DP_PREPLL_PCLK_OUT, 1);
++	mdelay(2);
++
++	return 0;
++}
++
++int k3_dp_phy_set_link(struct k3_dp_phy *phy, u32 rate_khz, u8 lanes)
++{
++	int ret;
++
++	k3_dp_write(phy->regs, DP_PHY_NUM_LANES, lanes == 4 ? 2 : lanes - 1);
++	phy->lanes = lanes;
++
++	switch (rate_khz) {
++	case DP_RATE_RBR:
++		k3_dp_write(phy->regs, DP_PHY_RATE, 0);
++		break;
++	case DP_RATE_HBR:
++		k3_dp_write(phy->regs, DP_PHY_RATE, 1);
++		break;
++	case DP_RATE_HBR2:
++		k3_dp_write(phy->regs, DP_PHY_RATE, 2);
++		break;
++	default:
++		k3_dp_write(phy->regs, DP_PHY_RATE, 3);
++		break;
++	}
++
++	ret = k3_dp_phy_set_core_pll(phy, rate_khz);
++	if (ret)
++		return ret;
++	phy->rate_khz = rate_khz;
++
++	return 0;
++}
++
++int k3_dp_phy_power_on(struct k3_dp_phy *phy)
++{
++	int i;
++
++	k3_dp_write(phy->regs, DP_MPLL_PD, 0);
++	k3_dp_write(phy->regs, DP_PREPLL_PD, 0);
++	mdelay(2);
++	k3_dp_write(phy->regs, DP_XMIT_ENABLE, GENMASK(phy->lanes - 1, 0));
++	mdelay(2);
++
++	for (i = 0; i < 3; i++) {
++		if (k3_dp_read(phy->regs, DP_PREPLL_LOCK) &&
++		    k3_dp_read(phy->regs, DP_MPLL_LOCK))
++			return 0;
++		mdelay(2);
++	}
++	log_warning("DP PHY: PLLs not locked\n");
++
++	return 0;
++}
++
++void k3_dp_phy_power_off(struct k3_dp_phy *phy)
++{
++	k3_dp_write(phy->regs, DP_XMIT_ENABLE, 0);
++	mdelay(2);
++	k3_dp_write(phy->regs, DP_PREPLL_PD, 1);
++	mdelay(2);
++}
++
++struct lane_level {
++	u8 mainsel, postsel, presel, isel;
++};
++
++/* [rate][swing][pre-emphasis] */
++static const struct lane_level levels[4][3][3] = {
++	{	/* RBR */
++		{ {0x0a, 0, 0, 5}, {0x0e, 2, 0, 5}, {0x11, 4, 0, 5} },
++		{ {0x0c, 0, 0, 5}, {0x0f, 2, 0, 5}, {0x13, 5, 0, 5} },
++		{ {0x0f, 0, 0, 5}, {0x12, 3, 0, 5}, {0x18, 6, 0, 5} },
++	}, {	/* HBR */
++		{ {0x07, 0, 0, 5}, {0x0a, 2, 0, 5}, {0x0f, 5, 0, 5} },
++		{ {0x0d, 0, 0, 5}, {0x10, 2, 0, 5}, {0x14, 5, 0, 5} },
++		{ {0x12, 0, 0, 5}, {0x16, 3, 0, 5}, {0x19, 6, 0, 5} },
++	}, {	/* HBR2 */
++		{ {0x06, 0, 0, 5}, {0x09, 1, 0, 5}, {0x0d, 3, 0, 5} },
++		{ {0x0b, 0, 0, 5}, {0x12, 3, 0, 5}, {0x17, 5, 0, 5} },
++		{ {0x10, 0, 0, 5}, {0x1d, 4, 0, 5}, {0x1a, 6, 0, 5} },
++	}, {	/* HBR3 */
++		{ {0x06, 0, 0, 5}, {0x09, 1, 0, 5}, {0x0d, 3, 0, 5} },
++		{ {0x0b, 0, 0, 5}, {0x12, 3, 0, 5}, {0x17, 5, 0, 5} },
++		{ {0x10, 0, 0, 5}, {0x1d, 4, 0, 5}, {0x1a, 6, 0, 5} },
++	},
++};
++
++static void k3_dp_phy_lane_write(void __iomem *r, int lane,
++				 const struct lane_level *l)
++{
++	switch (lane) {
++	case 0:
++		k3_dp_write(r, DP_TX_ISEL_D0, l->isel);
++		k3_dp_write(r, DP_TX_MAINSEL_D0, l->mainsel);
++		k3_dp_write(r, DP_TX_POSTSEL_D0, l->postsel);
++		k3_dp_write(r, DP_TX_PRESEL_D0, l->presel);
++		break;
++	case 1:
++		k3_dp_write(r, DP_TX_ISEL_D1, l->isel);
++		k3_dp_write(r, DP_TX_MAINSEL_D1, l->mainsel);
++		k3_dp_write(r, DP_TX_POSTSEL_D1, l->postsel);
++		k3_dp_write(r, DP_TX_PRESEL_D1, l->presel);
++		break;
++	case 2:
++		k3_dp_write(r, DP_TX_ISEL_D2, l->isel);
++		k3_dp_write(r, DP_TX_MAINSEL_D2, l->mainsel);
++		k3_dp_write(r, DP_TX_POSTSEL_D2, l->postsel);
++		k3_dp_write(r, DP_TX_PRESEL_D2, l->presel);
++		break;
++	case 3:
++		k3_dp_write(r, DP_TX_ISEL_D3, l->isel);
++		k3_dp_write(r, DP_TX_MAINSEL_D3, l->mainsel);
++		k3_dp_write(r, DP_TX_POSTSEL_D3, l->postsel);
++		k3_dp_write(r, DP_TX_PRESEL_D3, l->presel);
++		break;
++	}
++}
++
++/* set[]: DPCD TRAINING_LANEx_SET values (swing in 1:0, pre-emphasis in 4:3) */
++void k3_dp_phy_set_levels(struct k3_dp_phy *phy, const u8 *set)
++{
++	int rate, lane;
++
++	switch (phy->rate_khz) {
++	case DP_RATE_HBR:
++		rate = 1;
++		break;
++	case DP_RATE_HBR2:
++		rate = 2;
++		break;
++	case DP_RATE_HBR3:
++		rate = 3;
++		break;
++	default:
++		rate = 0;
++		break;
++	}
++
++	for (lane = 0; lane < phy->lanes; lane++)
++		k3_dp_phy_lane_write(phy->regs, lane,
++				     &levels[rate][min(set[lane] & 0x3, 2)]
++					    [min((set[lane] >> 3) & 0x3, 2)]);
++}
++
++int k3_dp_phy_init(struct k3_dp_phy *phy)
++{
++	static const struct lane_level init = { 0x19, 2, 0, 5 };
++	void __iomem *r = phy->regs;
++	u32 clk_div = phy->ref_khz / 100;
++	int lane, ret;
++
++	k3_dp_write(r, DP_XMIT_ENABLE, 0);
++	mdelay(2);
++	k3_dp_write(r, DP_MPLL_PD, 1);
++	k3_dp_write(r, DP_PREPLL_PD, 1);
++	mdelay(2);
++
++	k3_dp_write(r, DP_PHY_RESET, 1);
++	mdelay(5);
++	k3_dp_write(r, DP_PHY_RESET, 0);
++	mdelay(2);
++
++	k3_dp_write(r, DP_PHY_BUSY_BYP, 1);
++	k3_dp_write(r, DP_ENHANCE_FRAMING_EN, 1);
++
++	ret = k3_dp_phy_set_link(phy, DP_RATE_HBR, 2);
++	if (!ret)
++		ret = k3_dp_phy_set_pixel_clock(phy, 148500);
++	if (ret)
++		return ret;
++	k3_dp_phy_power_on(phy);
++
++	/* termination calibration */
++	k3_dp_write(r, DP_TX_MODE, 0);
++	k3_dp_write(r, DP_RTCAL_FREQDIV_H, (clk_div >> 8) & 0x7f);
++	k3_dp_write(r, DP_RTCAL_BYPASS, 1);
++	k3_dp_write(r, DP_RTCAL_FREQDIV_L, clk_div & 0xff);
++	k3_dp_write(r, DP_BG_RCAL_SEL, 0);
++	k3_dp_write(r, DP_TX_RTM_D3, 0);
++	k3_dp_write(r, DP_TX_RTM_D2, 0);
++	k3_dp_write(r, DP_TX_RTM_D1, 0);
++	k3_dp_write(r, DP_TX_RTM_D0, 0);
++	k3_dp_write(r, DP_RTCAL_BYPASS, 1);
++	k3_dp_write(r, DP_RTCAL_BYPASS, 0);
++	mdelay(100);
++
++	/* current mode drivers with pre-emphasis and de-emphasis */
++	k3_dp_write(r, DP_TX_MODE_PRE, 0xf);
++	k3_dp_write(r, DP_TX_MODE_DE, 0xf);
++	k3_dp_write(r, DP_TX_POSTSEL_PRE, 0);
++	for (lane = 0; lane < 4; lane++)
++		k3_dp_phy_lane_write(r, lane, &init);
++	k3_dp_write(r, DP_TX_MODE, 0xf);
++	k3_dp_write(r, DP_TX_AUX_RX_VSEL, 0);
++
++	return 0;
++}
+diff --git a/drivers/video/spacemit/k3-dp.c b/drivers/video/spacemit/k3-dp.c
+new file mode 100644
+index 00000000000..0a804f17fe3
+--- /dev/null
++++ b/drivers/video/spacemit/k3-dp.c
+@@ -0,0 +1,590 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * SpacemiT K3 DisplayPort transmitter (Innosilicon controller): AUX channel,
++ * EDID, link training and main stream attributes
++ *
++ * Based on the SpacemiT vendor U-Boot (drivers/video/spacemit/dp and
++ * spacemit_inno_dp.c).
++ *
++ * Copyright (C) 2025 Spacemit Co., Ltd.
++ * Copyright (C) 2026 Thalles Campagnani <thallescampagnani@gmail.com>
++ */
++
++#include <clk.h>
++#include <div64.h>
++#include <display.h>
++#include <dm.h>
++#include <dm/device_compat.h>
++#include <edid.h>
++#include <power-domain.h>
++#include <reset.h>
++#include <asm/io.h>
++#include <linux/delay.h>
++#include <linux/kernel.h>
++#include "k3-dp.h"
++
++#define DP_REF_CLK_KHZ			24000
++
++/* AUX requests */
++#define AUX_I2C_WRITE			0x0
++#define AUX_I2C_READ			0x1
++#define AUX_NATIVE_WRITE		0x8
++#define AUX_NATIVE_READ			0x9
++
++/* DPCD */
++#define DPCD_REV			0x000
++#define DPCD_MAX_LINK_RATE		0x001
++#define DPCD_MAX_LANE_COUNT		0x002
++#define  DPCD_MAX_LANE_COUNT_MASK	0x1f
++#define  DPCD_TPS3_SUPPORTED		BIT(6)
++#define  DPCD_ENHANCED_FRAME_CAP	BIT(7)
++#define DPCD_TRAINING_AUX_RD_INTERVAL	0x00e
++#define DPCD_RECEIVER_CAP_SIZE		0x00f
++#define DPCD_LINK_BW_SET		0x100
++#define DPCD_LANE_COUNT_SET		0x101
++#define  DPCD_ENHANCED_FRAME_EN		BIT(7)
++#define DPCD_TRAINING_PATTERN_SET	0x102
++#define  DPCD_SCRAMBLING_DISABLE	BIT(5)
++#define DPCD_TRAINING_LANE0_SET		0x103
++#define  DPCD_MAX_SWING_REACHED		BIT(2)
++#define  DPCD_PRE_EMPHASIS_SHIFT	3
++#define  DPCD_MAX_PRE_EMPHASIS_REACHED	BIT(5)
++#define DPCD_LANE0_1_STATUS		0x202
++#define  DPCD_LANE_CR_DONE		BIT(0)
++#define  DPCD_LANE_CHANNEL_EQ_DONE	BIT(1)
++#define  DPCD_LANE_SYMBOL_LOCKED	BIT(2)
++#define  DPCD_INTERLANE_ALIGN_DONE	BIT(0)
++#define DPCD_SET_POWER			0x600
++#define  DPCD_SET_POWER_D0		0x1
++#define DPCD_LINK_STATUS_SIZE		6
++
++#define DP_MAX_LEVEL			2
++
++#define EDID_I2C_ADDR			0x50
++
++struct k3_dp_priv {
++	void __iomem *regs;
++	struct k3_dp_phy phy;
++	u8 dpcd[DPCD_RECEIVER_CAP_SIZE];
++	u32 max_rate;
++	u8 max_lanes;
++	bool enhanced_framing;
++};
++
++static void k3_dp_aux_reset(struct k3_dp_priv *dp)
++{
++	k3_dp_write(dp->regs, DP_AUX_RESET, 1);
++	mdelay(2);
++	k3_dp_write(dp->regs, DP_AUX_RESET, 0);
++	mdelay(2);
++	k3_dp_write(dp->regs, DP_AUX_REPLY_EVENT, 1);
++}
++
++/* One AUX transaction of up to 16 bytes; returns size, or -errno */
++static int k3_dp_aux_xfer(struct k3_dp_priv *dp, u32 cmd, u32 addr, u8 *buf,
++			  int size)
++{
++	bool read = cmd & 1;
++	u32 data[4] = {};
++	int i, timeout;
++
++	if (size < 1 || size > 16)
++		return -EINVAL;
++
++	if (!read) {
++		for (i = 0; i < size; i++)
++			data[i / 4] |= buf[i] << (i % 4 * 8);
++		for (i = 0; i < 4; i++)
++			k3_dp_write(dp->regs, DP_AUX_DATA(i), data[i]);
++	}
++
++	k3_dp_write(dp->regs, DP_AUX_LENGTH, size - 1);
++	k3_dp_write(dp->regs, DP_AUX_ADDR, addr);
++	k3_dp_write(dp->regs, DP_AUX_CMD, cmd);
++	k3_dp_write(dp->regs, DP_AUX_START, 0);
++	k3_dp_write(dp->regs, DP_AUX_START, 1);
++
++	for (timeout = 2000; timeout; timeout--) {
++		if (k3_dp_read(dp->regs, DP_AUX_REPLY_EVENT))
++			break;
++		udelay(100);
++	}
++	if (!timeout)
++		return -ETIMEDOUT;
++
++	i = k3_dp_read(dp->regs, DP_AUX_STATUS);
++	k3_dp_write(dp->regs, DP_AUX_REPLY_EVENT, 1);
++	switch (i) {
++	case 0:
++		break;
++	case 2:
++		return -EAGAIN;	/* defer */
++	default:
++		return -EIO;	/* nack or error */
++	}
++
++	if (read) {
++		for (i = 0; i < 4; i++)
++			data[i] = k3_dp_read(dp->regs, DP_AUX_DATA(i));
++		for (i = 0; i < size; i++)
++			buf[i] = data[i / 4] >> (i % 4 * 8);
++	}
++
++	return size;
++}
++
++static int k3_dp_aux(struct k3_dp_priv *dp, u32 cmd, u32 addr, u8 *buf,
++		     int size)
++{
++	int ret = -EIO, i;
++
++	for (i = 0; i < 5; i++) {
++		ret = k3_dp_aux_xfer(dp, cmd, addr, buf, size);
++		if (ret >= 0)
++			return ret;
++		if (ret == -ETIMEDOUT)
++			k3_dp_aux_reset(dp);
++		else
++			udelay(ret == -EAGAIN ? 400 : 100);
++	}
++
++	return ret;
++}
++
++static int k3_dp_dpcd_read(struct k3_dp_priv *dp, u32 addr, u8 *buf, int size)
++{
++	return k3_dp_aux(dp, AUX_NATIVE_READ, addr, buf, size);
++}
++
++static int k3_dp_dpcd_write(struct k3_dp_priv *dp, u32 addr, u8 *buf, int size)
++{
++	return k3_dp_aux(dp, AUX_NATIVE_WRITE, addr, buf, size);
++}
++
++static int k3_dp_dpcd_writeb(struct k3_dp_priv *dp, u32 addr, u8 val)
++{
++	return k3_dp_dpcd_write(dp, addr, &val, 1);
++}
++
++static int k3_dp_read_caps(struct k3_dp_priv *dp)
++{
++	u8 *c = dp->dpcd;
++	int ret = -EIO, i;
++
++	/* Defaults when the sink does not answer */
++	dp->max_rate = DP_RATE_HBR2;
++	dp->max_lanes = 2;
++	dp->enhanced_framing = true;
++
++	for (i = 0; i < 3; i++) {
++		if (i) {
++			k3_dp_aux_reset(dp);
++			mdelay(10);
++		}
++		ret = k3_dp_dpcd_read(dp, DPCD_REV, c, DPCD_RECEIVER_CAP_SIZE);
++		if (ret == DPCD_RECEIVER_CAP_SIZE && c[DPCD_REV])
++			break;
++		ret = -EIO;
++	}
++	if (ret < 0)
++		return ret;
++
++	switch (c[DPCD_MAX_LINK_RATE]) {
++	case 0x06:
++		dp->max_rate = DP_RATE_RBR;
++		break;
++	case 0x0a:
++		dp->max_rate = DP_RATE_HBR;
++		break;
++	case 0x14:
++		dp->max_rate = DP_RATE_HBR2;
++		break;
++	case 0x1e:
++		dp->max_rate = DP_RATE_HBR3;
++		break;
++	}
++
++	i = c[DPCD_MAX_LANE_COUNT] & DPCD_MAX_LANE_COUNT_MASK;
++	if (i == 1 || i == 2 || i == 4)
++		dp->max_lanes = i;
++	dp->enhanced_framing = c[DPCD_MAX_LANE_COUNT] & DPCD_ENHANCED_FRAME_CAP;
++
++	log_debug("DP: sink DPCD %x.%x, max %u kHz x %u lanes\n", c[0] >> 4,
++		  c[0] & 0xf, dp->max_rate, dp->max_lanes);
++
++	return 0;
++}
++
++static int k3_dp_set_pattern(struct k3_dp_priv *dp, u8 pattern)
++{
++	k3_dp_write(dp->regs, DP_SCRAMBLER_DISABLE, !!pattern);
++	k3_dp_write(dp->regs, DP_TPS_SEL, pattern);
++
++	return k3_dp_dpcd_writeb(dp, DPCD_TRAINING_PATTERN_SET,
++				 pattern ? pattern | DPCD_SCRAMBLING_DISABLE : 0);
++}
++
++static void k3_dp_train_delay(struct k3_dp_priv *dp, bool eq)
++{
++	u8 interval = dp->dpcd[DPCD_TRAINING_AUX_RD_INTERVAL] & 0x7f;
++
++	if (interval && interval <= 4)
++		mdelay(interval * 4);
++	else
++		udelay(eq ? 400 : 100);
++}
++
++static bool k3_dp_lanes_ok(const u8 *status, int lanes, u8 bits)
++{
++	int i;
++
++	for (i = 0; i < lanes; i++)
++		if (((status[i / 2] >> (i % 2 * 4)) & bits) != bits)
++			return false;
++
++	return true;
++}
++
++/* Answer the sink's adjust request in DPCD_TRAINING_LANEx_SET */
++static void k3_dp_adjust(const u8 *status, int lanes, u8 *set)
++{
++	int i;
++
++	for (i = 0; i < lanes; i++) {
++		u8 req = status[4 + i / 2] >> (i % 2 * 4);
++		u8 v = req & 0x3, p = (req >> 2) & 0x3;
++
++		set[i] = min_t(u8, v, DP_MAX_LEVEL) |
++			 min_t(u8, p, DP_MAX_LEVEL) << DPCD_PRE_EMPHASIS_SHIFT;
++		if (v >= DP_MAX_LEVEL)
++			set[i] |= DPCD_MAX_SWING_REACHED;
++		if (p >= DP_MAX_LEVEL)
++			set[i] |= DPCD_MAX_PRE_EMPHASIS_REACHED;
++	}
++}
++
++/* Clock recovery (TPS1), then channel equalization (TPS2 or TPS3) */
++static int k3_dp_train(struct k3_dp_priv *dp, u32 rate, u8 lanes)
++{
++	u8 status[DPCD_LINK_STATUS_SIZE], set[4] = {}, cfg[2];
++	u8 eq_pattern;
++	int phase, i, ret;
++
++	switch (rate) {
++	case DP_RATE_RBR:
++		cfg[0] = 0x06;
++		break;
++	case DP_RATE_HBR:
++		cfg[0] = 0x0a;
++		break;
++	case DP_RATE_HBR2:
++		cfg[0] = 0x14;
++		break;
++	default:
++		cfg[0] = 0x1e;
++		break;
++	}
++	cfg[1] = lanes | (dp->enhanced_framing ? DPCD_ENHANCED_FRAME_EN : 0);
++	ret = k3_dp_dpcd_write(dp, DPCD_LINK_BW_SET, cfg, 2);
++	if (ret < 0)
++		return ret;
++
++	ret = k3_dp_dpcd_write(dp, DPCD_TRAINING_LANE0_SET, set, lanes);
++	if (ret < 0)
++		return ret;
++
++	eq_pattern = dp->dpcd[DPCD_MAX_LANE_COUNT] & DPCD_TPS3_SUPPORTED ? 3 : 2;
++
++	for (phase = 0; phase < 2; phase++) {
++		u8 done = phase ? DPCD_LANE_CR_DONE | DPCD_LANE_CHANNEL_EQ_DONE |
++				  DPCD_LANE_SYMBOL_LOCKED : DPCD_LANE_CR_DONE;
++
++		ret = k3_dp_set_pattern(dp, phase ? eq_pattern : 1);
++		if (ret < 0)
++			goto out;
++
++		for (i = 0; i < 8; i++) {
++			k3_dp_train_delay(dp, phase);
++			ret = k3_dp_dpcd_read(dp, DPCD_LANE0_1_STATUS, status,
++					      sizeof(status));
++			if (ret < 0)
++				goto out;
++
++			if (k3_dp_lanes_ok(status, lanes, done) &&
++			    (!phase || status[2] & DPCD_INTERLANE_ALIGN_DONE))
++				break;
++
++			k3_dp_adjust(status, lanes, set);
++			k3_dp_phy_set_levels(&dp->phy, set);
++			ret = k3_dp_dpcd_write(dp, DPCD_TRAINING_LANE0_SET, set,
++					       lanes);
++			if (ret < 0)
++				goto out;
++		}
++		if (i == 8) {
++			ret = -ETIMEDOUT;
++			log_debug("DP: %s failed at %u kHz x %u\n",
++				  phase ? "channel EQ" : "clock recovery", rate,
++				  lanes);
++			goto out;
++		}
++	}
++	ret = 0;
++out:
++	k3_dp_set_pattern(dp, 0);
++	if (!ret)
++		mdelay(20);
++
++	return ret;
++}
++
++/* Main stream attributes for 24 bpp RGB */
++static void k3_dp_set_msa(struct k3_dp_priv *dp, const struct display_timing *t)
++{
++	void __iomem *r = dp->regs;
++	u32 pclk = t->pixelclock.typ / 1000, rate = dp->phy.rate_khz;
++	u32 hblank = t->hfront_porch.typ + t->hsync_len.typ + t->hback_porch.typ;
++	u32 vblank = t->vfront_porch.typ + t->vsync_len.typ + t->vback_porch.typ;
++	u64 hb_cyc, tu;
++
++	/* hblank in link symbol clocks (rate / 10 / 4 per lane group) */
++	hb_cyc = (u64)hblank * rate + 20 * pclk;
++	do_div(hb_cyc, 40 * pclk);
++
++	/* average valid symbols per transfer unit, in tenths */
++	tu = (u64)pclk * 24 * 800 + dp->phy.lanes * rate / 2;
++	do_div(tu, dp->phy.lanes * rate);
++
++	log_debug("DP: %ux%u, %u kHz x %u lanes, TU %llu.%llu\n",
++		  t->hactive.typ, t->vactive.typ, rate, dp->phy.lanes, tu / 10,
++		  tu % 10);
++
++	k3_dp_write(r, DP_VIDEO_MAPPING, 1);
++	k3_dp_write(r, DP_HSYNC_POLARITY, 1);
++	k3_dp_write(r, DP_VSYNC_POLARITY, 1);
++	k3_dp_write(r, DP_HACTIVE, t->hactive.typ);
++	k3_dp_write(r, DP_VACTIVE, t->vactive.typ);
++	k3_dp_write(r, DP_HBLANK, hblank);
++	k3_dp_write(r, DP_VBLANK, vblank);
++	k3_dp_write(r, DP_HSTART, t->hsync_len.typ + t->hback_porch.typ);
++	k3_dp_write(r, DP_VSTART, t->vsync_len.typ + t->vback_porch.typ);
++	k3_dp_write(r, DP_H_SYNC_WIDTH, t->hsync_len.typ);
++	k3_dp_write(r, DP_V_SYNC_WIDTH, t->vsync_len.typ);
++	k3_dp_write(r, DP_H_FRONT_PORCH, t->hfront_porch.typ);
++	k3_dp_write(r, DP_V_FRONT_PORCH, t->vfront_porch.typ);
++	k3_dp_write(r, DP_MISC0, 0x20);	/* RGB, 8 bpc */
++	k3_dp_write(r, DP_MISC1, 0);
++	k3_dp_write(r, DP_HBLANK_LINK_CYC, hb_cyc);
++	k3_dp_write(r, DP_TU_INT, tu / 10);
++	k3_dp_write(r, DP_TU_FRAC, tu % 10);
++	k3_dp_write(r, DP_LINE_RD_THRES,
++		    tu / 10 < 6 ? 32 : hblank < 80 ? 12 : 16);
++	k3_dp_write(r, DP_VID_CLK_SEL, 0);
++	k3_dp_write(r, DP_VID_BIST_EN, 0);
++}
++
++static int k3_dp_enable(struct udevice *dev, int panel_bpp,
++			const struct display_timing *t)
++{
++	/* lowest bandwidth first, more lanes before a higher rate */
++	static const struct {
++		u32 rate;
++		u8 lanes;
++	} links[] = {
++		{ DP_RATE_RBR, 1 }, { DP_RATE_HBR, 1 }, { DP_RATE_RBR, 2 },
++		{ DP_RATE_HBR, 2 }, { DP_RATE_RBR, 4 }, { DP_RATE_HBR, 4 },
++		{ DP_RATE_HBR2, 2 }, { DP_RATE_HBR2, 4 },
++	};
++	struct k3_dp_priv *dp = dev_get_priv(dev);
++	u32 pclk = t->pixelclock.typ / 1000;
++	int i, ret = -EINVAL;
++
++	if (k3_dp_read_caps(dp))
++		dev_warn(dev, "no DPCD, trying %u kHz x %u\n", dp->max_rate,
++			 dp->max_lanes);
++
++	for (i = 0; i < ARRAY_SIZE(links); i++) {
++		if (links[i].rate > dp->max_rate ||
++		    links[i].lanes > dp->max_lanes ||
++		    links[i].rate / 10 * 8 * links[i].lanes < pclk * 24)
++			continue;
++
++		k3_dp_phy_power_off(&dp->phy);
++		ret = k3_dp_phy_set_link(&dp->phy, links[i].rate,
++					 links[i].lanes);
++		if (!ret)
++			ret = k3_dp_phy_set_pixel_clock(&dp->phy, pclk);
++		if (!ret)
++			ret = k3_dp_phy_power_on(&dp->phy);
++		if (!ret)
++			ret = k3_dp_train(dp, links[i].rate, links[i].lanes);
++		if (!ret)
++			break;
++	}
++	if (ret) {
++		dev_err(dev, "link training failed: %d\n", ret);
++		return ret;
++	}
++
++	k3_dp_set_msa(dp, t);
++	k3_dp_write(dp->regs, DP_VIDEO_STREAM_ENABLE, 1);
++
++	return 0;
++}
++
++static int k3_dp_read_edid(struct udevice *dev, u8 *buf, int buf_size)
++{
++	struct k3_dp_priv *dp = dev_get_priv(dev);
++	int size = EDID_SIZE, i, ret;
++	u8 offset = 0;
++
++	for (i = 0; i < 5; i++) {
++		ret = k3_dp_dpcd_writeb(dp, DPCD_SET_POWER, DPCD_SET_POWER_D0);
++		mdelay(2);
++		if (ret >= 0)
++			break;
++	}
++
++	ret = k3_dp_aux(dp, AUX_I2C_WRITE, EDID_I2C_ADDR, &offset, 1);
++	if (ret < 0)
++		return ret;
++
++	for (i = 0; i < size && i < buf_size; i += 16) {
++		ret = k3_dp_aux(dp, AUX_I2C_READ, EDID_I2C_ADDR, buf + i, 16);
++		if (ret < 0)
++			return ret;
++		/* the I2C offset keeps counting into the extension block */
++		if (i == 0x70 && buf[0x7e] && buf_size >= 2 * EDID_SIZE)
++			size = 2 * EDID_SIZE;
++	}
++
++	return size;
++}
++
++static bool k3_dp_mode_valid(void *priv, const struct display_timing *t)
++{
++	return t->hactive.typ <= 1920 && t->vactive.typ <= 1080 &&
++	       !(t->flags & DISPLAY_FLAGS_INTERLACED);
++}
++
++/* CEA-861 1920x1080@60, used when the sink gives no usable EDID */
++static const struct display_timing k3_dp_1080p60 = {
++	.pixelclock = { 148500000, 148500000, 148500000 },
++	.hactive = { 1920, 1920, 1920 },
++	.hfront_porch = { 88, 88, 88 },
++	.hback_porch = { 148, 148, 148 },
++	.hsync_len = { 44, 44, 44 },
++	.vactive = { 1080, 1080, 1080 },
++	.vfront_porch = { 4, 4, 4 },
++	.vback_porch = { 36, 36, 36 },
++	.vsync_len = { 5, 5, 5 },
++	.flags = DISPLAY_FLAGS_HSYNC_HIGH | DISPLAY_FLAGS_VSYNC_HIGH,
++};
++
++static int k3_dp_read_timing(struct udevice *dev, struct display_timing *t)
++{
++	u8 edid[EDID_EXT_SIZE];
++	int bpc, ret;
++
++	ret = k3_dp_read_edid(dev, edid, sizeof(edid));
++	if (ret > 0)
++		ret = edid_get_timing_validate(edid, ret, t, &bpc,
++					       k3_dp_mode_valid, NULL);
++	if (ret) {
++		dev_warn(dev, "no usable EDID (%d), using 1920x1080@60\n", ret);
++		*t = k3_dp_1080p60;
++	}
++
++	return 0;
++}
++
++static int k3_dp_probe(struct udevice *dev)
++{
++	struct k3_dp_priv *dp = dev_get_priv(dev);
++	struct power_domain pd;
++	struct reset_ctl reset;
++	struct clk clk;
++	int i, ret;
++
++	dp->regs = dev_remap_addr(dev);
++	if (!dp->regs)
++		return -EINVAL;
++
++	ret = power_domain_get(dev, &pd);
++	if (!ret)
++		ret = power_domain_on(&pd);
++	if (ret)
++		return ret;
++
++	ret = reset_get_by_index(dev, 0, &reset);
++	if (!ret)
++		ret = reset_deassert(&reset);
++	if (ret)
++		return ret;
++
++	/* the pixel clock comes from the PHY (assigned-clock-parents) */
++	ret = clk_get_by_index(dev, 0, &clk);
++	if (!ret)
++		ret = clk_enable(&clk);
++	if (ret)
++		return ret;
++
++	k3_dp_write(dp->regs, DP_CONTROLLER_RESET, 1);
++	k3_dp_write(dp->regs, DP_HDCP_RESET, 1);
++	k3_dp_write(dp->regs, DP_AUX_RESET, 1);
++	k3_dp_write(dp->regs, DP_VIDEO_RESET, 1);
++	mdelay(5);
++	k3_dp_write(dp->regs, DP_CONTROLLER_RESET, 0);
++	k3_dp_write(dp->regs, DP_HDCP_RESET, 0);
++	k3_dp_write(dp->regs, DP_AUX_RESET, 0);
++	k3_dp_write(dp->regs, DP_VIDEO_RESET, 0);
++	mdelay(2);
++
++	k3_dp_write(dp->regs, DP_AUX_REPLY_EVENT, 1);
++	k3_dp_write(dp->regs, DP_FAST_LINK_TRAIN_EN, 0);
++	k3_dp_write(dp->regs, DP_SCRAMBLER_DISABLE, 0);
++	k3_dp_write(dp->regs, DP_SCALE_DOWN_MODE, 0);
++	k3_dp_write(dp->regs, DP_INT_MASK0, 0);
++	k3_dp_write(dp->regs, DP_SINK_IRQ_MASK, 0);
++	k3_dp_write(dp->regs, DP_PLUG_MASK, 0);
++	mdelay(2);
++	k3_dp_write(dp->regs, DP_VIDEO_STREAM_ENABLE, 0);
++
++	dp->phy.regs = dp->regs;
++	dp->phy.ref_khz = DP_REF_CLK_KHZ;
++	ret = k3_dp_phy_init(&dp->phy);
++	if (ret)
++		return ret;
++	k3_dp_phy_power_off(&dp->phy);
++
++	/* With USB-C, HPD follows the alternate mode negotiation */
++	for (i = 0; i < 100; i++) {
++		if (k3_dp_read(dp->regs, DP_HPD_IN_STATUS))
++			return 0;
++		mdelay(10);
++	}
++
++	dev_info(dev, "no sink (HPD low)\n");
++
++	return -ENODEV;
++}
++
++static const struct dm_display_ops k3_dp_ops = {
++	.read_timing = k3_dp_read_timing,
++	.read_edid = k3_dp_read_edid,
++	.enable = k3_dp_enable,
++};
++
++static const struct udevice_id k3_dp_ids[] = {
++	{ .compatible = "spacemit,k3-dp" },
++	{ }
++};
++
++U_BOOT_DRIVER(spacemit_k3_dp) = {
++	.name = "spacemit_k3_dp",
++	.id = UCLASS_DISPLAY,
++	.of_match = k3_dp_ids,
++	.ops = &k3_dp_ops,
++	.probe = k3_dp_probe,
++	.priv_auto = sizeof(struct k3_dp_priv),
++};
+diff --git a/drivers/video/spacemit/k3-dp.h b/drivers/video/spacemit/k3-dp.h
+new file mode 100644
+index 00000000000..ac8697a619e
+--- /dev/null
++++ b/drivers/video/spacemit/k3-dp.h
+@@ -0,0 +1,166 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/*
++ * SpacemiT K3 DisplayPort transmitter (Innosilicon controller and PHY)
++ *
++ * Based on the SpacemiT vendor U-Boot (drivers/video/spacemit/dp).
++ *
++ * Copyright (C) 2025 Spacemit Co., Ltd.
++ * Copyright (C) 2026 Thalles Campagnani <thallescampagnani@gmail.com>
++ */
++
++#ifndef _K3_DP_H_
++#define _K3_DP_H_
++
++#include <linux/types.h>
++
++/*
++ * Register fields, as "offset, high bit, low bit", used through
++ * k3_dp_write() and k3_dp_read().
++ */
++#define DP_SCRAMBLER_DISABLE		0x0018, 31, 31
++#define DP_ENHANCE_FRAMING_EN		0x0018, 30, 30
++#define DP_FAST_LINK_TRAIN_EN		0x0018, 29, 29
++#define DP_SCALE_DOWN_MODE		0x0018, 28, 28
++#define DP_ENABLE_EDP			0x0018, 4, 4
++#define DP_CONTROLLER_RESET		0x001c, 31, 31
++#define DP_PHY_RESET			0x001c, 30, 30
++#define DP_HDCP_RESET			0x001c, 29, 29
++#define DP_AUX_RESET			0x001c, 27, 27
++#define DP_VIDEO_RESET			0x001c, 3, 0
++#define DP_VID_CLK_SEL			0x0028, 0, 0	/* 0: external pixel clock */
++#define DP_AUX_REPLY_EVENT		0x0080, 16, 16	/* write 1 to clear */
++#define DP_INT_MASK0			0x0084, 17, 4	/* HPD, AUX, HDCP, SDP, FIFO */
++#define DP_HOT_PLUG_EVENT		0x0088, 29, 29
++#define DP_HOT_UNPLUG_EVENT		0x0088, 28, 28
++#define DP_HPD_IN_STATUS		0x0088, 26, 26
++#define DP_SINK_IRQ_MASK		0x008c, 31, 31
++#define DP_PLUG_MASK			0x008c, 29, 27	/* plug, unplug, error */
++#define DP_PHY_BUSY_BYP			0x0100, 31, 31
++#define DP_TPS_SEL			0x0100, 28, 25
++#define DP_XMIT_ENABLE			0x0100, 20, 17
++#define DP_PHY_NUM_LANES		0x0100, 6, 5	/* 0: 1, 1: 2, 2: 4 lanes */
++#define DP_PHY_RATE			0x0100, 1, 0	/* 0: RBR, 1: HBR, 2: HBR2 */
++
++/* PHY: core PLL (link clock) */
++#define DP_MPLL_FBDIV_L			0x0180, 31, 24
++#define DP_MPLL_FBDIV_H			0x0180, 19, 16
++#define DP_MPLL_PREDIV			0x0180, 13, 8
++#define DP_MPLL_LOCK			0x0180, 7, 7
++#define DP_MPLL_DACPD			0x0180, 5, 5
++#define DP_MPLL_DSMPD			0x0180, 4, 4
++#define DP_MPLL_PD			0x0180, 0, 0
++#define DP_MPLL_FRAC_L			0x0184, 23, 16
++#define DP_MPLL_FRAC_M			0x0184, 15, 8
++#define DP_MPLL_FRAC_H			0x0184, 7, 0
++#define DP_MPLL_VCOCLK_DIV8_EN		0x0188, 16, 16
++#define DP_MPLL_POSTDIV_EN		0x0188, 11, 11
++#define DP_MPLL_POSTDIV			0x0188, 10, 8
++#define DP_MPLL_CLKDIV_16M		0x01a0, 13, 8
++
++/* PHY: pixel PLL, also the external pixel clock of the display controller */
++#define DP_PREPLL_FBDIV_L		0x0190, 31, 24
++#define DP_PREPLL_FBDIV_H		0x0190, 19, 16
++#define DP_PREPLL_PREDIV		0x0190, 13, 8
++#define DP_PREPLL_LOCK			0x0190, 7, 7
++#define DP_PREPLL_DACPD			0x0190, 5, 5
++#define DP_PREPLL_DSMPD			0x0190, 4, 4
++#define DP_PREPLL_PCLK_OUT		0x0190, 1, 1
++#define DP_PREPLL_PD			0x0190, 0, 0
++#define DP_PREPLL_DIVM			0x0194, 17, 16
++#define DP_PREPLL_DIVAUX		0x0194, 12, 8
++#define DP_PREPLL_DIV5_EN		0x0198, 31, 31
++#define DP_PREPLL_PCLK_DIV		0x0198, 28, 24
++#define DP_PREPLL_LOCK_BYPASS		0x0198, 17, 17
++#define DP_PREPLL_HDMI_EN		0x0198, 9, 9
++#define DP_PREPLL_DP_EN			0x0198, 8, 8
++#define DP_PREPLL_FRAC_L		0x019c, 23, 16
++#define DP_PREPLL_FRAC_M		0x019c, 15, 8
++#define DP_PREPLL_FRAC_H		0x019c, 7, 0
++
++/* PHY: lane drivers */
++#define DP_TX_ISEL_D3			0x01a4, 31, 28
++#define DP_TX_ISEL_D2			0x01a4, 27, 24
++#define DP_TX_MAINSEL_D2		0x01a8, 28, 24
++#define DP_TX_MAINSEL_D3		0x01a8, 20, 16
++#define DP_TX_ISEL_D1			0x01a8, 7, 4
++#define DP_TX_ISEL_D0			0x01a8, 3, 0
++#define DP_TX_POSTSEL_D1		0x01ac, 31, 28
++#define DP_TX_POSTSEL_D0		0x01ac, 27, 24
++#define DP_TX_POSTSEL_D3		0x01ac, 23, 20
++#define DP_TX_POSTSEL_D2		0x01ac, 19, 16
++#define DP_TX_MAINSEL_D0		0x01ac, 12, 8
++#define DP_TX_MAINSEL_D1		0x01ac, 4, 0
++#define DP_TX_MODE			0x01b0, 27, 24	/* lanes 3..0 */
++#define DP_TX_PRESEL_D1			0x01b0, 14, 12
++#define DP_TX_PRESEL_D0			0x01b0, 10, 8
++#define DP_TX_PRESEL_D3			0x01b0, 6, 4
++#define DP_TX_PRESEL_D2			0x01b0, 2, 0
++#define DP_BG_RCAL_SEL			0x01c0, 26, 25
++#define DP_RTCAL_FREQDIV_L		0x01c0, 23, 16
++#define DP_RTCAL_BYPASS			0x01c0, 15, 15
++#define DP_RTCAL_FREQDIV_H		0x01c0, 14, 8
++#define DP_TX_RTM_D3			0x01c4, 29, 24
++#define DP_TX_RTM_D2			0x01c4, 21, 16
++#define DP_TX_RTM_D1			0x01c4, 13, 8
++#define DP_TX_RTM_D0			0x01c4, 5, 0
++#define DP_TX_AUX_RX_VSEL		0x01d0, 13, 12
++#define DP_TX_POSTSEL_PRE		0x01dc, 23, 8	/* 4 bits per lane */
++#define DP_TX_MODE_DE			0x01dc, 7, 4	/* lanes 3..0 */
++#define DP_TX_MODE_PRE			0x01dc, 3, 0	/* lanes 3..0 */
++
++/* Video stream and main stream attributes */
++#define DP_VIDEO_STREAM_ENABLE		0x0200, 28, 28
++#define DP_VIDEO_MAPPING		0x0200, 26, 22	/* 1: RGB 8 bpc */
++#define DP_STREAM_ENC_EN		0x0200, 18, 18
++#define DP_HSYNC_POLARITY		0x020c, 29, 29
++#define DP_VSYNC_POLARITY		0x020c, 28, 28
++#define DP_VACTIVE			0x0210, 31, 16
++#define DP_VBLANK			0x0210, 15, 0
++#define DP_HBLANK			0x0214, 29, 16
++#define DP_HACTIVE			0x0214, 15, 0
++#define DP_TU_INT			0x0218, 31, 25
++#define DP_TU_FRAC			0x0218, 24, 21
++#define DP_LINE_RD_THRES		0x0218, 18, 10
++#define DP_H_FRONT_PORCH		0x021c, 31, 16
++#define DP_H_SYNC_WIDTH			0x021c, 15, 0
++#define DP_V_FRONT_PORCH		0x0220, 31, 16
++#define DP_V_SYNC_WIDTH			0x0220, 15, 0
++#define DP_HSTART			0x0224, 31, 16
++#define DP_VSTART			0x0224, 15, 0
++#define DP_MISC0			0x0228, 7, 0
++#define DP_MISC1			0x022c, 7, 0
++#define DP_HBLANK_LINK_CYC		0x0230, 31, 16
++#define DP_VID_BIST_EN			0x0238, 0, 0
++
++/* AUX channel */
++#define DP_AUX_STATUS			0x0400, 31, 24	/* 0: ACK, 1: NACK, 2: DEFER */
++#define DP_AUX_ERR_CODE			0x0400, 6, 4
++#define DP_AUX_LENGTH			0x0404, 27, 24
++#define DP_AUX_ADDR			0x0404, 23, 4
++#define DP_AUX_CMD			0x0404, 3, 0
++#define DP_AUX_START			0x0408, 31, 31
++#define DP_AUX_DATA(n)			(0x0418 - 4 * (n)), 31, 0
++
++#define DP_RATE_RBR			1620000	/* link rates in kHz */
++#define DP_RATE_HBR			2700000
++#define DP_RATE_HBR2			5400000
++#define DP_RATE_HBR3			8100000
++
++struct k3_dp_phy {
++	void __iomem *regs;
++	u32 ref_khz;
++	u32 rate_khz;
++	u8 lanes;
++};
++
++void k3_dp_write(void __iomem *regs, u32 offset, u32 high, u32 low, u32 val);
++u32 k3_dp_read(void __iomem *regs, u32 offset, u32 high, u32 low);
++
++int k3_dp_phy_init(struct k3_dp_phy *phy);
++int k3_dp_phy_set_link(struct k3_dp_phy *phy, u32 rate_khz, u8 lanes);
++int k3_dp_phy_set_pixel_clock(struct k3_dp_phy *phy, u32 pclk_khz);
++int k3_dp_phy_power_on(struct k3_dp_phy *phy);
++void k3_dp_phy_power_off(struct k3_dp_phy *phy);
++void k3_dp_phy_set_levels(struct k3_dp_phy *phy, const u8 *set);
++
++#endif /* _K3_DP_H_ */
+-- 
+2.56.1
+

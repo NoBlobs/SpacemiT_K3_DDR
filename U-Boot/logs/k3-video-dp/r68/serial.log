@@ -1,0 +1,74 @@
+
+## step bootrom-device: ok 
+
+## step bootrom-stage: ok Sending 'build/uboot-stack-v2/vout-video/spl/u-boot-spl-mkimage.bin' (298 KB) OKAY [  0.029s]
+
+## step bootrom-continue: ok 
+
+fastboot_handle_command: 0004a8a0
+Starting download of 305312 bytes
+usb_tx_bytes : start len[12]
+usb_rx_bytes : start len[305312]
+usb_tx_bytes : start len[4]
+usb_rx_bytes : start len[4096]
+fastboot_handle_command: continue
+usb_tx_bytes : start len[4]
+j...
+
+<debug_uart>
+clk_register: failed to get external_clk device (parent of espi_sclk)
+
+U-Boot SPL 2027.01-rc3-00105-g0da97016b31b-dirty (Dec 07 2026 - 11:52:51 -0300)
+DRAM:  PMU0 QB ucclk 0003
+PMU0 QB pre: not written p0 0 p1 0 p2 0 p3 0, skipped 8, commits 50 (k=5170)
+PMU0 QB run ended: 0
+PMU0 QB live 2004e 000c 2000a 0087 1000c 0099 1000d 0099 1200c 009a 1200d 009b
+PMU0 QB post: not written p0 0 p1 467 p2 404 p3 0, skipped 8, commits 34 (k=5170)
+PMU0 QB 90808 3601 -> 3601, 90813 7a01 -> 7b01
+PMU0 QB acsm read-back: 0 of 4096 differ
+PMU1 QB ucclk 0003
+PMU1 QB pre: not written p0 0 p1 0 p2 0 p3 0, skipped 8, commits 50 (k=5170)
+PMU1 QB run ended: 0
+PMU1 QB live 2004e 000d 2000a 0085 1000c 0098 1000d 0097 1200c 009c 1200d 009c
+PMU1 QB post: not written p0 0 p1 467 p2 404 p3 0, skipped 8, commits 34 (k=5170)
+PMU1 QB 90808 3601 -> 3701, 90813 7901 -> 7d01
+PMU1 QB acsm read-back: 0 of 4096 differ
+16 GiB
+Trying to boot from USB fastboot
+SPL: waiting for the next stage over USB fastboot
+
+## step spl-waiting: ok 
+
+## step spl-device: ok 
+
+## step spl-stage: ok Sending 'build/uboot-stack-v2/vout-video/u-boot.itb' (1453 KB) OKAY [  0.063s]
+
+## step spl-continue: ok 
+Starting download of 1488493 bytes
+dwc3-generic-peripheral usb@cad00000: request 00000000c08739c0 was not queued to ep1in-bulk
+...........
+downloading of 1488493 bytes finished
+dwc3-generic-peripheral usb@cad00000: request 00000000c08739c0 was not queued to ep1in-bulk
+dwc3-generic-peripheral usb@cad00000: request 00000000c08739c0 was not queued to ep1in-bulk
+
+<debug_uart>
+
+
+U-Boot 2027.01-rc3-00105-g0da97016b31b-dirty (Dec 07 2026 - 11:52:51 -0300)
+
+DRAM:  16 GiB
+Core:  466 devices, 29 uclasses, devicetree: board
+Loading Environment from SPIFlash...SF:    Detected w25q64dw with page size 256 Bytes, erase size 4 KiB, total 8 MiB
+*** Warning - bad CRC, using default environment
+
+DP: sink DPCD 1.2, max 5400000 kHz x 2 lanes
+DP: 1360x768, 2700000 kHz x 1 lanes, TU 60.8
+DPU: 1360x768 via dp@cac88000, fb 4ff800000
+TESTMARK video_sync 0 flush 00000004ff800000+3fc000
+TESTMARK video_sync done 0
+TESTMARK video_sync 1 flush 00000004ff800000+3fc000
+TESTMARK video_sync done 1
+TESTMARK video post_probe done
+TESTMARK console_init_r
+
+## step uboot-prompt: FAIL 

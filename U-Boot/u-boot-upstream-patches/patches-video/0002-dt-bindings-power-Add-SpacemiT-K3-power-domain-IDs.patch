@@ -1,0 +1,37 @@
+From aa84362e9d5bbd430ff9e27c5fbfd5df353f94ae Mon Sep 17 00:00:00 2001
+From: Thalles Campagnani <thallescampagnani@gmail.com>
+Date: Mon, 7 Dec 2026 11:58:42 -0300
+Subject: [PATCH 2/9] dt-bindings: power: Add SpacemiT K3 power domain IDs
+
+Add the power domain numbers of the K3 APMU system controller, as in
+the Linux SpacemiT power domain series, until the header reaches
+dts/upstream:
+https://lore.kernel.org/all/20261118-04-k3-pm-support-v5-0-42394acdf3e3@kernel.org/
+
+Signed-off-by: Thalles Campagnani <thallescampagnani@gmail.com>
+---
+ include/dt-bindings/power/spacemit,k3-power.h | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
+ create mode 100644 include/dt-bindings/power/spacemit,k3-power.h
+
+diff --git a/include/dt-bindings/power/spacemit,k3-power.h b/include/dt-bindings/power/spacemit,k3-power.h
+new file mode 100644
+index 00000000000..519fbf94631
+--- /dev/null
++++ b/include/dt-bindings/power/spacemit,k3-power.h
+@@ -0,0 +1,12 @@
++/* SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause) */
++
++#ifndef _DT_BINDINGS_SPACEMIT_K3_POWER_H_
++#define _DT_BINDINGS_SPACEMIT_K3_POWER_H_
++
++#define K3_PMDOMAIN_VPU		0
++#define K3_PMDOMAIN_GPU		1
++#define K3_PMDOMAIN_AUDIO	2
++#define K3_PMDOMAIN_LCD0	3
++#define K3_PMDOMAIN_LCD1	4
++
++#endif
+-- 
+2.56.1
+

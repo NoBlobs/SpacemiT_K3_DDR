@@ -1,0 +1,366 @@
+From 4fa0764ff7463ee05c5c85549d1e223b63c48c63 Mon Sep 17 00:00:00 2001
+From: Thalles Campagnani <thallescampagnani@gmail.com>
+Date: Mon, 7 Dec 2026 11:57:40 -0300
+Subject: [PATCH 4/9] video: spacemit: Add K3 display controller driver
+
+Add a driver for the display processing unit (DPU) of the SpacemiT K3.
+It powers the controller and sets its clocks, takes the mode from the
+display device at the other end of its port, and scans out a 32 bpp
+frame buffer through one layer.
+
+The DPU is not documented; the register sequence follows the SpacemiT
+vendor U-Boot.
+
+Signed-off-by: Thalles Campagnani <thallescampagnani@gmail.com>
+---
+ drivers/video/Kconfig           |   2 +
+ drivers/video/Makefile          |   1 +
+ drivers/video/spacemit/Kconfig  |  20 +++
+ drivers/video/spacemit/Makefile |   3 +
+ drivers/video/spacemit/k3-dpu.c | 272 ++++++++++++++++++++++++++++++++
+ 5 files changed, 298 insertions(+)
+ create mode 100644 drivers/video/spacemit/Kconfig
+ create mode 100644 drivers/video/spacemit/Makefile
+ create mode 100644 drivers/video/spacemit/k3-dpu.c
+
+diff --git a/drivers/video/Kconfig b/drivers/video/Kconfig
+index de0197b21cd..488d0d84aa7 100644
+--- a/drivers/video/Kconfig
++++ b/drivers/video/Kconfig
+@@ -929,6 +929,8 @@ config VIDEO_IVYBRIDGE_IGD
+ 
+ source "drivers/video/rockchip/Kconfig"
+ 
++source "drivers/video/spacemit/Kconfig"
++
+ config VIDEO_SANDBOX_SDL
+ 	bool "Enable sandbox video console using SDL"
+ 	depends on SANDBOX_SDL
+diff --git a/drivers/video/Makefile b/drivers/video/Makefile
+index 7a7b54e6b53..2ad6fde4eb0 100644
+--- a/drivers/video/Makefile
++++ b/drivers/video/Makefile
+@@ -38,6 +38,7 @@ obj-$(CONFIG_BACKLIGHT_LP855x) += lp855x_backlight.o
+ obj-$(CONFIG_BACKLIGHT_SAMSUNG_CMC623) += cmc623_backlight.o
+ obj-${CONFIG_EXYNOS_FB} += exynos/
+ obj-${CONFIG_VIDEO_ROCKCHIP} += rockchip/
++obj-$(CONFIG_VIDEO_SPACEMIT_K3) += spacemit/
+ obj-${CONFIG_VIDEO_STM32} += stm32/
+ obj-${CONFIG_$(PHASE_)VIDEO_TIDSS} += tidss/
+ obj-y += ti/
+diff --git a/drivers/video/spacemit/Kconfig b/drivers/video/spacemit/Kconfig
+new file mode 100644
+index 00000000000..080e557672c
+--- /dev/null
++++ b/drivers/video/spacemit/Kconfig
+@@ -0,0 +1,20 @@
++# SPDX-License-Identifier: GPL-2.0-only
++
++config VIDEO_SPACEMIT_K3
++	bool "SpacemiT K3 display controller"
++	depends on VIDEO && DISPLAY && CLK_SPACEMIT_K3
++	select SPACEMIT_K3_POWER_DOMAIN
++	help
++	  Enable the display controller (DPU) of the SpacemiT K3 SoC. It scans
++	  out a 32 bpp frame buffer to the display device at the other end of
++	  its port, which gives the mode.
++
++config VIDEO_SPACEMIT_K3_MAX_XRES
++	int "Maximum horizontal resolution of the frame buffer"
++	depends on VIDEO_SPACEMIT_K3
++	default 1920
++
++config VIDEO_SPACEMIT_K3_MAX_YRES
++	int "Maximum vertical resolution of the frame buffer"
++	depends on VIDEO_SPACEMIT_K3
++	default 1080
+diff --git a/drivers/video/spacemit/Makefile b/drivers/video/spacemit/Makefile
+new file mode 100644
+index 00000000000..d2bddfa7ceb
+--- /dev/null
++++ b/drivers/video/spacemit/Makefile
+@@ -0,0 +1,3 @@
++# SPDX-License-Identifier: GPL-2.0-only
++
++obj-$(CONFIG_VIDEO_SPACEMIT_K3) += k3-dpu.o
+diff --git a/drivers/video/spacemit/k3-dpu.c b/drivers/video/spacemit/k3-dpu.c
+new file mode 100644
+index 00000000000..f9565637a88
+--- /dev/null
++++ b/drivers/video/spacemit/k3-dpu.c
+@@ -0,0 +1,272 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * SpacemiT K3 display processing unit (DPU), one display controller
++ *
++ * Based on the SpacemiT vendor U-Boot (spacemit_dpu.c).
++ *
++ * Copyright (C) 2023 Spacemit Co., Ltd.
++ * Copyright (C) 2026 Thalles Campagnani <thallescampagnani@gmail.com>
++ */
++
++#include <clk.h>
++#include <cpu_func.h>
++#include <display.h>
++#include <dm.h>
++#include <dm/device_compat.h>
++#include <dm/ofnode.h>
++#include <power-domain.h>
++#include <reset.h>
++#include <video.h>
++#include <asm/cache.h>
++#include <asm/io.h>
++
++/*
++ * The register layout is not documented; the offsets below follow the
++ * SpacemiT vendor driver. Only one layer (RDMA 0) scanning out an
++ * ARGB8888 frame buffer is used.
++ */
++#define DPU_CMP_CTRL		0x30000	/* composer */
++#define DPU_CMP_SIZE		0x30004
++#define DPU_CMP_LAYER0_X	0x30020
++#define DPU_CMP_LAYER0_Y	0x30024
++#define DPU_CMP_LAYER0_CFG	0x30038
++#define DPU_CMP_BG		0x30300
++#define DPU_CMP_OUT_SIZE	0x30334
++
++#define DPU_TG_CTRL		0x51200	/* timing generator */
++#define DPU_TG_FMT		0x51208
++#define DPU_TG_HFP		0x5120c
++#define DPU_TG_HBP_HSYNC	0x51210
++#define DPU_TG_VSYNC_VFP	0x51214
++#define DPU_TG_HACT_VBP		0x51218
++#define DPU_TG_VACT		0x5121c
++#define DPU_TG_EN		0x5123c
++
++#define DPU_RDMA0_CTRL		0x1000	/* layer 0 read DMA */
++#define DPU_RDMA0_ADDR_LO	0x1024
++#define DPU_RDMA0_ADDR_HI	0x1028
++#define DPU_RDMA0_STRIDE	0x103c
++#define DPU_RDMA0_SIZE		0x1040
++#define DPU_RDMA0_CROP_START	0x1044
++#define DPU_RDMA0_CROP_END	0x1048
++#define DPU_RDMA0_QOS		0x1074
++#define DPU_RDMA0_FIFO		0x107c
++#define DPU_RDMA_OUTSTANDING	0x1284
++
++#define DPU_TOP_CTRL		0x340
++#define DPU_TOP_TRIG_EN		0x348
++#define DPU_TOP_CFG		0x34c
++#define DPU_TOP_TRIG		0x350
++
++#define DPU_OUTFMT_RGB888	2
++
++struct k3_dpu_priv {
++	void __iomem *base;
++	struct clk pxclk;
++};
++
++static void k3_dpu_setup(struct k3_dpu_priv *priv,
++			 const struct display_timing *t, ulong fb)
++{
++	void __iomem *b = priv->base;
++	u32 xres = t->hactive.typ, yres = t->vactive.typ;
++
++	writel(0x1, b + DPU_CMP_CTRL);
++
++	writel((t->hfront_porch.typ & 0xfff) << 16, b + DPU_TG_HFP);
++	writel((t->hback_porch.typ & 0xfff) << 16 | (t->hsync_len.typ & 0x3ff),
++	       b + DPU_TG_HBP_HSYNC);
++	writel((t->vsync_len.typ & 0x3ff) << 16 | (t->vfront_porch.typ & 0xfff),
++	       b + DPU_TG_VSYNC_VFP);
++	writel(xres << 16 | (t->vback_porch.typ & 0xfff), b + DPU_TG_HACT_VBP);
++	writel(yres, b + DPU_TG_VACT);
++	writel(0x184, b + DPU_TG_CTRL);
++	writel(DPU_OUTFMT_RGB888 << 12, b + DPU_TG_FMT);
++	writel(0x1, b + DPU_TG_EN);
++
++	writel(0x840, b + DPU_RDMA_OUTSTANDING);
++
++	writel(0xf00217c, b + DPU_RDMA0_CTRL);
++	writel(lower_32_bits(fb), b + DPU_RDMA0_ADDR_LO);
++	writel(upper_32_bits(fb), b + DPU_RDMA0_ADDR_HI);
++	writel(xres * 4, b + DPU_RDMA0_STRIDE);
++	writel(yres << 16 | xres, b + DPU_RDMA0_SIZE);
++	writel(0, b + DPU_RDMA0_CROP_START);
++	writel((yres - 1) << 16 | (xres - 1), b + DPU_RDMA0_CROP_END);
++	writel(0x8, b + DPU_RDMA0_QOS);
++	writel(0x100001e0, b + DPU_RDMA0_FIFO);	/* up to 3840x2160 */
++
++	writel(yres << 16 | xres, b + DPU_CMP_SIZE);
++	writel((xres - 1) << 16, b + DPU_CMP_LAYER0_X);
++	writel((yres - 1) << 16, b + DPU_CMP_LAYER0_Y);
++	writel(0xff03, b + DPU_CMP_LAYER0_CFG);
++	writel(0, b + DPU_CMP_BG);
++	writel(yres << 16 | xres, b + DPU_CMP_OUT_SIZE);
++
++	writel(0x1040001, b + DPU_TOP_CTRL);
++	writel(0x821, b + DPU_TOP_CFG);
++	writel(0x1, b + DPU_TOP_TRIG_EN);
++	writel(0x1, b + DPU_TOP_TRIG);
++}
++
++/* The display device at the other end of port/endpoint */
++static int k3_dpu_get_display(struct udevice *dev, struct udevice **disp)
++{
++	ofnode ep, remote;
++	u32 phandle;
++
++	ep = ofnode_find_subnode(dev_read_subnode(dev, "port"), "endpoint");
++	if (!ofnode_valid(ep) ||
++	    ofnode_read_u32(ep, "remote-endpoint", &phandle))
++		return -ENODEV;
++
++	remote = ofnode_get_by_phandle(phandle);
++	while (ofnode_valid(remote)) {
++		remote = ofnode_get_parent(remote);
++		if (!uclass_get_device_by_ofnode(UCLASS_DISPLAY, remote, disp))
++			return 0;
++	}
++
++	return -ENODEV;
++}
++
++static int k3_dpu_enable_clocks(struct udevice *dev, struct k3_dpu_priv *priv)
++{
++	static const struct {
++		const char *name;
++		ulong rate;
++	} clks[] = {
++		{ "mclk", 307200000 },
++		{ "aclk", 409600000 },
++		{ "escclk", 51200000 },
++		{ "dscclk", 614400000 },
++	};
++	struct clk clk;
++	int i, ret;
++
++	for (i = 0; i < ARRAY_SIZE(clks); i++) {
++		/* the rate change handshake needs the clock running */
++		ret = clk_get_by_name(dev, clks[i].name, &clk);
++		if (!ret)
++			ret = clk_enable(&clk);
++		if (!ret)
++			ret = clk_set_rate(&clk, clks[i].rate);
++		/* a mux without divider keeps its rate */
++		if (ret == -ENOSYS)
++			ret = 0;
++		if (ret < 0) {
++			dev_err(dev, "clock %s: %d\n", clks[i].name, ret);
++			return ret;
++		}
++	}
++
++	ret = clk_get_by_name(dev, "pxclk", &priv->pxclk);
++	if (!ret)
++		ret = clk_enable(&priv->pxclk);
++
++	return ret;
++}
++
++static int k3_dpu_probe(struct udevice *dev)
++{
++	struct video_uc_plat *plat = dev_get_uclass_plat(dev);
++	struct video_priv *uc_priv = dev_get_uclass_priv(dev);
++	struct k3_dpu_priv *priv = dev_get_priv(dev);
++	struct power_domain pd;
++	struct display_timing timing;
++	struct reset_ctl_bulk resets;
++	struct udevice *disp;
++	ulong size;
++	int ret;
++
++	priv->base = dev_remap_addr(dev);
++	if (!priv->base)
++		return -EINVAL;
++
++	ret = power_domain_get(dev, &pd);
++	if (!ret)
++		ret = power_domain_on(&pd);
++	if (ret) {
++		dev_err(dev, "power domain: %d\n", ret);
++		return ret;
++	}
++
++	ret = reset_get_bulk(dev, &resets);
++	if (!ret)
++		ret = reset_deassert_bulk(&resets);
++	if (ret) {
++		dev_err(dev, "resets: %d\n", ret);
++		return ret;
++	}
++
++	ret = k3_dpu_enable_clocks(dev, priv);
++	if (ret)
++		return ret;
++
++	ret = k3_dpu_get_display(dev, &disp);
++	if (ret) {
++		dev_err(dev, "no display: %d\n", ret);
++		return ret;
++	}
++
++	ret = display_read_timing(disp, &timing);
++	if (ret) {
++		dev_err(dev, "no timing from %s: %d\n", disp->name, ret);
++		return ret;
++	}
++
++	if (timing.hactive.typ > CONFIG_VIDEO_SPACEMIT_K3_MAX_XRES ||
++	    timing.vactive.typ > CONFIG_VIDEO_SPACEMIT_K3_MAX_YRES)
++		return -EINVAL;
++
++	ret = clk_set_rate(&priv->pxclk, timing.pixelclock.typ);
++	if (ret < 0) {
++		dev_err(dev, "pixel clock %u: %d\n", timing.pixelclock.typ, ret);
++		return ret;
++	}
++
++	uc_priv->xsize = timing.hactive.typ;
++	uc_priv->ysize = timing.vactive.typ;
++	uc_priv->bpix = VIDEO_BPP32;
++	size = uc_priv->xsize * uc_priv->ysize * VNBYTES(uc_priv->bpix);
++	memset((void *)plat->base, 0, size);
++	flush_dcache_range(plat->base, plat->base + ALIGN(size, ARCH_DMA_MINALIGN));
++
++	ret = display_enable(disp, 1 << VIDEO_BPP32, &timing);
++	if (ret) {
++		dev_err(dev, "cannot enable %s: %d\n", disp->name, ret);
++		return ret;
++	}
++
++	k3_dpu_setup(priv, &timing, plat->base);
++	video_set_flush_dcache(dev, true);
++
++	log_debug("DPU: %ux%u via %s, fb %lx\n", uc_priv->xsize, uc_priv->ysize,
++		  disp->name, plat->base);
++
++	return 0;
++}
++
++static int k3_dpu_bind(struct udevice *dev)
++{
++	struct video_uc_plat *plat = dev_get_uclass_plat(dev);
++
++	plat->size = 4 * CONFIG_VIDEO_SPACEMIT_K3_MAX_XRES *
++		     CONFIG_VIDEO_SPACEMIT_K3_MAX_YRES;
++
++	return 0;
++}
++
++static const struct udevice_id k3_dpu_ids[] = {
++	{ .compatible = "spacemit,k3-dpu" },
++	{ }
++};
++
++U_BOOT_DRIVER(spacemit_k3_dpu) = {
++	.name = "spacemit_k3_dpu",
++	.id = UCLASS_VIDEO,
++	.of_match = k3_dpu_ids,
++	.bind = k3_dpu_bind,
++	.probe = k3_dpu_probe,
++	.priv_auto = sizeof(struct k3_dpu_priv),
++};
+-- 
+2.56.1
+

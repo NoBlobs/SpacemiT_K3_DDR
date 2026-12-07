@@ -1,0 +1,79 @@
+From 295bbb3eb4bdaf46229690a537c51a05aa1f5c35 Mon Sep 17 00:00:00 2001
+From: Thalles Campagnani <thallescampagnani@gmail.com>
+Date: Mon, 7 Dec 2026 12:03:28 -0300
+Subject: [PATCH 0/9] riscv: spacemit: k3: Add the DisplayPort display output
+
+Add video output for the SpacemiT K3: a power domain driver for the APMU,
+a driver for the display controller (DPU) and one for the Innosilicon
+DisplayPort transmitter and its PHY, the device tree of DPU1 and DP1, and
+the Muse Pico ITX DisplayPort output, which is DisplayPort alternate mode
+on its USB-C port. U-Boot then shows its console on the display.
+
+Patch 1 fixes a K3 clock problem found on the way: reparenting a
+peripheral clock gated a PLL1 output that also clocks the CPUs, and the
+board stopped.
+
+The DPU and the DP transmitter are not documented; the register
+sequences follow the SpacemiT vendor U-Boot (GPL-2.0). The DP driver
+reads the EDID over AUX, takes the first mode up to 1920x1080 (or
+1920x1080@60 without a usable EDID) and trains the link at the lowest
+rate and lane count that carries it. Neither block has a Linux binding
+yet, so their nodes live in a U-Boot dtsi.
+
+Tested on a SpacemiT K3 Muse Pico ITX board (16 GiB LPDDR5) with a
+USB-C to HDMI adapter on a TV: the sink reports DPCD 1.2, 5.4 Gbps x 2
+lanes; 1920x1080@60 trains at 2.7 Gbps x 2 lanes and 1360x768@60 at
+2.7 Gbps x 1 lane; the U-Boot logo and console are shown.
+
+This series is based on top of the K3 USB fastboot series (only context
+in spacemit_k3_defconfig and the doc) and depends on the K3 SPL series
+for a booting board.
+
+Thalles Campagnani (9):
+  clk: spacemit: k3: Keep the PLL1 outputs of the CPU and bus clocks
+    running
+  dt-bindings: power: Add SpacemiT K3 power domain IDs
+  power: domain: Add SpacemiT K3 power domain driver
+  video: spacemit: Add K3 display controller driver
+  video: spacemit: Add K3 DisplayPort transmitter driver
+  riscv: dts: spacemit: k3: Describe display controller 1 and DP1
+  riscv: dts: spacemit: k3-pico-itx: Enable the DisplayPort output
+  configs: spacemit_k3: Enable the display output
+  doc: spacemit: k3: Describe the display output of the Pico-ITX
+
+ arch/riscv/dts/k3-pico-itx-u-boot.dtsi        |  22 +
+ arch/riscv/dts/spacemit-k3-display.dtsi       |  66 ++
+ configs/spacemit_k3_defconfig                 |   4 +
+ doc/board/spacemit/spacemit-pico-itx.rst      |   8 +
+ drivers/clk/spacemit/clk-k3.c                 |  28 +-
+ drivers/power/domain/Kconfig                  |   8 +
+ drivers/power/domain/Makefile                 |   1 +
+ .../power/domain/spacemit-k3-power-domain.c   | 172 +++++
+ drivers/video/Kconfig                         |   2 +
+ drivers/video/Makefile                        |   1 +
+ drivers/video/spacemit/Kconfig                |  29 +
+ drivers/video/spacemit/Makefile               |   4 +
+ drivers/video/spacemit/k3-dp-phy.c            | 439 +++++++++++++
+ drivers/video/spacemit/k3-dp.c                | 590 ++++++++++++++++++
+ drivers/video/spacemit/k3-dp.h                | 166 +++++
+ drivers/video/spacemit/k3-dpu.c               | 272 ++++++++
+ include/configs/spacemit-k3.h                 |  10 +
+ include/dt-bindings/power/spacemit,k3-power.h |  12 +
+ include/soc/spacemit/k3-power-domain.h        |  13 +
+ 19 files changed, 1838 insertions(+), 9 deletions(-)
+ create mode 100644 arch/riscv/dts/spacemit-k3-display.dtsi
+ create mode 100644 drivers/power/domain/spacemit-k3-power-domain.c
+ create mode 100644 drivers/video/spacemit/Kconfig
+ create mode 100644 drivers/video/spacemit/Makefile
+ create mode 100644 drivers/video/spacemit/k3-dp-phy.c
+ create mode 100644 drivers/video/spacemit/k3-dp.c
+ create mode 100644 drivers/video/spacemit/k3-dp.h
+ create mode 100644 drivers/video/spacemit/k3-dpu.c
+ create mode 100644 include/dt-bindings/power/spacemit,k3-power.h
+ create mode 100644 include/soc/spacemit/k3-power-domain.h
+
+
+base-commit: 3257d2b37be49c8570b31c0f56adfef15671f76b
+-- 
+2.56.1
+
