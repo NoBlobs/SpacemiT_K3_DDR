@@ -223,6 +223,9 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 	csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 0);
 	csr_wr(0x3f084u, 1);
 	csr_wr(DB_CSR(pb, 0xf, 0, 0x0a), 1);
+	csr_wr(0x20041u + ps, 0);
+	csr_wr(0x2f0a0u, 1);
+	csr_wr(0x2f0a0u, 0);
 	return TRAIN_OK;
 
 acsm_fail:

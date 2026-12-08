@@ -117,6 +117,31 @@ broadcast (`| 0xf000`). Hashes in `r87/inputs.sha256`. Log tags now carry
 - RdDQS probe: still **243 polls** per one-shot after the broadcast
   restore; dbyte 0 lane 0 `b7 = b8 = 0x78`, no tap passes.
 
+## Follow-up `r88`: docsClean `6c727d2` (channel gating, `MR18 | 0x80`, handoff)
+
+Changes: per unit, channel gating with `0x02007a` as a disable mask (ChA
+`0x00f0`, ChB `0x000f`) and `0x020072/73` per channel, `0x0200a3` pulse;
+save and broadcast restore per unit; `MR18 | 0x80` + 20 µs before the table;
+Part A `MR18 = shadow | 0xc8` (`0xcd`), then `shadow | 0x80`; Part B setup
+with the bracketed `0x020042/44` write and the pre-Part-B sync burst;
+commit with the bracketed `0x020042/44 = 0`; epilogue: routing off,
+`0x020022/23 = 0`, `MR18` back to the shadow + 20 µs + `CAS(WS_OFF)`,
+both-channel gating. RdDQS arming: `0x07f060 = 0x008c`, `0x07f065 = 0`,
+`0x01f0b9 = 0x00ff`, `0x0200a3` and `0x020079` pulses. RxEn epilogue:
+`0x020041 = 0`, `0x02f0a0` pulse. The image hash is in `r88/FSBL.sha256`.
+
+- RxEn: both ranks now give the same values, `0x045d`, `0x051f`, `0x04a1`,
+  `0x045d` (dbytes 0–3).
+- WrLvl Part A: **runs away on all four units** (`0x2408` after the first
+  one-shot, `0x503f` at the end), including ChA R1, which tracked in `r87`.
+- Part B: `b7 = 0x0010`, `b8 = 0` on every step (the documented mismatch
+  phase), no lock.
+- RdDQS probe: still 243 polls; dbyte 0 `0bc = 0` now (`b8 = 0x78`).
+
+In `r87` the unit that tracked (ChA R1) was the only one that ran after a
+Part B without a restore in between: it inherited `0x02003d/3e = 0x0402`
+and `0x01ffbf = 0`. Next run (`041`): one variant per unit to isolate it.
+
 ## Documentation updated
 
 - `docs/questions.md` — AI1, AI2

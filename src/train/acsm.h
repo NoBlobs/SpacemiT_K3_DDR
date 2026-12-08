@@ -292,6 +292,7 @@ static inline uint16_t acsm_repeat_20027(uint8_t msg_misc, uint8_t bit_time_ctrl
 }
 
 /* MMIO sequencer functions (implemented in src/train/acsm.c). */
+void acsm_delay_dfi_clks(uint32_t dfi_clks, uint8_t shift);
 void acsm_write_words(uint16_t *cur, const uint16_t *w, unsigned int n);
 void acsm_emit_nop(uint16_t *cur, unsigned int r);
 void acsm_emit_mrw(uint16_t *cur, unsigned int cs, unsigned int ma, unsigned int op);

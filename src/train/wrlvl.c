@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* Copyright (C) 2026 Thalles Campagnani */
 /*
- * WrLvl (SequenceCtrl[1]) — WCK2CK leveling, docsClean/07 2574eaf:
- * save, 3-command DES/NOP sync burst, 19-entry table, Part A (fine, DRAM
- * MR18 leveling mode, hardware fine tracking of 0x01<d>0aa), Part B
- * (coarse, falling edge of b7), commit to 0x01<d>02a + rank, teardown.
+ * WrLvl (SequenceCtrl[1]) — WCK2CK leveling, docsClean/07 6c727d2: per
+ * unit (ChA R0, ChA R1, ChB R0, ChB R1) channel gating, save, sync burst,
+ * DQ-feedback routing, MR18 | 0x80, 19-entry table, Part A (MR18 = 0xcd,
+ * hardware fine tracking of 0x01<d>0aa), Part B (coarse, falling edge of
+ * b7), commit to 0x01<d>02a + rank, epilogue (routing off, MR18 back,
+ * CAS(WS_OFF), broadcast restore, both channels).
  *
  * The Part A (30 slots) and Part B (378 slots) bursts are those of
  * docsClean 2137261 (acsm_wrlvl_a_slot(), acsm_wrlvl_b_slot()); see the
@@ -79,31 +81,44 @@ enum train_status stage_wrlvl(struct train_ctx *c)
 	uint16_t mod = (uint16_t)((ratio ? ratio : 4u) << 6);
 	uint16_t rep_a = (MB_GET(MsgMisc) & 0x04u) ? 0 :
 			 (uint16_t)((ratio * 64u + 6u) > 0xffu ? 0xffu : ratio * 64u + 6u);
-	uint16_t saved[15], s7a = csr_rd(0x2007au), s7e = csr_rd(0x2007eu);
+	uint16_t saved[15];
 	uint32_t polls = 0;
 	unsigned int i, r, d, it, ch;
 
-	for (i = 0; i < 15; i++)
-		saved[i] = csr_rd(wl_idx(i, ps));
-	csr_wr(0x70011u, 0);
-	csr_wr(DB_CSR(pb, 0xf, 0, 0x97), 0);
-	csr_wr(DB_CSR(pb, 0xf, 0, 0xb0), 0x0008);
-	csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 0x0040);
-	csr_wr(0x2f057u, 0x00aa);
-
-	/* ChA (dbytes 0..1) then ChB (dbytes 2..3), each rank 0 then 1 */
+	/* ChA R0, ChA R1, ChB R0, ChB R1; each unit saves and restores (6c727d2) */
 	for (ch = 0; ch < 2; ch++)
 	for (r = 0; r < 2; r++) {
 		unsigned int cs = 1u << r, lock = 0, d0 = 2u * ch, d1 = d0 + 2u;
 		unsigned int want = 3u << d0;
 		uint16_t pa[4] = { 0, 0, 0, 0 }, x[4] = { 0, 0, 0, 0 };
 		uint16_t hist[4] = { 0, 0, 0, 0 }, lk[4] = { 0, 0, 0, 0 };
-		uint16_t s42, s44;
+		uint16_t s42, s44, t7a, t7e;
 		uint8_t mr18 = mb_rd8(MB_MR18_A0 + 2u * ch + r);	/* A0, A1, B0, B1 */
-		uint8_t mr18_lvl = (uint8_t)(mr18 | 0x48u);
+		uint8_t mr18_wck = (uint8_t)(mr18 | 0x80u);
+		uint8_t mr18_lvl = (uint8_t)(mr18 | 0x80u | 0x48u);
 
 		if (!((ch ? c->cs_b : c->cs_a) & cs))
 			continue;
+		/* channel gating: 0x02007a masks the other channel */
+		csr_wr(0x20072u, ch ? 0 : c->cs_a);
+		csr_wr(0x20073u, ch ? c->cs_b : 0);
+		csr_wr(0x2007eu, 0);
+		csr_wr(0x2007au, ch ? 0x000fu : 0x00f0u);
+		for (d = 0; d < 4; d++)
+			if (d < d0 || d >= d1)
+				csr_wr(DB_CSR(pb, d, 0xf, 0xb5), 0);
+		csr_wr(0x200a3u, 1);
+		acsm_delay_dfi_clks(0x20, shift);
+		csr_wr(0x200a3u, 0);
+
+		for (i = 0; i < 15; i++)
+			saved[i] = csr_rd(wl_idx(i, ps));
+		csr_wr(0x70011u, 0);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0x97), 0);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xb0), 0x0008);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 0x0040);
+		csr_wr(0x2f057u, 0x00aa);
+
 		/* sync burst, DQ-feedback routing, stage routing */
 		if (wl_sync(ps, shift, cs, &polls))
 			goto acsm_fail;
@@ -119,6 +134,10 @@ enum train_status stage_wrlvl(struct train_ctx *c)
 		csr_wr(0x2003fu + ps, (uint16_t)((saved[8] & 0x003fu) | (ratio == 2 ? 0x0800u : 0x1000u)));
 		csr_wr(DB_CSR(pb, 0xf, 0, 0x93), 0x0200);
 		csr_wr(DB_CSR(pb, 0xf, 0, 0x05), 1);
+		/* WCK always on before Part A */
+		if (acsm_mrw_burst(ps, shift, cs, &ma18, &mr18_wck, 1, &polls))
+			goto acsm_fail;
+		timer_delay_us(20);
 
 		/* 19-entry table */
 		csr_wr(DB_CSR(pb, 0xf, 0xf, 0xb5), 0);
@@ -139,14 +158,11 @@ enum train_status stage_wrlvl(struct train_ctx *c)
 		csr_wr(DB_CSR(pb, 0xf, 0xf, 0xaa), (uint16_t)((ratio == 4 ? 8u : 4u) << 10));
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xa7), 0x0300);
 		wl_sticky_clear_init(pb);
-		/* this channel only */
-		csr_wr(0x2007au, ch ? 0x00f0u : 0);
-		csr_wr(0x2007eu, 0);
 		for (d = 0; d < 4; d++)
 			if (d < d0 || d >= d1)
 				csr_wr(DB_CSR(pb, d, 0xf, 0xb5), 0);
 
-		/* Part A: DRAM in WCK2CK leveling, hardware fine tracking of 0aa */
+		/* Part A: MR18 = 0xcd, hardware fine tracking of 0aa */
 		if (acsm_mrw_burst(ps, shift, cs, &ma18, &mr18_lvl, 1, &polls))
 			goto acsm_fail;
 		if (acsm_load_gen(ps, 0, ACSM_WRLVL_A_SLOTS, acsm_wrlvl_a_slot, cs))
@@ -162,7 +178,7 @@ enum train_status stage_wrlvl(struct train_ctx *c)
 		for (it = 0; it < 10; it++)
 			if (acsm_run_oneshot(ps, 0, ACSM_WRLVL_A_SLOTS - 1u, rep_a, shift, &polls))
 				goto acsm_fail;
-		if (acsm_mrw_burst(ps, shift, cs, &ma18, &mr18, 1, &polls))
+		if (acsm_mrw_burst(ps, shift, cs, &ma18, &mr18_wck, 1, &polls))
 			goto acsm_fail;
 		for (d = d0; d < d1; d++) {
 			pa[d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
@@ -171,9 +187,22 @@ enum train_status stage_wrlvl(struct train_ctx *c)
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xa7), 0);
 
 		/* Part B setup */
-		for (d = d0; d < d1; d++)
+		for (d = d0; d < d1; d++) {
 			x[d] = (uint16_t)(pa[d] + 0x20u);
+			csr_wr(DB_CSR(pb, d, 0xf, 0x2au + r), x[d]);
+		}
+		wl_pulse(0x20079u);
+		t7a = csr_rd(0x2007au);
+		t7e = csr_rd(0x2007eu);
+		csr_wr(0x2007eu, 0);
+		csr_wr(0x2007au, 0x00ff);
 		csr_wr(0x20042u, (uint16_t)(clk_mult(c->freq, ratio) | 0x0100u));
+		csr_wr(0x20044u, ratio == 2 ? 3 : 2);
+		timer_delay_us(11);
+		csr_wr(0x2007au, t7a);
+		csr_wr(0x2007eu, t7e);
+		if (wl_sync(ps, shift, cs, &polls))
+			goto acsm_fail;
 		s44 = csr_rd(0x20044u);
 		s42 = csr_rd(0x20042u);
 		csr_wr(0x20044u, ratio == 2 ? 3 : 2);
@@ -185,7 +214,8 @@ enum train_status stage_wrlvl(struct train_ctx *c)
 			csr_wr(DB_CSR(pb, d, 0xf, 0x2au + r), x[d]);
 		}
 		wl_commit_triad();
-		/* Part B comparator arming (overrides the table) */
+		wl_pulse(0x20079u);
+		/* Part B comparator arming (2505e39) */
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb9), 0xffff);
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xba), 0xffff);
 		csr_wr(DB_CSR(pb, 0xf, 0xf, 0xb5), 0);
@@ -232,10 +262,15 @@ enum train_status stage_wrlvl(struct train_ctx *c)
 		/* commit */
 		csr_wr(0x20044u, s44);
 		csr_wr(0x20042u, s42);
+		t7a = csr_rd(0x2007au);
+		t7e = csr_rd(0x2007eu);
+		csr_wr(0x2007eu, (uint16_t)(t7e & 0xff33u));
+		csr_wr(0x2007au, (uint16_t)(t7a | 0x00ccu));
 		csr_wr(0x20042u, 0);
 		csr_wr(0x20044u, 0);
-		csr_wr(0x2007au, s7a);
-		csr_wr(0x2007eu, s7e);
+		timer_delay_us(11);
+		csr_wr(0x2007au, t7a);
+		csr_wr(0x2007eu, t7e);
 		for (d = d0; d < d1; d++) {
 			x[d] = x[d] >= 0x20u ? (uint16_t)(x[d] - 0x20u) : 0;
 			csr_wr(DB_CSR(pb, d, 0xf, 0x2au + r), x[d]);
@@ -247,24 +282,45 @@ enum train_status stage_wrlvl(struct train_ctx *c)
 			  ((uint32_t)pa[1] << 16) | x[1], ((uint32_t)hist[1] << 16) | lk[1],
 			  ((uint32_t)pa[2] << 16) | x[2], ((uint32_t)hist[2] << 16) | lk[2],
 			  ((uint32_t)pa[3] << 16) | x[3], ((uint32_t)hist[3] << 16) | lk[3]);
-	}
 
-	/* teardown: DQ-feedback routing off, broadcast restore */
-	csr_wr(DB_CSR(pb, 0xf, 0, 0x0b) + ps, 0);
-	csr_wr(DB_CSR(pb, 0xf, 0, 0x05) + ps, 0);
-	csr_wr(DB_CSR(pb, 0xf, 0, 0x94), 0);
-	timer_delay_ticks(2000);		/* >= 20 DFI clocks */
-	csr_wr(DB_CSR(pb, 0xf, 0, 0x0a), 1);
-	csr_wr(DB_CSR(pb, 0xf, 0, 0x8a), 0);
-	csr_wr(DB_CSR(pb, 0xf, 0, 0x89), 0);
-	csr_wr(DB_CSR(pb, 0xf, 0, 0x8c), 0);
-	csr_wr(DB_CSR(pb, 0xf, 0, 0x8d), 0);
-	csr_wr(DB_CSR(pb, 0xf, 0, 0xb0), 0);
-	csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 0);
-	wl_pulse(0x20079u);
-	wl_pulse(0x2f0a0u);
-	for (i = 15; i-- > 0;)
-		csr_wr(wl_idx(i, ps) | 0xf000u, saved[i]);
+		/* epilogue: DQ-feedback routing off */
+		csr_wr(DB_CSR(pb, 0xf, 0, 0x0b) + ps, 0);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0x05) + ps, 0);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0x94), 0);
+		acsm_delay_dfi_clks(20, shift);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0x0a), 1);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0x8a), 0);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0x89), 0);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0x8c), 0);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0x8d), 0);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xb0), 0);
+		csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 0);
+		csr_wr(0x20022u + ps, 0);
+		csr_wr(0x20023u + ps, 0);
+		/* DRAM MR18 back to the shadow, then CAS(WS_OFF) */
+		if (acsm_mrw_burst(ps, shift, cs, &ma18, &mr18, 1, &polls))
+			goto acsm_fail;
+		timer_delay_us(20);
+		{
+			uint16_t cb[2][4] = {
+				{ (uint16_t)((cs << 14) | 0x007cu), 0, 0, 0 },
+				{ (uint16_t)(cs << 14), 0, 0x0001u, 0 },
+			};
+
+			if (acsm_load_slots(ps, 0, &cb[0][0], 2) ||
+			    acsm_run_oneshot(ps, 0, 1, 0, shift, &polls))
+				goto acsm_fail;
+		}
+		wl_pulse(0x20079u);
+		wl_pulse(0x2f0a0u);
+		for (i = 15; i-- > 0;)
+			csr_wr(wl_idx(i, ps) | 0xf000u, saved[i]);
+		/* both channels again */
+		csr_wr(0x20072u, c->cs_a);
+		csr_wr(0x20073u, c->cs_b);
+		csr_wr(0x2007au, 0);
+		csr_wr(0x2007eu, 0);
+	}
 	csr_wr(0x20042u, 0);
 	csr_wr(0x20044u, 0);
 	if (MB_GET(EnCustomSettings)) {

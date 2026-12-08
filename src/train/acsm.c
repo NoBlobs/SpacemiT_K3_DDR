@@ -16,7 +16,7 @@
 #define CSR_ACSM_STOP	0x20023u
 #define CSR_ACSM_MODE	0x20027u
 
-static void acsm_delay_dfi_clks(uint32_t dfi_clks, uint8_t shift)
+void acsm_delay_dfi_clks(uint32_t dfi_clks, uint8_t shift)
 {
 	uint32_t ticks = delay_scaled(dfi_clks, shift);
 

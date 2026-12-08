@@ -81,8 +81,14 @@ static void rddqs_arm(uint32_t pb, uint8_t ps, uint8_t ratio,
 	csr_wr(0x200f8u, 0);
 	csr_wr(0x200a2u, (uint16_t)((csr_rd(0x200a2u) & 0xfffcu) | 0x0002u));
 	csr_wr(0x20090u, 1);
-	/* the DQ swizzle 0x01<d>080..087 keeps the DevInit identity (c2f4224) */
+	/*
+	 * Per-lane 0x01<d><l>80 (l = 0..7) cleared (docsClean/07 data-eye burst
+	 * preconditions). Not the swizzle 0x01<d>080..087 of c2f4224: only
+	 * l = 0 overlaps it, and its identity value is 0 anyway.
+	 */
 	for (d = 0; d < 4; d++) {
+		for (l = 0; l < 8; l++)
+			csr_wr(DB_CSR(pb, d, l, 0x80), 0);
 		csr_wr(DB_CSR(pb, d, 0, 0xbe), 1);
 		for (l = 1; l < NLANES; l++)
 			csr_wr(DB_CSR(pb, d, l, 0xbe), 0);
@@ -91,8 +97,11 @@ static void rddqs_arm(uint32_t pb, uint8_t ps, uint8_t ratio,
 	csr_wr(0x2f0a5u, 1);
 	csr_wr(0x2f077u, 0);
 
+	/* WrLvl/RxEn -> RdDQS handoff (docsClean 6c727d2) */
+	csr_wr(0x7f060u, ratio == 4 ? 0x008cu : 0x000cu);
+	csr_wr(0x7f065u, 0);
 	/* capture & routing enables */
-	csr_wr(DB_CSR(pb, 0xf, 0, 0xb9), 1);
+	csr_wr(DB_CSR(pb, 0xf, 0, 0xb9), 0x00ff);
 	csr_wr(DB_CSR(pb, 0xf, 0, 0xba), 1);
 	csr_wr(0x2006eu, 1);
 	csr_wr(0x2002au, 1);
@@ -104,6 +113,10 @@ static void rddqs_arm(uint32_t pb, uint8_t ps, uint8_t ratio,
 	csr_wr(0x20073u, cs_b);
 	csr_wr(0x2007au, 0);
 	csr_wr(0x2007eu, 0);
+	csr_wr(0x200a3u, 1);
+	csr_wr(0x200a3u, 0);
+	csr_wr(0x20079u, 1);
+	csr_wr(0x20079u, 0);
 	csr_wr(0x20079u, 0x0040u);
 	csr_wr(DB_CSR(pb, 0xf, 0, 0x56), 1);
 	csr_wr(DB_CSR(pb, 0xf, 0, 0xa7), 0);
