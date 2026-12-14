@@ -3,6 +3,59 @@
 #include "check.h"
 #include "train/acsm.h"
 
+/* Independent expansion of the tables in appendix-wrlvl-rdc.md, 5abb35f. */
+static void check_wrlvl(unsigned int rank)
+{
+	uint16_t a[26][4] = {
+		[4] = {0, 0x4000, 0, 0x400}, [6][3] = 0x400, [8][3] = 0x5f00,
+		[9][3] = 0x1000, [10] = {1, 3, 0, 0x400}, [12][3] = 0x6f00,
+		[13][3] = 0x800, [14][3] = 0x1e80, [16][3] = 0x500,
+		[18][3] = 0x400, [20][3] = 0x6b00,
+	};
+	uint16_t b[376][4] = {0}, out[4];
+	const unsigned int markers[] = {4, 6, 14, 18, 22};
+	const uint16_t repeat[] = {0x7f00, 0x2400, 0x7e00, 0x400, 0x500, 0};
+	const uint16_t capture[] = {0x400, 0, 0x4f00, 0x1400, 0x400, 0, 0x6f00,
+		0x800, 0x400, 0, 0x6f00, 0x800, 0x1e80, 0, 0x500, 0};
+	unsigned int i, j;
+
+	for (i = 0; i < 5; i++)
+		a[markers[i]][3] |= rank << 4;
+	for (i = 0; i < 376; i += 2)
+		b[i][3] = 0x400;
+	b[0][3] = b[248][3] = b[374][3] = 0x7f00;
+	b[1][3] = b[249][3] = b[375][3] = 0x2400;
+	for (i = 0; i < 16; i++) {
+		b[27+i][0] = b[303+i][0] = rank ? 0xac58 : 0x6c58;
+		b[43+i][0] = b[319+i][0] = rank ? 0x8912 : 0x4912;
+		b[59+i][0] = b[335+i][0] = rank ? 0xa448 : 0x6448;
+		b[75+i][0] = 0x2448;
+		b[232+i][3] = capture[i];
+	}
+	for (i = 0; i < 48; i++) {
+		b[27+i][3] |= rank << 4;
+		b[303+i][3] |= rank << 4;
+	}
+	for (i = 0; i < 6; i++)
+		b[98+i][3] = repeat[i];
+	for (i = 0; i < 128; i++) {
+		b[104+i][1] = i % 16 < 8 ? 0x2000 : 0x1000;
+		b[104+i][3] |= rank << 4;
+	}
+	b[236][0] = 0x81;
+	b[236][1] = b[240][1] = 3;
+	for (i = 0; i < 26; i++) {
+		acsm_wrlvl_a_slot(i, rank + 1, out);
+		for (j = 0; j < 4; j++)
+			CHECK(out[j] == a[i][j]);
+	}
+	for (i = 0; i < 376; i++) {
+		acsm_wrlvl_b_slot(i, rank + 1, out);
+		for (j = 0; j < 4; j++)
+			CHECK(out[j] == b[i][j]);
+	}
+}
+
 int main(void)
 {
 	uint16_t s[8], zq[48], p0[20][4], rdc[10][4];
@@ -97,7 +150,7 @@ int main(void)
 		CHECK(o[0] == 0x0001u && o[1] == 0x0003u && o[2] == 0 && o[3] == 0x0400u);
 		acsm_wrlvl_a_slot(4, 2, o);
 		CHECK(o[1] == 0x4000u && o[3] == 0x0410u);
-		acsm_wrlvl_a_slot(24, 2, o);
+		acsm_wrlvl_a_slot(22, 2, o);
 		CHECK(o[3] == 0x0010u);
 		acsm_wrlvl_a_slot(14, 1, o);
 		CHECK(o[3] == 0x1e80u);
@@ -117,19 +170,40 @@ int main(void)
 		CHECK(o[1] == 0x2000u && o[3] == 0x0410u);
 		acsm_wrlvl_b_slot(114, 1, o);
 		CHECK(o[1] == 0x1000u && o[3] == 0x0400u);
-		acsm_wrlvl_b_slot(238, 1, o);
+		acsm_wrlvl_b_slot(236, 1, o);
 		CHECK(o[0] == 0x0081u && o[1] == 0x0003u && o[3] == 0x0400u);
-		acsm_wrlvl_b_slot(242, 1, o);
+		acsm_wrlvl_b_slot(240, 1, o);
 		CHECK(o[0] == 0 && o[1] == 0x0003u && o[3] == 0x0400u);
 		acsm_wrlvl_b_slot(246, 1, o);
-		CHECK(o[3] == 0x0480u);
+		CHECK(o[3] == 0x0500u);
 		acsm_wrlvl_b_slot(340, 2, o);
 		CHECK(o[0] == 0xa448u);
 		acsm_wrlvl_b_slot(353, 1, o);
 		CHECK(o[0] == 0 && o[3] == 0);
-		acsm_wrlvl_b_slot(377, 1, o);
-		CHECK(o[3] == 0x2400u);
+		CHECK(ACSM_WRLVL_A_SLOTS == 26 && ACSM_WRLVL_B_SLOTS == 376);
+		acsm_wrlvl_a_slot(20, 1, o);
+		CHECK(o[3] == 0x6b00u);
+		acsm_wrlvl_mr18(2, 0xcd, 0, s);
+		CHECK(s[0] == 0x8958 && s[4] == 0xa6c8 && s[3] == 16 && s[7] == 16);
+		acsm_wrlvl_mr18(1, 0x0d, 1, s);
+		CHECK(s[3] == 0x400 && s[4] == 0x4688 && s[7] == 0);
+		acsm_wrlvl_mr18(2, 0x0d, 1, s);
+		CHECK(s[3] == 0x410 && s[7] == 16);
 	}
 
+	for (unsigned int e = 0; e < 18; e++) {
+		uint16_t a[4], b[4];
+		int marked = e == 4 || e == 8 || e == 9 || e == 10 || e == 12;
+
+		acsm_rdc_slot(e, 1, a);
+		acsm_rdc_slot(e, 2, b);
+		CHECK((a[0] ^ b[0]) == (marked ? 0xc000 : 0));
+		CHECK(a[1] == b[1] && a[2] == b[2]);
+		CHECK((a[3] ^ b[3]) == (marked ? 0x10 : 0));
+		if (e == 10)
+			CHECK(b[0] == 0x8050 && b[1] == 0x0803 && b[3] == 0x7f10);
+	}
+	check_wrlvl(0);
+	check_wrlvl(1);
 	CHECK_DONE("test_acsm");
 }	

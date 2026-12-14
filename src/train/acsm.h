@@ -154,70 +154,88 @@ static inline void acsm_pack_wrlvl_sync(unsigned int cs, uint16_t out[ACSM_WRLVL
 	out[8][3] = s3;
 }
 
-/*
- * WrLvl Part A (30 slots) and Part B (378 slots) bursts at DfiFreqRatio = 4
- * (docsClean/07 2137261), one slot at a time (Part B is too large for a
- * DMEM buffer). Reading of the listing: a slot given by one word only
- * carries it in S0 (MRW groups) or S3 (the rest); S1 = S2 = 0 unless given;
- * Part B S3 defaults to 0x0400 on even and 0 on odd slots; slots 353..375
- * are default NOPs (question AH1).
- */
-#define ACSM_WRLVL_A_SLOTS	30u
-#define ACSM_WRLVL_B_SLOTS	378u
+/* 1D RDC, slots 200..217, docsClean 5abb35f. Offset 10 is RDC. */
+static inline void acsm_rdc_slot(unsigned int e, unsigned int cs, uint16_t o[4])
+{
+	static const uint16_t rdc[18][4] = {
+		[0] = { 0, 0, 0, 0x0080 }, [2] = { 0, 0, 0, 0x2b00 },
+		[3] = { 0, 0, 0, 0x0800 }, [4] = { 0x4000, 0, 0, 0x0400 },
+		[6] = { 0, 0, 0, 0x2f00 }, [8] = { 0x4000, 0, 0, 0x0400 },
+		[9] = { 0x402c, 0x0d00 }, [10] = { 0x4050, 0x0803, 0, 0x7f00 },
+		[12] = { 0x4000, 0, 0, 0x2e00 }, [13] = { 0, 0, 0, 0x0400 },
+		[14] = { 0, 0, 0, 0x0500 },
+	};
+
+	for (unsigned int k = 0; k < 4; k++)
+		o[k] = rdc[e][k];
+	if (cs == 2 && (o[0] & 0x4000u)) {
+		o[0] ^= 0xc000u;
+		o[3] |= 0x10u;
+	}
+}
+
+/* docsClean 5abb35f, 6400 MT/s. Generate one slot at a time to save DMEM. */
+#define ACSM_WRLVL_A_SLOTS	26u
+#define ACSM_WRLVL_B_SLOTS	376u
+
+/* The fourth WrLvl MRW has a phase marker independent of the OP. */
+static inline void acsm_wrlvl_mr18(unsigned int cs, uint8_t op, int closing, uint16_t s[8])
+{
+	acsm_pack_mrw(cs, 18, op, s);
+	s[7] = cs == 2 ? 0x10u : 0;
+	s[3] = s[7] | (closing ? 0x400u : 0);
+}
 
 static inline void acsm_wrlvl_a_slot(unsigned int e, unsigned int cs, uint16_t o[4])
 {
-	o[0] = o[1] = o[2] = o[3] = 0;
-	switch (e) {
-	case 4: o[1] = 0x4000u; o[3] = 0x0400u; break;
-	case 6: case 16: case 20: o[3] = 0x0400u; break;
-	case 8: o[3] = 0x5f00u; break;
-	case 9: o[3] = 0x1000u; break;
-	case 10: o[0] = 0x0001u; o[1] = 0x0003u; o[3] = 0x0400u; break;
-	case 12: case 22: o[3] = 0x6f00u; break;
-	case 13: o[3] = 0x0800u; break;
-	case 14: o[3] = 0x1e80u; break;
-	case 18: o[3] = 0x0500u; break;
-	default: break;
-	}
-	if (cs == 2u && (e == 4 || e == 6 || e == 14 || e == 20 || e == 24))
+	static const uint16_t s3[ACSM_WRLVL_A_SLOTS] = {
+		[4] = 0x0400, [6] = 0x0400, [8] = 0x5f00, [9] = 0x1000,
+		[10] = 0x0400, [12] = 0x6f00, [13] = 0x0800, [14] = 0x1e80,
+		[16] = 0x0500, [18] = 0x0400, [20] = 0x6b00,
+	};
+
+	o[0] = e == 10;
+	o[1] = e == 4 ? 0x4000u : (e == 10 ? 3u : 0u);
+	o[2] = 0;
+	o[3] = s3[e];
+	if (cs == 2u && (e == 4 || e == 6 || e == 14 || e == 18 || e == 22))
 		o[3] |= 0x0010u;
 }
 
 static inline void acsm_wrlvl_b_slot(unsigned int e, unsigned int cs, uint16_t o[4])
 {
-	static const uint16_t mrw[4] = { 0x6c58u, 0x52a5u, 0x6448u, 0x2448u };
-	static const uint16_t s3_98[8] = { 0x7f00, 0x2400, 0x7e00, 0x0400,
-					   0x0400, 0x0000, 0x0500, 0x0000 };
+	static const uint16_t mrw[4] = { 0x6c58u, 0x4912u, 0x6448u, 0x2448u };
+	static const uint16_t s3_98[] = { 0x7f00, 0x2400, 0x7e00, 0x0400, 0x0500, 0 };
 	int r1 = cs == 2u, csbit = 0;
 
 	o[0] = o[1] = o[2] = 0;
 	o[3] = (e & 1u) ? 0 : 0x0400u;
-	if (e == 0 || e == 250 || e == 376) {
+	if (e == 0 || e == 248 || e == 374) {
 		o[3] = 0x7f00u;
-	} else if (e == 1 || e == 251 || e == 377) {
+	} else if (e == 1 || e == 249 || e == 375) {
 		o[3] = 0x2400u;
 	} else if (e >= 27 && e <= 90) {
 		o[0] = mrw[(e - 27) / 16];
 		csbit = e <= 74;
-	} else if (e >= 98 && e <= 105) {
+	} else if (e >= 98 && e <= 103) {
 		o[3] = s3_98[e - 98];
-	} else if (e >= 106 && e <= 233) {
-		o[1] = ((e - 106) & 8u) ? 0x1000u : 0x2000u;
+	} else if (e >= 104 && e <= 231) {
+		o[1] = ((e - 104) & 8u) ? 0x1000u : 0x2000u;
 		csbit = 1;
-	} else if (e >= 234 && e <= 249) {
+	} else if (e >= 232 && e <= 247) {
 		switch (e) {
-		case 236: o[3] = 0x4f00u; break;
-		case 237: o[3] = 0x1400u; break;
-		case 238: o[0] = 0x0081u; o[1] = 0x0003u; break;
-		case 240: case 244: o[3] = 0x6f00u; break;
-		case 241: case 245: o[3] = 0x0800u; break;
-		case 242: o[1] = 0x0003u; break;
-		case 246: o[3] = 0x0480u; break;
+		case 234: o[3] = 0x4f00u; break;
+		case 235: o[3] = 0x1400u; break;
+		case 236: o[0] = 0x0081u; o[1] = 0x0003u; break;
+		case 238: case 242: o[3] = 0x6f00u; break;
+		case 239: case 243: o[3] = 0x0800u; break;
+		case 240: o[1] = 0x0003u; break;
+		case 244: o[3] = 0x1e80u; break;
+		case 246: o[3] = 0x0500u; break;
 		default: break;
 		}
-	} else if (e >= 305 && e <= 352) {
-		o[0] = mrw[(e - 305) / 16];
+	} else if (e >= 303 && e <= 350) {
+		o[0] = mrw[(e - 303) / 16];
 		csbit = 1;
 	}
 	if (r1) {

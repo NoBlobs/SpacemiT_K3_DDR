@@ -54,6 +54,21 @@ in `build/bench/` (not versioned).
 | 039 | [wrlvl-standin-2574eaf](039-wrlvl-standin-2574eaf/readme.md) | blocked | Plan A: WrLvl to the `2574eaf` contract with stand-in Part A/B bursts (`0x100f`, r84): Part A does not move `aa` (`0x2000`), Part B sees `b7 == 0` everywhere, commit `0x0580`; RxEn then locks spuriously at pass 0; needs the Part A/B halfwords (AH1) |
 | 040 | [wrlvl-rxen-2137261](040-wrlvl-rxen-2137261/readme.md) | in progress | Plan A: WrLvl + RxEn (`0x100f`). r85: RxEn trains dbyte 0 as the docsClean trace (`0x045d`). r87 with `2505e39` (feedback routing, Part B arming, broadcast restore): **RxEn trains all 4 dbytes** (6 of 8 values in the `E1` range); WrLvl Part A still runs away on 3 of 4 channel/rank units, Part B `b7 = 0x10` constant, RdDQS one-shot still 243 polls |
 | 041 | [wrlvl-parta-state](041-wrlvl-parta-state/readme.md) | done | WrLvl Part A runs away on every unit with the `6c727d2` sequence; `0x02003d/3e = 0x0402` and `0x01ffbf = 0` before Part A (r89), nor the other rank's `MR18 = 0x80` / target `0x4d` / no gating (r90) change it; waiting for AK1 |
+| 042 | [wrlvl-r87-repro](042-wrlvl-r87-repro/readme.md) | done | r91 repeats ChA R1 partial adjustment with 76a7bf7. No Part B lock. |
+| 043 | [wrlvl-rdc-b8c0866](043-wrlvl-rdc-b8c0866/readme.md) | done | r93 differentiated on B0, A1 and B1. No B lock. Clearing 210 reduced polls from 188 to 18 without reception. |
+| 044 | [wrlvl-state](044-wrlvl-state/readme.md) | done | r94 only A0 retained 0108/2 at sync and Part A. All units showed 1014 in 3f. |
+| 045 | [wrlvl-first-sync](045-wrlvl-first-sync/readme.md) | done | r95 clearing 020042/44 recovered differentiated A0 feedback. No Part B lock. |
+| 046 | [wrlvl-bit3](046-wrlvl-bit3/readme.md) | done | r96 verified 101c, no Part B lock. RxEn R0 mask e despite status zero. |
+| 047 | [rxen-control](047-rxen-control/readme.md) | done | r97 repeated r95 PMU images. RxEn f/f, no Part B lock. |
+| 048 | [rxen-status](048-rxen-status/readme.md) | done | r98 RxEn f/f, status zero. No Part B lock. |
+| 049 | [rdc-rank1](049-rdc-rank1/readme.md) | done | r99 R1 short RDC 188 to 18 polls after clearing slot 210. No reception. |
+| 050 | [wrlvl-comparator](050-wrlvl-comparator/readme.md) | done | r100 active b5=1, b7 rises to 10 and never falls. |
+| 051 | [wrlvl-delay](051-wrlvl-delay/readme.md) | done | r101 all 88 requested delays read back correctly, no Part B lock. |
+| 052 | [wrlvl-last-step](052-wrlvl-last-step/readme.md) | done | r102 no extra increment. RxEn increased by 0x80 on dbytes 0,1,3. No Part B lock. |
+| 053 | [wrlvl-lock](053-wrlvl-lock/readme.md) | done | r103 PMU0 all four units locked on shot 5. RxEn f/f. No R0 RDC window. |
+| 054 | [rdc-both-ranks](054-rdc-both-ranks/readme.md) | done | r104 WrLvl lock repeated. Both ranks received 1ff and failed 1ff across 64 taps. |
+| 055 | [rdc-inner](055-rdc-inner/readme.md) | done | r105 both ranks failed every inner candidate at fixed 4e/4f. |
+| 056 | [rdc-grid](056-rdc-grid/readme.md) | done | r106 all 36864 inner reads matched. No passing lane across 512 rank/point pairs. |
 
 Scope: only DDR PMU firmware work and U-Boot patches for the free DDR
 firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in

@@ -1,0 +1,130 @@
+--- a/src/train/acsm.h
++++ b/src/train/acsm.h
+@@ -154,6 +154,26 @@
+ 	out[8][3] = s3;
+ }
+ 
++/* 1D RDC, slots 200..217, docsClean 5abb35f. Offset 10 is RDC. */
++static inline void acsm_rdc_slot(unsigned int e, unsigned int cs, uint16_t o[4])
++{
++	static const uint16_t rdc[18][4] = {
++		[0] = { 0, 0, 0, 0x0080 }, [2] = { 0, 0, 0, 0x2b00 },
++		[3] = { 0, 0, 0, 0x0800 }, [4] = { 0x4000, 0, 0, 0x0400 },
++		[6] = { 0, 0, 0, 0x2f00 }, [8] = { 0x4000, 0, 0, 0x0400 },
++		[9] = { 0x402c, 0x0d00 }, [10] = { 0x4050, 0x0803, 0, 0x7f00 },
++		[12] = { 0x4000, 0, 0, 0x2e00 }, [13] = { 0, 0, 0, 0x0400 },
++		[14] = { 0, 0, 0, 0x0500 },
++	};
++
++	for (unsigned int k = 0; k < 4; k++)
++		o[k] = rdc[e][k];
++	if (cs == 2 && (o[0] & 0x4000u)) {
++		o[0] ^= 0xc000u;
++		o[3] |= 0x10u;
++	}
++}
++
+ /* docsClean 5abb35f, 6400 MT/s. Generate one slot at a time to save DMEM. */
+ #define ACSM_WRLVL_A_SLOTS	26u
+ #define ACSM_WRLVL_B_SLOTS	376u
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -229,38 +229,17 @@
+ 	return rc;
+ }
+ 
+-/* b8c0866: rank-zero diagnostic A/B followed by the captured RDC window. */
+-static int probe_rdc_windows(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep)
+-{
+-	static const uint16_t zero[4] = { 0 };
+-	static const uint16_t rdc[18][4] = {
+-		[0] = { 0, 0, 0, 0x0080 }, [2] = { 0, 0, 0, 0x2b00 },
+-		[3] = { 0, 0, 0, 0x0800 }, [4] = { 0x4000, 0, 0, 0x0400 },
+-		[6] = { 0, 0, 0, 0x2f00 }, [8] = { 0x4000, 0, 0, 0x0400 },
+-		[9] = { 0x402c, 0x0d00 }, [10] = { 0x4050, 0x0803, 0, 0x7f00 },
+-		[12] = { 0x4000, 0, 0, 0x2e00 }, [13] = { 0, 0, 0, 0x0400 },
+-		[14] = { 0, 0, 0, 0x0500 },
+-	};
+-
+-	if (cmp_probe(pb, ps, shift, rep, 209, 0x370) ||
+-	    acsm_load_slots(ps, 210, zero, 1) ||
+-	    cmp_probe(pb, ps, shift, rep, 209, 0x371) ||
+-	    acsm_load_slots(ps, 200, &rdc[0][0], 18) ||
+-	    cmp_probe(pb, ps, shift, rep, 217, 0x372))
+-		return -1;
+-	return -1; /* Diagnostic only. Never release the controller. */
+-}
+-
+ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
+ 		    uint8_t shift, uint16_t rep)
+ {
++	const int diagnostic = 1; /* Experiment 054: stop after both ranks. */
+ 	unsigned int r, d, l, pass, x;
+ 	uint32_t polls = 0;
+ 
+ 	for (r = 0; r < 2; r++) {
+ 		if (!(c->cs_a & (1u << r)) && !(c->cs_b & (1u << r)))
+ 			continue;
+-		/* Pattern 4 (RDC): pattern MRs, then the 10-slot burst at entry 200 */
++		/* Pattern 4 (RDC): pattern MRs, then the 18-slot burst at entry 200 */
+ 		{
+ 			static const uint8_t ma[4] = { 33, 34, 31, 32 };
+ 			static const uint8_t op[4] = { 0x3c, 0x5a, 0x00, 0x00 };
+@@ -268,12 +247,13 @@
+ 			if (acsm_mrw_burst(ps, shift, 3, ma, op, 4, &polls))
+ 				return -1;
+ 		}
+-		if (acsm_load_burst_1d_rdc_ps(ps, 1u << r))
++		if (acsm_load_gen(ps, 200, 18, acsm_rdc_slot, 1u << r))
+ 			return -1;
+-
+-		/* Experiment 037 (temporary): comparator check, then stop. */
+-		if (r == 0)
+-			return probe_rdc_windows(pb, ps, shift, rep);
++		if (diagnostic) {
++			if (cmp_probe(pb, ps, shift, rep, 217, 0x372u + r))
++				return -1;
++			continue;
++		}
+ 
+ 		for (pass = 0; pass < 2; pass++) {
+ 			uint8_t reg = pass ? 0x4fu : 0x4eu;
+@@ -287,7 +267,7 @@
+ 					uint16_t tap = (uint16_t)(x * 2u);
+ 
+ 					csr_wr(DB_CSR(pb, d, 0xf, reg), tap);
+-					if (acsm_run_oneshot(ps, 200, 219, rep, shift, &polls))
++					if (acsm_run_oneshot(ps, 200, 217, rep, shift, &polls))
+ 						return -1;
+ 					{
+ 						uint16_t err = b7_fail_mask(pb, d, NMAIN);
+@@ -313,7 +293,7 @@
+ 			}
+ 		}
+ 	}
+-	return 0;
++	return diagnostic ? -1 : 0;
+ }
+ 
+ enum train_status stage_rddqs(struct train_ctx *c)
+--- a/tests/test_acsm.c
++++ b/tests/test_acsm.c
+@@ -191,6 +191,18 @@
+ 		CHECK(s[3] == 0x410 && s[7] == 16);
+ 	}
+ 
++	for (unsigned int e = 0; e < 18; e++) {
++		uint16_t a[4], b[4];
++		int marked = e == 4 || e == 8 || e == 9 || e == 10 || e == 12;
++
++		acsm_rdc_slot(e, 1, a);
++		acsm_rdc_slot(e, 2, b);
++		CHECK((a[0] ^ b[0]) == (marked ? 0xc000 : 0));
++		CHECK(a[1] == b[1] && a[2] == b[2]);
++		CHECK((a[3] ^ b[3]) == (marked ? 0x10 : 0));
++		if (e == 10)
++			CHECK(b[0] == 0x8050 && b[1] == 0x0803 && b[3] == 0x7f10);
++	}
+ 	check_wrlvl(0);
+ 	check_wrlvl(1);
+ 	CHECK_DONE("test_acsm");

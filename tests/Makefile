@@ -7,7 +7,7 @@ PYTHON ?= python3 -I
 OUT    := ../build/tests
 CFLAGS := -std=gnu11 -Wall -Wextra -Werror -O1 -g -I. -I../src -I$(GEN)
 
-TESTS := test_msgblk test_phypara test_phypara_fw test_devinit_calc test_eye test_acsm
+TESTS := test_msgblk test_phypara test_phypara_fw test_devinit_calc test_eye test_acsm test_rxen
 
 .PHONY: all clean
 all: $(addprefix $(OUT)/,$(TESTS))
@@ -46,3 +46,7 @@ $(OUT)/test_acsm: test_acsm.c ../src/train/acsm.h ../src/train/devinit_calc.h
 
 clean:
 	rm -rf ../build/tests
+
+$(OUT)/test_rxen: test_rxen.c ../src/train/rxen.h ../src/train/train.h
+	@mkdir -p $(OUT)
+	$(HOSTCC) $(CFLAGS) $< -o $@

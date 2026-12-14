@@ -10,7 +10,7 @@
 #include "hal/timer.h"
 #include "train/acsm.h"
 #include "train/devinit_calc.h"
-#include "train/train.h"
+#include "train/rxen.h"
 
 #define NLANES		9u
 #define DB_CSR(pb, d, l, xx) \
@@ -76,6 +76,7 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 	uint8_t tmp_op[3] = { 0x59, 0x00, (uint8_t)(mb_rd8(MB_MR18_A0) | 0x10u) };
 	uint32_t polls = 0;
 	unsigned int r, d, l, s, pass, n1, n2;
+	uint8_t locked[2] = { 0 };
 
 	/* 1. routing and pattern generator */
 	csr_wr(0x3f084u, 0);
@@ -99,9 +100,9 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 		uint16_t aa[4], p1[4], p2[4], p3[4], cm[4];
 		uint32_t b7b8 = 0, b7b8_1 = 0;
 		uint8_t hist[4] = { 0xff, 0xff, 0xff, 0xff };
-		unsigned int done = 0, bad;
+		unsigned int done = 0, bad, required = rxen_required(c, r);
 
-		if (!(c->cs_a & (1u << r)) && !(c->cs_b & (1u << r)))
+		if (!required)
 			continue;
 		/* 2. the 16-entry setup table */
 		csr_wr(0x2f059u, 0x0003);
@@ -151,7 +152,7 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb4), 0x01ff);
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 0x0081);
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb0), 0x0030);
-		for (pass = 0; pass < 40 && done != 0xfu; pass++) {
+		for (pass = 0; pass < 40 && done != required; pass++) {
 			if (acsm_run_oneshot(ps, 0, (uint16_t)(n2 - 1u), 0, shift, &polls))
 				goto acsm_fail;
 			if (pass < 16) {
@@ -161,7 +162,7 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 					  (uint32_t)(csr_rd(DB_CSR(pb, 1, 0, 0xb8)) != 0) << (16 + pass);
 			}
 			for (d = 0; d < 4; d++) {
-				if (done & (1u << d))
+				if (!(required & (1u << d)) || (done & (1u << d)))
 					continue;
 				hist[d] = (uint8_t)((hist[d] << 1) |
 						    (csr_rd(DB_CSR(pb, d, 0, 0xb7)) != 0));
@@ -173,6 +174,7 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 			}
 			rxen_sticky_clear(pb);
 		}
+		locked[r] = done;
 		for (d = 0; d < 4; d++)
 			p2[d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
 
@@ -196,7 +198,8 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 			p3[d] = aa[d];
 			v = (uint16_t)(((aa[d] >> 4) & 0x0fc0u) + (aa[d] & 0x03ffu));
 			cm[d] = v > 0x80u ? (uint16_t)(v - 0x80u) : 0;
-			csr_wr(DB_CSR(pb, d, 0, 0x20u + r), cm[d]);
+			if (done & (1u << d))
+				csr_wr(DB_CSR(pb, d, 0, 0x20u + r), cm[d]);
 		}
 		rxen_commit_triad();
 		/*
@@ -226,7 +229,7 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 	csr_wr(0x20041u + ps, 0);
 	csr_wr(0x2f0a0u, 1);
 	csr_wr(0x2f0a0u, 0);
-	return TRAIN_OK;
+	return rxen_status(c, locked);
 
 acsm_fail:
 	log_words(0, LOG_ID_ASSERT, 3, __LINE__, polls, csr_rd(0x20021u));

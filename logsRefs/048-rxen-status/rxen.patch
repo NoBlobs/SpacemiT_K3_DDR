@@ -1,0 +1,161 @@
+diff --git a/src/train/rxen.c b/src/train/rxen.c
+index 1666c18..f86622e 100644
+--- a/src/train/rxen.c
++++ b/src/train/rxen.c
+@@ -10,7 +10,7 @@
+ #include "hal/timer.h"
+ #include "train/acsm.h"
+ #include "train/devinit_calc.h"
+-#include "train/train.h"
++#include "train/rxen.h"
+ 
+ #define NLANES		9u
+ #define DB_CSR(pb, d, l, xx) \
+@@ -76,6 +76,7 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
+ 	uint8_t tmp_op[3] = { 0x59, 0x00, (uint8_t)(mb_rd8(MB_MR18_A0) | 0x10u) };
+ 	uint32_t polls = 0;
+ 	unsigned int r, d, l, s, pass, n1, n2;
++	uint8_t locked[2] = { 0 };
+ 
+ 	/* 1. routing and pattern generator */
+ 	csr_wr(0x3f084u, 0);
+@@ -99,9 +100,9 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
+ 		uint16_t aa[4], p1[4], p2[4], p3[4], cm[4];
+ 		uint32_t b7b8 = 0, b7b8_1 = 0;
+ 		uint8_t hist[4] = { 0xff, 0xff, 0xff, 0xff };
+-		unsigned int done = 0, bad;
++		unsigned int done = 0, bad, required = rxen_required(c, r);
+ 
+-		if (!(c->cs_a & (1u << r)) && !(c->cs_b & (1u << r)))
++		if (!required)
+ 			continue;
+ 		/* 2. the 16-entry setup table */
+ 		csr_wr(0x2f059u, 0x0003);
+@@ -151,7 +152,7 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb4), 0x01ff);
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 0x0081);
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb0), 0x0030);
+-		for (pass = 0; pass < 40 && done != 0xfu; pass++) {
++		for (pass = 0; pass < 40 && done != required; pass++) {
+ 			if (acsm_run_oneshot(ps, 0, (uint16_t)(n2 - 1u), 0, shift, &polls))
+ 				goto acsm_fail;
+ 			if (pass < 16) {
+@@ -161,7 +162,7 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
+ 					  (uint32_t)(csr_rd(DB_CSR(pb, 1, 0, 0xb8)) != 0) << (16 + pass);
+ 			}
+ 			for (d = 0; d < 4; d++) {
+-				if (done & (1u << d))
++				if (!(required & (1u << d)) || (done & (1u << d)))
+ 					continue;
+ 				hist[d] = (uint8_t)((hist[d] << 1) |
+ 						    (csr_rd(DB_CSR(pb, d, 0, 0xb7)) != 0));
+@@ -173,6 +174,7 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
+ 			}
+ 			rxen_sticky_clear(pb);
+ 		}
++		locked[r] = done;
+ 		for (d = 0; d < 4; d++)
+ 			p2[d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
+ 
+@@ -196,7 +198,8 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
+ 			p3[d] = aa[d];
+ 			v = (uint16_t)(((aa[d] >> 4) & 0x0fc0u) + (aa[d] & 0x03ffu));
+ 			cm[d] = v > 0x80u ? (uint16_t)(v - 0x80u) : 0;
+-			csr_wr(DB_CSR(pb, d, 0, 0x20u + r), cm[d]);
++			if (done & (1u << d))
++				csr_wr(DB_CSR(pb, d, 0, 0x20u + r), cm[d]);
+ 		}
+ 		rxen_commit_triad();
+ 		/*
+@@ -226,7 +229,7 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
+ 	csr_wr(0x20041u + ps, 0);
+ 	csr_wr(0x2f0a0u, 1);
+ 	csr_wr(0x2f0a0u, 0);
+-	return TRAIN_OK;
++	return rxen_status(c, locked);
+ 
+ acsm_fail:
+ 	log_words(0, LOG_ID_ASSERT, 3, __LINE__, polls, csr_rd(0x20021u));
+diff --git a/tests/Makefile b/tests/Makefile
+index 7c6f568..794b778 100644
+--- a/tests/Makefile
++++ b/tests/Makefile
+@@ -7,7 +7,7 @@ PYTHON ?= python3 -I
+ OUT    := ../build/tests
+ CFLAGS := -std=gnu11 -Wall -Wextra -Werror -O1 -g -I. -I../src -I$(GEN)
+ 
+-TESTS := test_msgblk test_phypara test_phypara_fw test_devinit_calc test_eye test_acsm
++TESTS := test_msgblk test_phypara test_phypara_fw test_devinit_calc test_eye test_acsm test_rxen
+ 
+ .PHONY: all clean
+ all: $(addprefix $(OUT)/,$(TESTS))
+@@ -46,3 +46,7 @@ $(OUT)/test_acsm: test_acsm.c ../src/train/acsm.h ../src/train/devinit_calc.h
+ 
+ clean:
+ 	rm -rf ../build/tests
++
++$(OUT)/test_rxen: test_rxen.c ../src/train/rxen.h ../src/train/train.h
++	@mkdir -p $(OUT)
++	$(HOSTCC) $(CFLAGS) $< -o $@
+diff --git a/src/train/rxen.h b/src/train/rxen.h
+new file mode 100644
+index 0000000..7a1dd98
+--- /dev/null
++++ b/src/train/rxen.h
+@@ -0,0 +1,26 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#ifndef TRAIN_RXEN_H
++#define TRAIN_RXEN_H
++
++#include "train/train.h"
++
++/* Each populated channel contributes two dbytes for this rank. */
++static inline unsigned int rxen_required(const struct train_ctx *c, unsigned int rank)
++{
++	unsigned int cs = 1u << rank;
++
++	return ((c->cs_a & cs) ? 3u : 0u) | ((c->cs_b & cs) ? 12u : 0u);
++}
++
++static inline enum train_status rxen_status(const struct train_ctx *c, const uint8_t done[2])
++{
++	for (unsigned int r = 0; r < 2; r++) {
++		unsigned int required = rxen_required(c, r);
++
++		if ((done[r] & required) != required)
++			return TRAIN_PARTIAL;
++	}
++	return TRAIN_OK;
++}
++
++#endif
+diff --git a/tests/test_rxen.c b/tests/test_rxen.c
+new file mode 100644
+index 0000000..10c1c24
+--- /dev/null
++++ b/tests/test_rxen.c
+@@ -0,0 +1,24 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++#include "check.h"
++#include "train/rxen.h"
++
++int main(void)
++{
++	struct train_ctx c = { .cs_a = 3, .cs_b = 3 };
++	uint8_t done[2] = { 0xe, 0xf };
++
++	CHECK(rxen_status(&c, done) == TRAIN_PARTIAL); /* r96 */
++	done[0] = 0xf;
++	CHECK(rxen_status(&c, done) == TRAIN_OK); /* r95, r97 */
++	done[1] = 3;
++	CHECK(rxen_status(&c, done) == TRAIN_PARTIAL);
++	c.cs_b = 1;
++	CHECK(rxen_status(&c, done) == TRAIN_OK);
++	c.cs_a = 1;
++	done[1] = 0;
++	CHECK(rxen_status(&c, done) == TRAIN_OK);
++	c.cs_b = 3;
++	done[1] = 12;
++	CHECK(rxen_status(&c, done) == TRAIN_OK);
++	CHECK_DONE("test_rxen");
++}

@@ -1,0 +1,105 @@
+--- a/src/train/wrlvl.c
++++ b/src/train/wrlvl.c
+@@ -50,13 +50,33 @@
+ 	csr_wr(idx, 0);
+ }
+ 
+-static int wl_sync(uint8_t ps, uint8_t shift, unsigned int cs, uint32_t *polls)
++/* Experiment 044: defer mailbox output until all units have finished. */
++static uint16_t snapshots[3][4][9];
++
++static void wl_sample(unsigned int phase, unsigned int cs, unsigned int ch, uint8_t ps)
++{
++	uint16_t *v = snapshots[phase][2 * ch + cs - 1];
++
++	v[0] = csr_rd(0x1000au);
++	v[1] = csr_rd(0x2003du + ps);
++	v[2] = csr_rd(0x2003eu + ps);
++	v[3] = csr_rd(0x2003fu + ps);
++	v[4] = csr_rd(0x20041u + ps);
++	v[5] = csr_rd(0x20042u);
++	v[6] = csr_rd(0x20044u);
++	v[7] = csr_rd(0x70060u);
++	v[8] = csr_rd(0x70065u);
++}
++
++static int wl_sync(int opening_ch, uint8_t ps, uint8_t shift, unsigned int cs, uint32_t *polls)
+ {
+ 	uint16_t sb[ACSM_WRLVL_SYNC_SLOTS][4];
+ 
+ 	acsm_pack_wrlvl_sync(cs, sb);
+ 	if (acsm_load_slots(ps, 0, &sb[0][0], ACSM_WRLVL_SYNC_SLOTS))
+ 		return -1;
++	if (opening_ch >= 0)
++		wl_sample(0, cs, opening_ch, ps);
+ 	return acsm_run_oneshot(ps, 0, ACSM_WRLVL_SYNC_SLOTS - 1u, 0, shift, polls);
+ }
+ 
+@@ -124,7 +144,7 @@
+ 		csr_wr(0x2f057u, 0x00aa);
+ 
+ 		/* sync burst, DQ-feedback routing, stage routing */
+-		if (wl_sync(ps, shift, cs, &polls))
++		if (wl_sync(ch, ps, shift, cs, &polls))
+ 			goto acsm_fail;
+ 		acsm_delay_dfi_clks(5, shift);
+ 		timer_delay_ticks(2);
+@@ -174,6 +194,7 @@
+ 		if (acsm_load_gen(ps, 0, ACSM_WRLVL_A_SLOTS, acsm_wrlvl_a_slot, cs))
+ 			goto acsm_fail;
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0xa7), 0x6300);
++		wl_sample(1, cs, ch, ps);
+ 		if (acsm_run_oneshot(ps, 0, ACSM_WRLVL_A_SLOTS - 1u, 8, shift, &polls))
+ 			goto acsm_fail;
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0xa7), 0x0300);
+@@ -182,7 +203,8 @@
+ 			  csr_rd(DB_CSR(pb, 1, 0, 0xaa)), csr_rd(DB_CSR(pb, 2, 0, 0xaa)),
+ 			  csr_rd(DB_CSR(pb, 3, 0, 0xaa)));
+ 		for (it = 0; it < 10; it++)
+-			if (acsm_run_oneshot(ps, 0, ACSM_WRLVL_A_SLOTS - 1u, rep_a, shift, &polls))
++			wl_sample(1, cs, ch, ps);
++		if (acsm_run_oneshot(ps, 0, ACSM_WRLVL_A_SLOTS - 1u, rep_a, shift, &polls))
+ 				goto acsm_fail;
+ 		if (wl_mr18(ps, shift, cs, mr18_wck, 0, &polls))
+ 			goto acsm_fail;
+@@ -207,7 +229,7 @@
+ 		timer_delay_us(11);
+ 		csr_wr(0x2007au, t7a);
+ 		csr_wr(0x2007eu, t7e);
+-		if (wl_sync(ps, shift, cs, &polls))
++		if (wl_sync(-1, ps, shift, cs, &polls))
+ 			goto acsm_fail;
+ 		s44 = csr_rd(0x20044u);
+ 		s42 = csr_rd(0x20042u);
+@@ -236,6 +258,7 @@
+ 		/* Part B: coarse, lock on b7 != 0 -> b7 == 0 */
+ 		if (acsm_load_gen(ps, 0, ACSM_WRLVL_B_SLOTS, acsm_wrlvl_b_slot, cs))
+ 			goto acsm_fail;
++		wl_sample(2, cs, ch, ps);
+ 		for (it = 0; it < 11 && (lock & want) != want; it++) {
+ 			if (acsm_run_oneshot(ps, 0, ACSM_WRLVL_B_SLOTS - 1u, 0, shift, &polls))
+ 				goto acsm_fail;
+@@ -320,7 +343,7 @@
+ 			    acsm_run_oneshot(ps, 0, 1, 0, shift, &polls))
+ 				goto acsm_fail;
+ 		}
+-		if (wl_sync(ps, shift, cs, &polls))
++		if (wl_sync(-1, ps, shift, cs, &polls))
+ 			goto acsm_fail;
+ 		wl_pulse(0x20079u);
+ 		wl_pulse(0x2f0a0u);
+@@ -343,6 +366,14 @@
+ 			csr_wr(0x30041u | (d << 12), se1);
+ 		}
+ 	}
++	for (i = 0; i < 3; i++)
++	for (d = 0; d < 4; d++) {
++		const uint16_t *v = snapshots[i][d];
++
++		if ((d < 2 ? c->cs_a : c->cs_b) & (1u << (d & 1)))
++			log_words(0, LOG_ID_ASSERT, 10, 0x3d0u + 4*i + d,
++				  v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8]);
++	}
+ 	return status;
+ 
+ acsm_fail:

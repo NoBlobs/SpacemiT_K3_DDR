@@ -1,0 +1,25 @@
+--- a/src/train/wrlvl.c
++++ b/src/train/wrlvl.c
+@@ -280,10 +280,11 @@
+ 			goto acsm_fail;
+ 		wl_sample(2, cs, ch, ps);
+ 		/* Experiment 051: requested delay / lane-0 readback before launch. */
+-		static uint32_t delays[11][2];
++		enum { max_steps = 11 };
++		static uint32_t delays[max_steps][2];
+ 
+ 		wl_cmp_sample(pb, 0);
+-		for (it = 0; it < 11 && (lock & want) != want; it++) {
++		for (it = 0; it < max_steps && (lock & want) != want; it++) {
+ 			for (d = d0; d < d1; d++)
+ 				delays[it][d - d0] = ((uint32_t)x[d] << 16) |
+ 					csr_rd(DB_CSR(pb, d, 0, 0x2au + r));
+@@ -306,7 +307,7 @@
+ 				if (it && (hist[d] & (1u << (it - 1))) && !b7) {
+ 					lock |= 1u << d;
+ 					lk[d] = (uint16_t)it;
+-				} else if (((x[d] >> 6) & 0x1fu) < 21u) {
++				} else if (it + 1 < max_steps && ((x[d] >> 6) & 0x1fu) < 21u) {
+ 					x[d] = (uint16_t)(x[d] + 0x80u);
+ 					csr_wr(DB_CSR(pb, d, 0xf, 0x2au + r), x[d]);
+ 				}

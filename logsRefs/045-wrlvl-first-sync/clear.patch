@@ -1,0 +1,23 @@
+--- a/src/train/wrlvl.c
++++ b/src/train/wrlvl.c
+@@ -96,6 +96,7 @@
+ enum train_status stage_wrlvl(struct train_ctx *c)
+ {
+ 	enum train_status status = TRAIN_OK;
++	int first_unit = 1;
+ 	uint32_t pb = (c->pstate & 0x80u) ? 0u : (((uint32_t)c->pstate & 1u) << 20);
+ 	uint8_t ps = c->pstate & 0x0fu;
+ 	uint8_t shift = delay_shift(csr_rd(0xc0080u));
+@@ -143,6 +144,12 @@
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 0x0040);
+ 		csr_wr(0x2f057u, 0x00aa);
+ 
++		/* Match the opening sync state observed in b8c0866. */
++		if (first_unit) {
++			csr_wr(0x20042u, 0);
++			csr_wr(0x20044u, 0);
++			first_unit = 0;
++		}
+ 		/* sync burst, DQ-feedback routing, stage routing */
+ 		if (wl_sync(ch, ps, shift, cs, &polls))
+ 			goto acsm_fail;

@@ -1,0 +1,14 @@
+--- a/src/train/wrlvl.c
++++ b/src/train/wrlvl.c
+@@ -164,7 +164,10 @@
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0x0b) + ps, 2);
+ 		csr_wr(0x20041u + ps, 1);
+ 		csr_wr(0x2002au, 1);
+-		csr_wr(0x2003fu + ps, (uint16_t)((saved[8] & 0x003fu) | (ratio == 2 ? 0x0800u : 0x1000u)));
++		/* Experiment 046: isolate bit 3 at the measured operating point. */
++		csr_wr(0x2003fu + ps, (uint16_t)((saved[8] & 0x003fu) |
++			(ratio == 2 ? 0x0800u : 0x1000u) |
++			(c->freq == 6400 && ratio == 4 ? 0x0008u : 0)));
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0x93), 0x0200);
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0x05), 1);
+ 		/* WCK always on before Part A */

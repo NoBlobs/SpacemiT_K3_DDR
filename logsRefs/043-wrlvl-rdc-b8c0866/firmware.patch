@@ -1,0 +1,332 @@
+diff --git a/src/train/acsm.c b/src/train/acsm.c
+index 1e300a2..2f2e706 100644
+--- a/src/train/acsm.c
++++ b/src/train/acsm.c
+@@ -60,9 +60,9 @@ int acsm_run_oneshot(uint8_t ps, uint16_t start_slot, uint16_t end_slot,
+ 	uint16_t done;
+ 
+ 	csr_wr(CSR_ACSM_START + ps, start_slot);
+-	csr_wr(CSR_ACSM_STOP + ps, end_slot);
+ 	csr_wr(CSR_ACSM_MODE, rep_20027);
+ 	acsm_delay_dfi_clks(6, shift);
++	csr_wr(CSR_ACSM_STOP + ps, end_slot);
+ 	csr_wr(CSR_ACSM_RUN, 1);
+ 	done = csr_rd(CSR_ACSM_DONE);
+ 	while (!done && n < ACSM_POLL_MAX) {
+diff --git a/src/train/acsm.h b/src/train/acsm.h
+index 8d1a97c..9ba0c6c 100644
+--- a/src/train/acsm.h
++++ b/src/train/acsm.h
+@@ -155,29 +155,38 @@ static inline void acsm_pack_wrlvl_sync(unsigned int cs, uint16_t out[ACSM_WRLVL
+ }
+ 
+ /*
+- * WrLvl Part A (30 slots) and Part B (378 slots) bursts at DfiFreqRatio = 4
+- * (docsClean/07 2137261), one slot at a time (Part B is too large for a
++ * WrLvl Part A (26 slots) and Part B (376 slots) bursts at DfiFreqRatio = 4
++ * (docsClean b8c0866, rank 1 and Part B provisional), one slot at a time (Part B is too large for a
+  * DMEM buffer). Reading of the listing: a slot given by one word only
+  * carries it in S0 (MRW groups) or S3 (the rest); S1 = S2 = 0 unless given;
+  * Part B S3 defaults to 0x0400 on even and 0 on odd slots; slots 353..375
+  * are default NOPs (question AH1).
+  */
+-#define ACSM_WRLVL_A_SLOTS	30u
+-#define ACSM_WRLVL_B_SLOTS	378u
++#define ACSM_WRLVL_A_SLOTS	26u
++#define ACSM_WRLVL_B_SLOTS	376u
++
++/* The fourth WrLvl MRW has a phase marker independent of the OP. */
++static inline void acsm_wrlvl_mr18(unsigned int cs, uint8_t op, int closing, uint16_t s[8])
++{
++	acsm_pack_mrw(cs, 18, op, s);
++	s[7] = cs == 2 ? 0x10u : 0;
++	s[3] = s[7] | (closing ? 0x400u : 0);
++}
+ 
+ static inline void acsm_wrlvl_a_slot(unsigned int e, unsigned int cs, uint16_t o[4])
+ {
+ 	o[0] = o[1] = o[2] = o[3] = 0;
+ 	switch (e) {
+ 	case 4: o[1] = 0x4000u; o[3] = 0x0400u; break;
+-	case 6: case 16: case 20: o[3] = 0x0400u; break;
++	case 6: case 18: o[3] = 0x0400u; break;
+ 	case 8: o[3] = 0x5f00u; break;
+ 	case 9: o[3] = 0x1000u; break;
+ 	case 10: o[0] = 0x0001u; o[1] = 0x0003u; o[3] = 0x0400u; break;
+-	case 12: case 22: o[3] = 0x6f00u; break;
++	case 12: o[3] = 0x6f00u; break;
+ 	case 13: o[3] = 0x0800u; break;
+ 	case 14: o[3] = 0x1e80u; break;
+-	case 18: o[3] = 0x0500u; break;
++	case 16: o[3] = 0x0500u; break;
++	case 20: o[3] = 0x6b00u; break;
+ 	default: break;
+ 	}
+ 	if (cs == 2u && (e == 4 || e == 6 || e == 14 || e == 20 || e == 24))
+@@ -193,9 +202,9 @@ static inline void acsm_wrlvl_b_slot(unsigned int e, unsigned int cs, uint16_t o
+ 
+ 	o[0] = o[1] = o[2] = 0;
+ 	o[3] = (e & 1u) ? 0 : 0x0400u;
+-	if (e == 0 || e == 250 || e == 376) {
++	if (e == 0 || e == 250) {
+ 		o[3] = 0x7f00u;
+-	} else if (e == 1 || e == 251 || e == 377) {
++	} else if (e == 1 || e == 251) {
+ 		o[3] = 0x2400u;
+ 	} else if (e >= 27 && e <= 90) {
+ 		o[0] = mrw[(e - 27) / 16];
+diff --git a/src/train/rddqs.c b/src/train/rddqs.c
+index a23a145..9ce903d 100644
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -188,7 +188,7 @@ static void rddqs_set_margin(unsigned int r, uint8_t mh, uint8_t mv)
+  * status b8 (0x0400 pass / 0x0200 fail / 0 idle), the data-received mask
+  * 0bc and the error summary 0bd. Then stop the run.
+  */
+-static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep)
++static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep, uint16_t stop, unsigned int tag)
+ {
+ 	uint16_t s4e[4][NLANES];
+ 	uint32_t w[2 + 8], polls = 0;
+@@ -204,7 +204,9 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep)
+ 
+ 		for (d = 0; d < 4; d++)
+ 			csr_wr(DB_CSR(pb, d, 0xf, 0x4e), tap);
+-		rc = acsm_run_oneshot(ps, 200, 209, rep, shift, &polls);
++		uint32_t start = (uint32_t)timer_now();
++		rc = acsm_run_oneshot(ps, 200, stop, rep, shift, &polls);
++		uint32_t elapsed = (uint32_t)timer_now() - start;
+ 		w[0] = ((uint32_t)tap << 16) | (rc ? 0x8000u : 0) | (polls & 0x7fffu);
+ 		w[1] = csr_rd(DB_CSR(pb, 0, 0, 0xb7));
+ 		for (d = 0; d < 4; d++) {
+@@ -214,8 +216,9 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep)
+ 			w[3 + 2 * d] = ((uint32_t)csr_rd(DB_CSR(pb, d, 0, 0xb8)) << 16) |
+ 				       csr_rd(DB_CSR(pb, d, 0, 0xbc));
+ 		}
+-		log_words(0, LOG_ID_ASSERT, 11, 0x370u, w[0], w[1], w[2], w[3], w[4],
++		log_words(0, LOG_ID_ASSERT, 11, tag, w[0], w[1], w[2], w[3], w[4],
+ 			  w[5], w[6], w[7], w[8], w[9]);
++		log_words(0, LOG_ID_ASSERT, 3, tag + 4, tap, elapsed);
+ 		sticky_clear(pb);
+ 		if (rc)
+ 			break;
+@@ -223,7 +226,29 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep)
+ 	for (d = 0; d < 4; d++)
+ 		for (l = 0; l < NLANES; l++)
+ 			csr_wr(DB_CSR(pb, d, l, 0x4e), s4e[d][l]);
+-	return -1;
++	return rc;
++}
++
++/* b8c0866: rank-zero diagnostic A/B followed by the captured RDC window. */
++static int probe_rdc_windows(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep)
++{
++	static const uint16_t zero[4] = { 0 };
++	static const uint16_t rdc[18][4] = {
++		[0] = { 0, 0, 0, 0x0080 }, [2] = { 0, 0, 0, 0x2b00 },
++		[3] = { 0, 0, 0, 0x0800 }, [4] = { 0x4000, 0, 0, 0x0400 },
++		[6] = { 0, 0, 0, 0x2f00 }, [8] = { 0x4000, 0, 0, 0x0400 },
++		[9] = { 0x402c, 0x0d00 }, [10] = { 0x4050, 0x0803, 0, 0x7f00 },
++		[12] = { 0x4000, 0, 0, 0x2e00 }, [13] = { 0, 0, 0, 0x0400 },
++		[14] = { 0, 0, 0, 0x0500 },
++	};
++
++	if (cmp_probe(pb, ps, shift, rep, 209, 0x370) ||
++	    acsm_load_slots(ps, 210, zero, 1) ||
++	    cmp_probe(pb, ps, shift, rep, 209, 0x371) ||
++	    acsm_load_slots(ps, 200, &rdc[0][0], 18) ||
++	    cmp_probe(pb, ps, shift, rep, 217, 0x372))
++		return -1;
++	return -1; /* Diagnostic only. Never release the controller. */
+ }
+ 
+ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
+@@ -248,7 +273,7 @@ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
+ 
+ 		/* Experiment 037 (temporary): comparator check, then stop. */
+ 		if (r == 0)
+-			return cmp_probe(pb, ps, shift, rep);
++			return probe_rdc_windows(pb, ps, shift, rep);
+ 
+ 		for (pass = 0; pass < 2; pass++) {
+ 			uint8_t reg = pass ? 0x4fu : 0x4eu;
+diff --git a/src/train/wrlvl.c b/src/train/wrlvl.c
+index 3a4cdd5..d383de1 100644
+--- a/src/train/wrlvl.c
++++ b/src/train/wrlvl.c
+@@ -1,17 +1,6 @@
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ /* Copyright (C) 2026 Thalles Campagnani */
+-/*
+- * WrLvl (SequenceCtrl[1]) — WCK2CK leveling, docsClean/07 6c727d2: per
+- * unit (ChA R0, ChA R1, ChB R0, ChB R1) channel gating, save, sync burst,
+- * DQ-feedback routing, MR18 | 0x80, 19-entry table, Part A (MR18 = 0xcd,
+- * hardware fine tracking of 0x01<d>0aa), Part B (coarse, falling edge of
+- * b7), commit to 0x01<d>02a + rank, epilogue (routing off, MR18 back,
+- * CAS(WS_OFF), broadcast restore, both channels).
+- *
+- * The Part A (30 slots) and Part B (378 slots) bursts are those of
+- * docsClean 2137261 (acsm_wrlvl_a_slot(), acsm_wrlvl_b_slot()); see the
+- * reading of the listing in acsm.h (question AH1).
+- */
++/* WrLvl per docsClean/appendix-wrlvl-rdc.md (b8c0866). */
+ #include <stdint.h>
+ #include "common/log.h"
+ #include "common/msgblk.h"
+@@ -71,9 +60,22 @@ static int wl_sync(uint8_t ps, uint8_t shift, unsigned int cs, uint32_t *polls)
+ 	return acsm_run_oneshot(ps, 0, ACSM_WRLVL_SYNC_SLOTS - 1u, 0, shift, polls);
+ }
+ 
++static int wl_mr18(uint8_t ps, uint8_t shift, unsigned int cs, uint8_t op,
++		   int closing, uint32_t *polls)
++{
++	uint16_t buf[24];
++
++	acsm_pack_nop(0, buf);
++	acsm_wrlvl_mr18(cs, op, closing, buf + 8);
++	acsm_pack_nop(acsm_nop_count(17, 8), buf + 16);
++	if (acsm_load_slots(ps, 0, buf, 6))
++		return -1;
++	return acsm_run_oneshot(ps, 0, 5, 0, shift, polls);
++}
++
+ enum train_status stage_wrlvl(struct train_ctx *c)
+ {
+-	static const uint8_t ma18 = 18;
++	enum train_status status = TRAIN_OK;
+ 	uint32_t pb = (c->pstate & 0x80u) ? 0u : (((uint32_t)c->pstate & 1u) << 20);
+ 	uint8_t ps = c->pstate & 0x0fu;
+ 	uint8_t shift = delay_shift(csr_rd(0xc0080u));
+@@ -85,9 +87,8 @@ enum train_status stage_wrlvl(struct train_ctx *c)
+ 	uint32_t polls = 0;
+ 	unsigned int i, r, d, it, ch;
+ 
+-	/* ChA R0, ChA R1, ChB R0, ChB R1; each unit saves and restores (6c727d2) */
+-	for (ch = 0; ch < 2; ch++)
+-	for (r = 0; r < 2; r++) {
++	for (r = 0; r < 2; r++)
++	for (ch = 0; ch < 2; ch++) {
+ 		unsigned int cs = 1u << r, lock = 0, d0 = 2u * ch, d1 = d0 + 2u;
+ 		unsigned int want = 3u << d0;
+ 		uint16_t pa[4] = { 0, 0, 0, 0 }, x[4] = { 0, 0, 0, 0 };
+@@ -107,6 +108,9 @@ enum train_status stage_wrlvl(struct train_ctx *c)
+ 		for (d = 0; d < 4; d++)
+ 			if (d < d0 || d >= d1)
+ 				csr_wr(DB_CSR(pb, d, 0xf, 0xb5), 0);
++		csr_wr(0x2f0a0u, 1);
++		acsm_delay_dfi_clks(32, shift);
++		csr_wr(0x2f0a0u, 0);
+ 		csr_wr(0x200a3u, 1);
+ 		acsm_delay_dfi_clks(0x20, shift);
+ 		csr_wr(0x200a3u, 0);
+@@ -122,10 +126,12 @@ enum train_status stage_wrlvl(struct train_ctx *c)
+ 		/* sync burst, DQ-feedback routing, stage routing */
+ 		if (wl_sync(ps, shift, cs, &polls))
+ 			goto acsm_fail;
+-		timer_delay_ticks(400);			/* >= 5 ns */
+-		csr_wr(DB_CSR(pb, 0xf, 0, 0x8b), 0);
+-		csr_wr(DB_CSR(pb, 0xf, 0, 0x89), 0x00ff);
++		acsm_delay_dfi_clks(5, shift);
++		timer_delay_ticks(2);
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0x8a), 0x00ff);
++		csr_wr(DB_CSR(pb, 0xf, 0, 0x89), 0x00ff);
++		csr_wr(DB_CSR(pb, 0xf, 0, 0x8b), 0);
++		csr_wr(DB_CSR(pb, 0xf, 0, 0x0a), 0);
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0x05) + ps, 1);
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0x94), 0);
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0x0b) + ps, 2);
+@@ -135,7 +141,7 @@ enum train_status stage_wrlvl(struct train_ctx *c)
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0x93), 0x0200);
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0x05), 1);
+ 		/* WCK always on before Part A */
+-		if (acsm_mrw_burst(ps, shift, cs, &ma18, &mr18_wck, 1, &polls))
++		if (wl_mr18(ps, shift, cs, mr18_wck, 0, &polls))
+ 			goto acsm_fail;
+ 		timer_delay_us(20);
+ 
+@@ -163,7 +169,7 @@ enum train_status stage_wrlvl(struct train_ctx *c)
+ 				csr_wr(DB_CSR(pb, d, 0xf, 0xb5), 0);
+ 
+ 		/* Part A: MR18 = 0xcd, hardware fine tracking of 0aa */
+-		if (acsm_mrw_burst(ps, shift, cs, &ma18, &mr18_lvl, 1, &polls))
++		if (wl_mr18(ps, shift, cs, mr18_lvl, 0, &polls))
+ 			goto acsm_fail;
+ 		if (acsm_load_gen(ps, 0, ACSM_WRLVL_A_SLOTS, acsm_wrlvl_a_slot, cs))
+ 			goto acsm_fail;
+@@ -178,7 +184,7 @@ enum train_status stage_wrlvl(struct train_ctx *c)
+ 		for (it = 0; it < 10; it++)
+ 			if (acsm_run_oneshot(ps, 0, ACSM_WRLVL_A_SLOTS - 1u, rep_a, shift, &polls))
+ 				goto acsm_fail;
+-		if (acsm_mrw_burst(ps, shift, cs, &ma18, &mr18_wck, 1, &polls))
++		if (wl_mr18(ps, shift, cs, mr18_wck, 0, &polls))
+ 			goto acsm_fail;
+ 		for (d = d0; d < d1; d++) {
+ 			pa[d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
+@@ -259,6 +265,9 @@ enum train_status stage_wrlvl(struct train_ctx *c)
+ 			wl_pulse(0x20079u);
+ 		}
+ 
++		if ((lock & want) != want)
++			status = TRAIN_PARTIAL;
++
+ 		/* commit */
+ 		csr_wr(0x20044u, s44);
+ 		csr_wr(0x20042u, s42);
+@@ -268,7 +277,7 @@ enum train_status stage_wrlvl(struct train_ctx *c)
+ 		csr_wr(0x2007au, (uint16_t)(t7a | 0x00ccu));
+ 		csr_wr(0x20042u, 0);
+ 		csr_wr(0x20044u, 0);
+-		timer_delay_us(11);
++		timer_delay_ticks(5); /* >= 11 ns */
+ 		csr_wr(0x2007au, t7a);
+ 		csr_wr(0x2007eu, t7e);
+ 		for (d = d0; d < d1; d++) {
+@@ -298,7 +307,7 @@ enum train_status stage_wrlvl(struct train_ctx *c)
+ 		csr_wr(0x20022u + ps, 0);
+ 		csr_wr(0x20023u + ps, 0);
+ 		/* DRAM MR18 back to the shadow, then CAS(WS_OFF) */
+-		if (acsm_mrw_burst(ps, shift, cs, &ma18, &mr18, 1, &polls))
++		if (wl_mr18(ps, shift, cs, mr18, 1, &polls))
+ 			goto acsm_fail;
+ 		timer_delay_us(20);
+ 		{
+@@ -311,6 +320,8 @@ enum train_status stage_wrlvl(struct train_ctx *c)
+ 			    acsm_run_oneshot(ps, 0, 1, 0, shift, &polls))
+ 				goto acsm_fail;
+ 		}
++		if (wl_sync(ps, shift, cs, &polls))
++			goto acsm_fail;
+ 		wl_pulse(0x20079u);
+ 		wl_pulse(0x2f0a0u);
+ 		for (i = 15; i-- > 0;)
+@@ -332,7 +343,7 @@ enum train_status stage_wrlvl(struct train_ctx *c)
+ 			csr_wr(0x30041u | (d << 12), se1);
+ 		}
+ 	}
+-	return TRAIN_OK;
++	return status;
+ 
+ acsm_fail:
+ 	log_words(0, LOG_ID_ASSERT, 3, __LINE__, polls, csr_rd(0x20021u));
+diff --git a/tests/test_acsm.c b/tests/test_acsm.c
+index 83d0abe..431ce36 100644
+--- a/tests/test_acsm.c
++++ b/tests/test_acsm.c
+@@ -127,8 +127,15 @@ int main(void)
+ 		CHECK(o[0] == 0xa448u);
+ 		acsm_wrlvl_b_slot(353, 1, o);
+ 		CHECK(o[0] == 0 && o[3] == 0);
+-		acsm_wrlvl_b_slot(377, 1, o);
+-		CHECK(o[3] == 0x2400u);
++		CHECK(ACSM_WRLVL_A_SLOTS == 26 && ACSM_WRLVL_B_SLOTS == 376);
++		acsm_wrlvl_a_slot(20, 1, o);
++		CHECK(o[3] == 0x6b00u);
++		acsm_wrlvl_mr18(2, 0xcd, 0, s);
++		CHECK(s[0] == 0x8958 && s[4] == 0xa6c8 && s[3] == 16 && s[7] == 16);
++		acsm_wrlvl_mr18(1, 0x0d, 1, s);
++		CHECK(s[3] == 0x400 && s[4] == 0x4688 && s[7] == 0);
++		acsm_wrlvl_mr18(2, 0x0d, 1, s);
++		CHECK(s[3] == 0x410 && s[7] == 16);
+ 	}
+ 
+ 	CHECK_DONE("test_acsm");

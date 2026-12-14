@@ -1,0 +1,49 @@
+--- a/src/train/wrlvl.c
++++ b/src/train/wrlvl.c
+@@ -68,6 +68,19 @@
+ 	v[8] = csr_rd(0x70065u);
+ }
+ 
++/* Experiment 050: lane 0, first Part B shot, before sticky clear. */
++static uint16_t cmp_state[2][4][9];
++
++static void wl_cmp_sample(uint32_t pb, unsigned int phase)
++{
++	static const uint8_t offsets[] = { 0xb5, 0xb9, 0xba, 0xbe, 0xbf,
++					   0xb7, 0xb8, 0xbc, 0xbd };
++
++	for (unsigned int d = 0; d < 4; d++)
++		for (unsigned int j = 0; j < sizeof(offsets); j++)
++			cmp_state[phase][d][j] = csr_rd(DB_CSR(pb, d, 0, offsets[j]));
++}
++
+ static int wl_sync(int opening_ch, uint8_t ps, uint8_t shift, unsigned int cs, uint32_t *polls)
+ {
+ 	uint16_t sb[ACSM_WRLVL_SYNC_SLOTS][4];
+@@ -266,9 +279,12 @@
+ 		if (acsm_load_gen(ps, 0, ACSM_WRLVL_B_SLOTS, acsm_wrlvl_b_slot, cs))
+ 			goto acsm_fail;
+ 		wl_sample(2, cs, ch, ps);
++		wl_cmp_sample(pb, 0);
+ 		for (it = 0; it < 11 && (lock & want) != want; it++) {
+ 			if (acsm_run_oneshot(ps, 0, ACSM_WRLVL_B_SLOTS - 1u, 0, shift, &polls))
+ 				goto acsm_fail;
++			if (!it)
++				wl_cmp_sample(pb, 1);
+ 			/* tag 0x3b0 | ch << 1 | rank: step, polls, raw b7/b8 lane 0 of dbytes 0..3 */
+ 			log_words(0, LOG_ID_ASSERT, 6, 0x3b0u | (ch << 1) | r, (it << 16) | (polls & 0xffffu),
+ 				  ((uint32_t)csr_rd(DB_CSR(pb, 0, 0, 0xb7)) << 16) | csr_rd(DB_CSR(pb, 0, 0, 0xb8)),
+@@ -295,6 +311,13 @@
+ 			wl_pulse(0x20079u);
+ 		}
+ 
++		for (i = 0; i < 2; i++)
++		for (d = 0; d < 4; d++) {
++			const uint16_t *v = cmp_state[i][d];
++
++			log_words(0, LOG_ID_ASSERT, 11, 0x3e0u + 4*i + 2*ch + r, d,
++				  v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8]);
++		}
+ 		if ((lock & want) != want)
+ 			status = TRAIN_PARTIAL;
+ 

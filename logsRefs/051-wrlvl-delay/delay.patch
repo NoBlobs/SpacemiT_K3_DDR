@@ -1,0 +1,27 @@
+--- a/src/train/wrlvl.c
++++ b/src/train/wrlvl.c
+@@ -279,8 +279,14 @@
+ 		if (acsm_load_gen(ps, 0, ACSM_WRLVL_B_SLOTS, acsm_wrlvl_b_slot, cs))
+ 			goto acsm_fail;
+ 		wl_sample(2, cs, ch, ps);
++		/* Experiment 051: requested delay / lane-0 readback before launch. */
++		static uint32_t delays[11][2];
++
+ 		wl_cmp_sample(pb, 0);
+ 		for (it = 0; it < 11 && (lock & want) != want; it++) {
++			for (d = d0; d < d1; d++)
++				delays[it][d - d0] = ((uint32_t)x[d] << 16) |
++					csr_rd(DB_CSR(pb, d, 0, 0x2au + r));
+ 			if (acsm_run_oneshot(ps, 0, ACSM_WRLVL_B_SLOTS - 1u, 0, shift, &polls))
+ 				goto acsm_fail;
+ 			if (!it)
+@@ -311,6 +317,9 @@
+ 			wl_pulse(0x20079u);
+ 		}
+ 
++		for (i = 0; i < it; i++)
++			log_words(0, LOG_ID_ASSERT, 4, 0x3f0u + 2*ch + r, i,
++				  delays[i][0], delays[i][1]);
+ 		for (i = 0; i < 2; i++)
+ 		for (d = 0; d < 4; d++) {
+ 			const uint16_t *v = cmp_state[i][d];

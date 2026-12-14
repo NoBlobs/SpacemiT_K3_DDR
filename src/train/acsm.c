@@ -60,9 +60,9 @@ int acsm_run_oneshot(uint8_t ps, uint16_t start_slot, uint16_t end_slot,
 	uint16_t done;
 
 	csr_wr(CSR_ACSM_START + ps, start_slot);
-	csr_wr(CSR_ACSM_STOP + ps, end_slot);
 	csr_wr(CSR_ACSM_MODE, rep_20027);
 	acsm_delay_dfi_clks(6, shift);
+	csr_wr(CSR_ACSM_STOP + ps, end_slot);
 	csr_wr(CSR_ACSM_RUN, 1);
 	done = csr_rd(CSR_ACSM_DONE);
 	while (!done && n < ACSM_POLL_MAX) {

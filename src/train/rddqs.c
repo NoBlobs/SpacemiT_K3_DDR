@@ -181,61 +181,120 @@ static void rddqs_set_margin(unsigned int r, uint8_t mh, uint8_t mv)
 		mb_wr8(vr_off[r], mv);
 }
 
-/*
- * Comparator check (experiment 037, temporary): with the d9daa53 contract,
- * step 0x01<d>f4e on all dbytes over 0..126 (step 2) with the 1D RDC burst
- * and stream, per tap and dbyte, the lane fail mask (b7 != 0), the lane-0
- * status b8 (0x0400 pass / 0x0200 fail / 0 idle), the data-received mask
- * 0bc and the error summary 0bd. Then stop the run.
- */
-static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep)
+/* Experiment 056: move both outer delays together and scan the inner pair. */
+static void commit_inner(void)
 {
-	uint16_t s4e[4][NLANES];
-	uint32_t w[2 + 8], polls = 0;
-	unsigned int d, l, x;
+	csr_wr(0x20028u, 1);
+	csr_wr(0x2f0a5u, 1);
+	csr_wr(0x2f077u, 0);
+}
+
+static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
+		     uint16_t stop, unsigned int rank)
+{
+	static uint16_t saved[4][NLANES][4];
+	static uint16_t low[4][NLANES][2], high[4][NLANES][2];
+	uint32_t bad = 0, checked = 0, passes = 0, idle = 0;
+	uint32_t w[10], polls = 0;
+	unsigned int d, l, x, k, tag = 0x372u + rank;
 	int rc;
 
-	for (d = 0; d < 4; d++)
+	for (d = 0; d < 4; d++) {
 		for (l = 0; l < NLANES; l++)
-			s4e[d][l] = csr_rd(DB_CSR(pb, d, l, 0x4e));
+			for (k = 0; k < 2; k++) {
+				saved[d][l][k] = csr_rd(DB_CSR(pb, d, l, 0x10u + rank + 2*k));
+				saved[d][l][2+k] = csr_rd(DB_CSR(pb, d, l, 0x4eu + k));
+				low[d][l][k] = 0xffffu;
+				high[d][l][k] = 0;
+			}
+		log_words(0, LOG_ID_ASSERT, 7, 0x378u + rank, d,
+			  saved[d][0][0], saved[d][0][1], csr_rd(DB_CSR(pb, d, 0, 0x4e)),
+			  csr_rd(DB_CSR(pb, d, 0, 0x4f)), csr_rd(DB_CSR(pb, d, 0, 0xb5)));
+	}
 	sticky_clear(pb);
-	for (x = 0; x < 64; x++) {
-		uint16_t tap = (uint16_t)(x * 2u);
+	for (x = 0; x < 256; x++) {
+		uint16_t outer = (x >> 4) * 8u;
+		uint16_t inner = (x & 15u) * 8u;
+		uint16_t tap = (outer << 8) | inner;
 
 		for (d = 0; d < 4; d++)
-			csr_wr(DB_CSR(pb, d, 0xf, 0x4e), tap);
-		rc = acsm_run_oneshot(ps, 200, 209, rep, shift, &polls);
+			for (k = 0; k < 2; k++) {
+				csr_wr(DB_CSR(pb, d, 0xf, 0x4eu + k), outer);
+				csr_wr(DB_CSR(pb, d, 0xf, 0x10u + rank + 2*k),
+				       (saved[d][0][k] & 0xff80u) | inner);
+			}
+		commit_inner();
+		for (d = 0; d < 4; d++)
+			for (l = 0; l < NLANES; l++)
+				for (k = 0; k < 2; k++) {
+					uint16_t v = csr_rd(DB_CSR(pb, d, l, 0x10u + rank + 2*k));
+
+					bad += v != ((saved[d][0][k] & 0xff80u) | inner);
+					checked++;
+				}
+		uint32_t start = (uint32_t)timer_now();
+		rc = acsm_run_oneshot(ps, 200, stop, rep, shift, &polls);
+		uint32_t elapsed = (uint32_t)timer_now() - start;
 		w[0] = ((uint32_t)tap << 16) | (rc ? 0x8000u : 0) | (polls & 0x7fffu);
 		w[1] = csr_rd(DB_CSR(pb, 0, 0, 0xb7));
 		for (d = 0; d < 4; d++) {
-			uint16_t m = b7_fail_mask(pb, d, NLANES);
+			uint16_t m = 0;
+			uint16_t received = csr_rd(DB_CSR(pb, d, 0, 0xbc));
+
+			for (l = 0; l < NLANES; l++) {
+				uint16_t b[2];
+
+				for (k = 0; k < 2; k++) {
+					b[k] = csr_rd(DB_CSR(pb, d, l, 0xb7u + k));
+					if (b[k] < low[d][l][k])
+						low[d][l][k] = b[k];
+					if (b[k] > high[d][l][k])
+						high[d][l][k] = b[k];
+				}
+				if (b[0])
+					m |= 1u << l;
+				else if (b[1] && (received & (1u << l)))
+					passes++;
+				else
+					idle++;
+			}
 
 			w[2 + 2 * d] = ((uint32_t)m << 16) | csr_rd(DB_CSR(pb, d, 0, 0xbd));
 			w[3 + 2 * d] = ((uint32_t)csr_rd(DB_CSR(pb, d, 0, 0xb8)) << 16) |
 				       csr_rd(DB_CSR(pb, d, 0, 0xbc));
 		}
-		log_words(0, LOG_ID_ASSERT, 11, 0x370u, w[0], w[1], w[2], w[3], w[4],
+		log_words(0, LOG_ID_ASSERT, 11, tag, w[0], w[1], w[2], w[3], w[4],
 			  w[5], w[6], w[7], w[8], w[9]);
+		log_words(0, LOG_ID_ASSERT, 3, tag + 4, tap, elapsed);
 		sticky_clear(pb);
 		if (rc)
 			break;
 	}
+	log_words(0, LOG_ID_ASSERT, 5, 0x37au + rank, checked, bad, passes, idle);
 	for (d = 0; d < 4; d++)
-		for (l = 0; l < NLANES; l++)
-			csr_wr(DB_CSR(pb, d, l, 0x4e), s4e[d][l]);
-	return -1;
+		for (l = 0; l < NLANES; l++) {
+			log_words(0, LOG_ID_ASSERT, 6, 0x37cu + rank, (d << 8) | l,
+				  low[d][l][0], high[d][l][0], low[d][l][1], high[d][l][1]);
+			for (k = 0; k < 2; k++) {
+				csr_wr(DB_CSR(pb, d, l, 0x10u + rank + 2*k), saved[d][l][k]);
+				csr_wr(DB_CSR(pb, d, l, 0x4eu + k), saved[d][l][2+k]);
+			}
+		}
+	commit_inner();
+	return rc;
 }
 
 static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 		    uint8_t shift, uint16_t rep)
 {
+	const int diagnostic = 1; /* Experiment 056: stop after both ranks. */
 	unsigned int r, d, l, pass, x;
 	uint32_t polls = 0;
 
 	for (r = 0; r < 2; r++) {
 		if (!(c->cs_a & (1u << r)) && !(c->cs_b & (1u << r)))
 			continue;
-		/* Pattern 4 (RDC): pattern MRs, then the 10-slot burst at entry 200 */
+		/* Pattern 4 (RDC): pattern MRs, then the 18-slot burst at entry 200 */
 		{
 			static const uint8_t ma[4] = { 33, 34, 31, 32 };
 			static const uint8_t op[4] = { 0x3c, 0x5a, 0x00, 0x00 };
@@ -243,12 +302,13 @@ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 			if (acsm_mrw_burst(ps, shift, 3, ma, op, 4, &polls))
 				return -1;
 		}
-		if (acsm_load_burst_1d_rdc_ps(ps, 1u << r))
+		if (acsm_load_gen(ps, 200, 18, acsm_rdc_slot, 1u << r))
 			return -1;
-
-		/* Experiment 037 (temporary): comparator check, then stop. */
-		if (r == 0)
-			return cmp_probe(pb, ps, shift, rep);
+		if (diagnostic) {
+			if (cmp_probe(pb, ps, shift, rep, 217, r))
+				return -1;
+			continue;
+		}
 
 		for (pass = 0; pass < 2; pass++) {
 			uint8_t reg = pass ? 0x4fu : 0x4eu;
@@ -262,7 +322,7 @@ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 					uint16_t tap = (uint16_t)(x * 2u);
 
 					csr_wr(DB_CSR(pb, d, 0xf, reg), tap);
-					if (acsm_run_oneshot(ps, 200, 219, rep, shift, &polls))
+					if (acsm_run_oneshot(ps, 200, 217, rep, shift, &polls))
 						return -1;
 					{
 						uint16_t err = b7_fail_mask(pb, d, NMAIN);
@@ -288,7 +348,7 @@ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 			}
 		}
 	}
-	return 0;
+	return diagnostic ? -1 : 0;
 }
 
 enum train_status stage_rddqs(struct train_ctx *c)
