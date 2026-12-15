@@ -4,9 +4,9 @@
 # Plano — Treinamento Independente de LPDDR5 (SpacemiT K3)
 
 > **Público-alvo:** agente de IA executor. Siga as fases **na ordem**, sem pular
-> gates, respeitando 100 % da Seção 1. docsClean em `266c656`. Leia `docsClean/`
+> gates, respeitando 100 % da Seção 1. docsClean em `fece174`. Leia `docsClean/`
 > sob demanda (cada fase diz o quê). Revisado em 2026-12-15 após o
-> [experimento 086](logsRefs/086-rxen-an5/readme.md). **Próximo teste: `r139` (fase C).**
+> [experimento 089](logsRefs/089-rxen-arm/readme.md). **Próximo teste: `r142` (fase C).**
 
 ---
 
@@ -68,7 +68,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
    Compare `lpddr5_{imem,dmem}.bin` do U-Boot com `build/train/train.{imem,dmem}.bin`
    **da mesma árvore de fontes**. Confira que o SPL contém ambas as imagens.
    Em variantes, guarde o diff relativo à base, o fragmento e os hashes do SPL,
-   IMEM e DMEM. Última execução confirmada: **`r138`**. Transferência de `r92` sem confirmação.
+   IMEM e DMEM. Última execução confirmada: **`r141`**. Transferência de `r92` sem confirmação.
 
 ### 1.3 CPU ARCv2/EM (RF16)
 1. `make check && make test` antes de todo build de SPL.
@@ -80,7 +80,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
 
 ### 1.4 Registro
 - Todo run relevante: `build/bench/<ts>-rNN/` → `logsRefs/NNN-<nome>/`
-  (próximo número livre: **`087`**) com `readme.md`, `inputs.sha256` e linha em
+  (próximo número livre: **`090`**) com `readme.md`, `inputs.sha256` e linha em
   `logsRefs/README.md`. Só logs do firmware de DDR em `logsRefs/`; outros logs
   do U-Boot em `U-Boot/logs/`.
 - Perguntas para a docsClean em `docs/questions.md`: só as abertas; as
@@ -300,9 +300,15 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    ranks. Os 768 pares RDC repetiram r136.
    **r138 (086)**. AN5 com CS 3, 97 bursts contínuos. D1 entrou na
    fase 2 com 0400, 18 passes nos dois ranks. RDC idêntico a r134.
-   **r139 (087)**. Controle experimental enquanto AN6 está aberta.
-   Aplicar os dois blocos AN5 a cada rank ativo separadamente antes
-   do laço de treino. Comparar com r138, incluindo o efeito do tempo extra.
+   **r139 (087)**. AN6 A0/B0/A1/B1 com seleção confirmada. Fase 2
+   em 18 passes no A e 15 no B. Os 768 pares RDC repetiram r138.
+   **r140 (088)**. 16 leituras iguais, 2002a/37/41 = 1/041c/1 e
+   a7/b1/b9/ba = 0200/0182/1/1. RDC repetiu r139.
+   **r141 (089)**. b9/ba antes da carga. A 18 passes, B 15. RxEn
+   e os 768 pares RDC repetiram r140.
+   **r142 (090)**. Testar escrita direta da fase 1 no slot 0 conforme
+   docsClean/07. Conferir todas as palavras, registrar divergências e
+   recarregar com o método de 020 se necessário. Fase 2 inalterada.
    Não validar treino com padrões constantes.
    Quando houver janela, preservar a subida treinada ao treinar a descida.
 3. Revisar 1D (`Pattern = 4`/`7`, externo `4e/4f`, interno

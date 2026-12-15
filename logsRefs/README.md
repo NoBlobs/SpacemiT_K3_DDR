@@ -99,6 +99,9 @@ in `build/bench/` (not versioned).
 | 084 | [rxen-32](084-rxen-32/readme.md) | done | r136 D1 and D2 separated by 62 fine steps after 32 bursts. |
 | 085 | [rxen-two](085-rxen-two/readme.md) | done | r137 D1 and D2 differed by two fine steps after two bursts. |
 | 086 | [rxen-an5](086-rxen-an5/readme.md) | done | r138 AN5 timing with CS 3, 18 passes on both ranks and unchanged RDC. |
+| 087 | [rxen-an6](087-rxen-an6/readme.md) | done | r139 verified A0/B0/A1/B1 gates. A took 18 passes, B took 15. |
+| 088 | [rxen-routing](088-rxen-routing/readme.md) | done | r140 uniform detector and routing values across all 16 snapshots. |
+| 089 | [rxen-arm](089-rxen-arm/readme.md) | done | r141 b9/ba before phase 1 load, unchanged RxEn and RDC. |
 
 Scope: only DDR PMU firmware work and U-Boot patches for the free DDR
 firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in

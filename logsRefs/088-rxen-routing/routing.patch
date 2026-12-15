@@ -1,0 +1,39 @@
+--- a/src/train/rxen.c
++++ b/src/train/rxen.c
+@@ -117,7 +117,8 @@
+ 	for (unsigned int unit = 0; unit < (per_unit ? 4u : 2u); unit++) {
+ 		unsigned int ch = per_unit ? unit & 1u : 0;
+ 		r = per_unit ? unit / 2 : unit;
+-		/* Experiment 087: defer UART output until after the RxEn commit. */
++		/* Experiment 088: defer UART output until after the RxEn commit. */
++		static uint16_t detector[4][4], route[3];
+ 		static uint16_t sync_aa[4][4];
+ 		static uint16_t trace[40][4][3];
+ 		static uint8_t locked_at[40];
+@@ -180,6 +181,15 @@
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0xba), 1);
+ 		for (d = 0; d < 4; d++)
+ 			sync_aa[1][d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
++		route[0] = csr_rd(0x2002au + ps);
++		route[1] = csr_rd(0x20037u);
++		route[2] = csr_rd(0x20041u + ps);
++		for (d = 0; d < 4; d++) {
++			detector[d][0] = csr_rd(DB_CSR(pb, d, 0, 0xa7));
++			detector[d][1] = csr_rd(DB_CSR(pb, d, 0, 0xb1));
++			detector[d][2] = csr_rd(DB_CSR(pb, d, 0, 0xb9));
++			detector[d][3] = csr_rd(DB_CSR(pb, d, 0, 0xba));
++		}
+ 		if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0x0060, shift, &polls))
+ 			goto acsm_fail;
+ 		for (d = 0; d < 4; d++)
+@@ -259,6 +269,10 @@
+ 				csr_wr(DB_CSR(pb, d, 0, 0x20u + r), cm[d]);
+ 		}
+ 		rxen_commit_triad();
++		for (d = 0; d < 4; d++)
++			log_words(0, LOG_ID_ASSERT, 10, 0x3d1u, unit, d,
++				  route[0], route[1], route[2], detector[d][0],
++				  detector[d][1], detector[d][2], detector[d][3]);
+ 		for (unsigned int n = 0; n < 4; n++)
+ 			log_words(0, LOG_ID_ASSERT, 6, 0x3c2u + r, n,
+ 				  sync_aa[n][0], sync_aa[n][1], sync_aa[n][2], sync_aa[n][3]);
