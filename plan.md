@@ -4,9 +4,9 @@
 # Plano — Treinamento Independente de LPDDR5 (SpacemiT K3)
 
 > **Público-alvo:** agente de IA executor. Siga as fases **na ordem**, sem pular
-> gates, respeitando 100 % da Seção 1. docsClean em `fece174`. Leia `docsClean/`
+> gates, respeitando 100 % da Seção 1. docsClean em `d24f7f6`. Leia `docsClean/`
 > sob demanda (cada fase diz o quê). Revisado em 2026-12-15 após o
-> [experimento 089](logsRefs/089-rxen-arm/readme.md). **Próximo teste: `r142` (fase C).**
+> [experimento 094](logsRefs/094-rxen-counts/readme.md). **Próximo teste: `r147` (fase C).**
 
 ---
 
@@ -68,7 +68,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
    Compare `lpddr5_{imem,dmem}.bin` do U-Boot com `build/train/train.{imem,dmem}.bin`
    **da mesma árvore de fontes**. Confira que o SPL contém ambas as imagens.
    Em variantes, guarde o diff relativo à base, o fragmento e os hashes do SPL,
-   IMEM e DMEM. Última execução confirmada: **`r141`**. Transferência de `r92` sem confirmação.
+   IMEM e DMEM. Última execução confirmada: **`r146`**. Transferência de `r92` sem confirmação.
 
 ### 1.3 CPU ARCv2/EM (RF16)
 1. `make check && make test` antes de todo build de SPL.
@@ -80,7 +80,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
 
 ### 1.4 Registro
 - Todo run relevante: `build/bench/<ts>-rNN/` → `logsRefs/NNN-<nome>/`
-  (próximo número livre: **`090`**) com `readme.md`, `inputs.sha256` e linha em
+  (próximo número livre: **`095`**) com `readme.md`, `inputs.sha256` e linha em
   `logsRefs/README.md`. Só logs do firmware de DDR em `logsRefs/`; outros logs
   do U-Boot em `U-Boot/logs/`.
 - Perguntas para a docsClean em `docs/questions.md`: só as abertas; as
@@ -306,9 +306,24 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    a7/b1/b9/ba = 0200/0182/1/1. RDC repetiu r139.
    **r141 (089)**. b9/ba antes da carga. A 18 passes, B 15. RxEn
    e os 768 pares RDC repetiram r140.
-   **r142 (090)**. Testar escrita direta da fase 1 no slot 0 conforme
-   docsClean/07. Conferir todas as palavras, registrar divergências e
-   recarregar com o método de 020 se necessário. Fase 2 inalterada.
+   **AN7 (d24f7f6)**. Seletores e leituras de r139–141 compatíveis.
+   A referência mantém 2002a = 1 durante todo o RxEn. O acesso host
+   0d0000 citado na resposta é distinto da sequência da PMU (AN8).
+   r142 isola apenas a carga da fase 1. Os dois MRWs e a fase 2 ainda
+   zeram 2002a temporariamente. Conferir tag 3e0 antes de interpretar
+   os resultados, pois uma divergência ativa a recarga pelo método 020.
+   **r142 (090)**. Quatro cargas diretas da fase 1 sem divergência
+   ou recarga. RxEn e os 768 pares RDC repetiram r141.
+   **r143 (091)**. 16 cargas diretas, 1632 palavras conferidas sem
+   recarga. RxEn e os 768 pares RDC repetiram r142.
+   **r144 (092)**. Sem logs de sucesso durante as cargas. RxEn e os
+   768 pares RDC repetiram r143.
+   **r145 (093)**. aa inicial 0820 aumentou a dispersão de 192 para
+   256 passos nos dois ranks. Os 768 pares RDC repetiram r144.
+   **r146 (094)**. D1 lane 0 b7/b8 = 0/776 e depois 8/776 nos
+   dois ranks. RDC repetiu r144.
+   **r147 (095)**. Inverter PG da lane 0 somente na fase 1. Conferir
+   a escrita, restaurar antes da fase 2 e comparar aa e contadores.
    Não validar treino com padrões constantes.
    Quando houver janela, preservar a subida treinada ao treinar a descida.
 3. Revisar 1D (`Pattern = 4`/`7`, externo `4e/4f`, interno

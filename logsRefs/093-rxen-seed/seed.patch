@@ -1,0 +1,21 @@
+--- a/src/train/rxen.c
++++ b/src/train/rxen.c
+@@ -142,7 +142,7 @@
+ 	for (unsigned int unit = 0; unit < (per_unit ? 4u : 2u); unit++) {
+ 		unsigned int ch = per_unit ? unit & 1u : 0;
+ 		r = per_unit ? unit / 2 : unit;
+-		/* Experiment 092: defer UART output until after the RxEn commit. */
++		/* Experiment 093: defer UART output until after the RxEn commit. */
+ 		static uint16_t detector[4][4], route[3], gates[4];
+ 		static uint16_t sync_aa[4][4];
+ 		static uint16_t trace[40][4][3];
+@@ -171,7 +171,8 @@
+ 		csr_wr(0x7ff26u, 0);
+ 		csr_wr(0x7ff27u, 0);
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 0x0182);
+-		csr_wr(DB_CSR(pb, 0xf, 0xf, 0xaa), 0x0800);
++		/* Diagnostic only: shift the phase 1 seed by half a UI. */
++		csr_wr(DB_CSR(pb, 0xf, 0xf, 0xaa), per_unit ? 0x0820u : 0x0800u);
+ 		for (d = 0; d < 4; d++)
+ 			sync_aa[0][d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
+ 		csr_wr(DB_CSR(pb, 0xf, 0xf, 0xbe), 0);

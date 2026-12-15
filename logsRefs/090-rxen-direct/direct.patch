@@ -1,0 +1,32 @@
+--- a/src/train/acsm.c
++++ b/src/train/acsm.c
+@@ -174,6 +174,29 @@
+ 	unsigned int n = acsm_pack_rxen_burst(phase2, cs, buf);
+ 
+ 	*nslots = n;
++	/* Experiment 090: docsClean/07 phase 1 uses direct slot-0 writes.
++	 * Reload through the verified gate if any halfword differs. */
++	if (!phase2) {
++		unsigned int bad = 0, first = 0, pair = 0;
++
++		for (unsigned int i = 0; i < 4u * n; i++)
++			wr16(ACSM_SRAM_ARC + 2u * i, buf[i / 4][i % 4]);
++		for (unsigned int i = 0; i < 4u * n; i++) {
++			uint16_t got = rd16(ACSM_SRAM_ARC + 2u * i);
++			uint16_t want = buf[i / 4][i % 4];
++
++			if (got != want) {
++				if (!bad) {
++					first = i;
++					pair = ((uint32_t)want << 16) | got;
++				}
++				bad++;
++			}
++		}
++		log_words(0, LOG_ID_ASSERT, 6, 0x3e0u, cs, n, bad, first, pair);
++		if (!bad)
++			return 0;
++	}
+ 	return acsm_write_verified(ps, 0, &buf[0][0], 4u * n);
+ }
+ 

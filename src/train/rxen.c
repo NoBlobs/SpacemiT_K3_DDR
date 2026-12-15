@@ -67,6 +67,43 @@ static void rxen_tmp_slot(unsigned int e, unsigned int shadows, uint16_t o[4])
 	acsm_rxen_tmp_slot(e, shadows >> 16, shadows & 0xffu, (shadows >> 8) & 0xffu, o);
 }
 
+/* RxEn only: verify the entire MRW block before allowing a launch. */
+static unsigned int rxen_load_mrw(uint8_t ps, unsigned int n,
+				  void (*gen)(unsigned int, unsigned int, uint16_t *),
+				  unsigned int arg)
+{
+	unsigned int bad = 0;
+	uint16_t words[4];
+
+	for (unsigned int e = 0; e < n; e++) {
+		gen(e, arg, words);
+		for (unsigned int k = 0; k < 4; k++)
+			wr16(ACSM_SRAM_ARC + 8 * e + 2 * k, words[k]);
+	}
+	for (unsigned int e = 0; e < n; e++) {
+		gen(e, arg, words);
+		for (unsigned int k = 0; k < 4; k++)
+			bad += rd16(ACSM_SRAM_ARC + 8 * e + 2 * k) != words[k];
+	}
+	if (!bad)
+		return 0;
+	log_words(0, LOG_ID_ASSERT, 5, 0x3e1u, n, bad, csr_rd(0x2002au + ps),
+		  csr_rd(0x20041u + ps));
+	return acsm_load_gen(ps, 0, n, gen, arg);
+}
+
+/* Diagnostic only. Lane 0 is initialized to zero in mode 0. */
+static unsigned int sync_pg(uint16_t value)
+{
+	unsigned int bad = 0;
+
+	for (unsigned int k = 0; k < 8; k++)
+		csr_wr(0x70024u + k, value);
+	for (unsigned int k = 0; k < 8; k++)
+		bad += csr_rd(0x70024u + k) != value;
+	return bad;
+}
+
 static void rxen_channels(unsigned int a, unsigned int b, unsigned int mask, uint8_t shift)
 {
 	csr_wr(0x20072u, a);
@@ -81,7 +118,7 @@ static void rxen_channels(unsigned int a, unsigned int b, unsigned int mask, uin
 /*
  * RxEn mode 0 (MR20_A0[1:0] != 0, the K3 path), docsClean/07 e56f1e7
  * "complete register sequence", with the slot-0 bursts of phases 1 and 2.
- * The bursts go through the verified (gated) SRAM write of experiment 020.
+ * Direct writes fall back to experiment 020 on readback mismatch.
  */
 static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps,
 				    uint8_t shift)
@@ -117,8 +154,9 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 	for (unsigned int unit = 0; unit < (per_unit ? 4u : 2u); unit++) {
 		unsigned int ch = per_unit ? unit & 1u : 0;
 		r = per_unit ? unit / 2 : unit;
-		/* Experiment 089: defer UART output until after the RxEn commit. */
-		static uint16_t detector[4][4], route[3];
+		/* Experiment 094: defer UART output until after the RxEn commit. */
+		static uint16_t detector[4][4], route[3], gates[4];
+		static uint32_t sync_counts[2][4];
 		static uint16_t sync_aa[4][4];
 		static uint16_t trace[40][4][3];
 		static uint8_t locked_at[40];
@@ -162,11 +200,13 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 			unsigned int shadows = mb_rd8(MB_MR10_A0 + idx) |
 				((unsigned int)mb_rd8(MB_MR18_A0 + idx) << 8);
 
-			log_words(0, LOG_ID_ASSERT, 7, 0x3d0u, unit, required,
-				  csr_rd(0x20072u), csr_rd(0x20073u), csr_rd(0x2007eu), csr_rd(0x2007au));
-			if (acsm_load_gen(ps, 0, 12, rxen_tmp_slot, shadows | (cs << 16)) ||
+			gates[0] = csr_rd(0x20072u);
+			gates[1] = csr_rd(0x20073u);
+			gates[2] = csr_rd(0x2007eu);
+			gates[3] = csr_rd(0x2007au);
+			if (rxen_load_mrw(ps, 12, rxen_tmp_slot, shadows | (cs << 16)) ||
 			    acsm_run_oneshot(ps, 0, 11, 0, shift, &polls) ||
-			    acsm_load_gen(ps, 0, 20, acsm_rdc_zero_slot, cs) ||
+			    rxen_load_mrw(ps, 20, acsm_rdc_zero_slot, cs) ||
 			    acsm_run_oneshot(ps, 0, 19, 0, shift, &polls))
 				goto acsm_fail;
 		}
@@ -190,10 +230,15 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 			detector[d][2] = csr_rd(DB_CSR(pb, d, 0, 0xb9));
 			detector[d][3] = csr_rd(DB_CSR(pb, d, 0, 0xba));
 		}
+		if (per_unit && sync_pg(0xffffu))
+			goto acsm_fail;
 		if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0x0060, shift, &polls))
 			goto acsm_fail;
 		for (d = 0; d < 4; d++)
 			p1[d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
+		for (d = 0; d < 4; d++)
+			sync_counts[0][d] = ((uint32_t)csr_rd(DB_CSR(pb, d, 0, 0xb7)) << 16) |
+					      csr_rd(DB_CSR(pb, d, 0, 0xb8));
 		aa_step_all(pb);
 		for (d = 0; d < 4; d++)
 			sync_aa[2][d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
@@ -201,6 +246,11 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 			goto acsm_fail;
 		for (d = 0; d < 4; d++)
 			sync_aa[3][d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
+		for (d = 0; d < 4; d++)
+			sync_counts[1][d] = ((uint32_t)csr_rd(DB_CSR(pb, d, 0, 0xb7)) << 16) |
+					      csr_rd(DB_CSR(pb, d, 0, 0xb8));
+		if (per_unit && sync_pg(0))
+			goto acsm_fail;
 		rxen_sticky_clear(pb);
 
 		/* 5. phase 2: coarse gate search, 3 consecutive b7 == 0; slots 0..35 */
@@ -269,10 +319,17 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 				csr_wr(DB_CSR(pb, d, 0, 0x20u + r), cm[d]);
 		}
 		rxen_commit_triad();
+		if (per_unit)
+			log_words(0, LOG_ID_ASSERT, 7, 0x3d0u, unit, required,
+				  gates[0], gates[1], gates[2], gates[3]);
 		for (d = 0; d < 4; d++)
 			log_words(0, LOG_ID_ASSERT, 10, 0x3d1u, unit, d,
 				  route[0], route[1], route[2], detector[d][0],
 				  detector[d][1], detector[d][2], detector[d][3]);
+		for (unsigned int n = 0; n < 2; n++)
+			log_words(0, LOG_ID_ASSERT, 7, 0x3e2u, unit, n,
+				  sync_counts[n][0], sync_counts[n][1],
+				  sync_counts[n][2], sync_counts[n][3]);
 		for (unsigned int n = 0; n < 4; n++)
 			log_words(0, LOG_ID_ASSERT, 6, 0x3c2u + r, n,
 				  sync_aa[n][0], sync_aa[n][1], sync_aa[n][2], sync_aa[n][3]);
@@ -319,6 +376,8 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 	return rxen_status(c, locked);
 
 acsm_fail:
+	if (per_unit)
+		(void)sync_pg(0);
 	if (per_unit)
 		rxen_channels(c->cs_a, c->cs_b, 0, shift);
 	log_words(0, LOG_ID_ASSERT, 3, __LINE__, polls, csr_rd(0x20021u));

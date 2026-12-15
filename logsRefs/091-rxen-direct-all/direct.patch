@@ -1,0 +1,67 @@
+--- a/src/train/acsm.c
++++ b/src/train/acsm.c
+@@ -174,9 +174,9 @@
+ 	unsigned int n = acsm_pack_rxen_burst(phase2, cs, buf);
+ 
+ 	*nslots = n;
+-	/* Experiment 090: docsClean/07 phase 1 uses direct slot-0 writes.
++	/* Experiment 091: both RxEn phases use direct slot-0 writes.
+ 	 * Reload through the verified gate if any halfword differs. */
+-	if (!phase2) {
++	{
+ 		unsigned int bad = 0, first = 0, pair = 0;
+ 
+ 		for (unsigned int i = 0; i < 4u * n; i++)
+--- a/src/train/rxen.c
++++ b/src/train/rxen.c
+@@ -67,6 +67,29 @@
+ 	acsm_rxen_tmp_slot(e, shadows >> 16, shadows & 0xffu, (shadows >> 8) & 0xffu, o);
+ }
+ 
++/* RxEn only: verify the entire MRW block before allowing a launch. */
++static unsigned int rxen_load_mrw(uint8_t ps, unsigned int n,
++				  void (*gen)(unsigned int, unsigned int, uint16_t *),
++				  unsigned int arg)
++{
++	unsigned int bad = 0;
++	uint16_t words[4];
++
++	for (unsigned int e = 0; e < n; e++) {
++		gen(e, arg, words);
++		for (unsigned int k = 0; k < 4; k++)
++			wr16(ACSM_SRAM_ARC + 8 * e + 2 * k, words[k]);
++	}
++	for (unsigned int e = 0; e < n; e++) {
++		gen(e, arg, words);
++		for (unsigned int k = 0; k < 4; k++)
++			bad += rd16(ACSM_SRAM_ARC + 8 * e + 2 * k) != words[k];
++	}
++	log_words(0, LOG_ID_ASSERT, 5, 0x3e1u, n, bad, csr_rd(0x2002au + ps),
++		  csr_rd(0x20041u + ps));
++	return bad ? acsm_load_gen(ps, 0, n, gen, arg) : 0;
++}
++
+ static void rxen_channels(unsigned int a, unsigned int b, unsigned int mask, uint8_t shift)
+ {
+ 	csr_wr(0x20072u, a);
+@@ -81,7 +104,7 @@
+ /*
+  * RxEn mode 0 (MR20_A0[1:0] != 0, the K3 path), docsClean/07 e56f1e7
+  * "complete register sequence", with the slot-0 bursts of phases 1 and 2.
+- * The bursts go through the verified (gated) SRAM write of experiment 020.
++ * Direct writes fall back to experiment 020 on readback mismatch.
+  */
+ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps,
+ 				    uint8_t shift)
+@@ -164,9 +187,9 @@
+ 
+ 			log_words(0, LOG_ID_ASSERT, 7, 0x3d0u, unit, required,
+ 				  csr_rd(0x20072u), csr_rd(0x20073u), csr_rd(0x2007eu), csr_rd(0x2007au));
+-			if (acsm_load_gen(ps, 0, 12, rxen_tmp_slot, shadows | (cs << 16)) ||
++			if (rxen_load_mrw(ps, 12, rxen_tmp_slot, shadows | (cs << 16)) ||
+ 			    acsm_run_oneshot(ps, 0, 11, 0, shift, &polls) ||
+-			    acsm_load_gen(ps, 0, 20, acsm_rdc_zero_slot, cs) ||
++			    rxen_load_mrw(ps, 20, acsm_rdc_zero_slot, cs) ||
+ 			    acsm_run_oneshot(ps, 0, 19, 0, shift, &polls))
+ 				goto acsm_fail;
+ 		}

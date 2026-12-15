@@ -1,0 +1,62 @@
+--- a/src/train/acsm.c
++++ b/src/train/acsm.c
+@@ -193,9 +193,9 @@
+ 				bad++;
+ 			}
+ 		}
+-		log_words(0, LOG_ID_ASSERT, 6, 0x3e0u, cs, n, bad, first, pair);
+ 		if (!bad)
+ 			return 0;
++		log_words(0, LOG_ID_ASSERT, 6, 0x3e0u, cs, n, bad, first, pair);
+ 	}
+ 	return acsm_write_verified(ps, 0, &buf[0][0], 4u * n);
+ }
+--- a/src/train/rxen.c
++++ b/src/train/rxen.c
+@@ -85,9 +85,11 @@
+ 		for (unsigned int k = 0; k < 4; k++)
+ 			bad += rd16(ACSM_SRAM_ARC + 8 * e + 2 * k) != words[k];
+ 	}
++	if (!bad)
++		return 0;
+ 	log_words(0, LOG_ID_ASSERT, 5, 0x3e1u, n, bad, csr_rd(0x2002au + ps),
+ 		  csr_rd(0x20041u + ps));
+-	return bad ? acsm_load_gen(ps, 0, n, gen, arg) : 0;
++	return acsm_load_gen(ps, 0, n, gen, arg);
+ }
+ 
+ static void rxen_channels(unsigned int a, unsigned int b, unsigned int mask, uint8_t shift)
+@@ -140,8 +142,8 @@
+ 	for (unsigned int unit = 0; unit < (per_unit ? 4u : 2u); unit++) {
+ 		unsigned int ch = per_unit ? unit & 1u : 0;
+ 		r = per_unit ? unit / 2 : unit;
+-		/* Experiment 089: defer UART output until after the RxEn commit. */
+-		static uint16_t detector[4][4], route[3];
++		/* Experiment 092: defer UART output until after the RxEn commit. */
++		static uint16_t detector[4][4], route[3], gates[4];
+ 		static uint16_t sync_aa[4][4];
+ 		static uint16_t trace[40][4][3];
+ 		static uint8_t locked_at[40];
+@@ -185,8 +187,10 @@
+ 			unsigned int shadows = mb_rd8(MB_MR10_A0 + idx) |
+ 				((unsigned int)mb_rd8(MB_MR18_A0 + idx) << 8);
+ 
+-			log_words(0, LOG_ID_ASSERT, 7, 0x3d0u, unit, required,
+-				  csr_rd(0x20072u), csr_rd(0x20073u), csr_rd(0x2007eu), csr_rd(0x2007au));
++			gates[0] = csr_rd(0x20072u);
++			gates[1] = csr_rd(0x20073u);
++			gates[2] = csr_rd(0x2007eu);
++			gates[3] = csr_rd(0x2007au);
+ 			if (rxen_load_mrw(ps, 12, rxen_tmp_slot, shadows | (cs << 16)) ||
+ 			    acsm_run_oneshot(ps, 0, 11, 0, shift, &polls) ||
+ 			    rxen_load_mrw(ps, 20, acsm_rdc_zero_slot, cs) ||
+@@ -292,6 +296,9 @@
+ 				csr_wr(DB_CSR(pb, d, 0, 0x20u + r), cm[d]);
+ 		}
+ 		rxen_commit_triad();
++		if (per_unit)
++			log_words(0, LOG_ID_ASSERT, 7, 0x3d0u, unit, required,
++				  gates[0], gates[1], gates[2], gates[3]);
+ 		for (d = 0; d < 4; d++)
+ 			log_words(0, LOG_ID_ASSERT, 10, 0x3d1u, unit, d,
+ 				  route[0], route[1], route[2], detector[d][0],

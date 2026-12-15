@@ -102,6 +102,11 @@ in `build/bench/` (not versioned).
 | 087 | [rxen-an6](087-rxen-an6/readme.md) | done | r139 verified A0/B0/A1/B1 gates. A took 18 passes, B took 15. |
 | 088 | [rxen-routing](088-rxen-routing/readme.md) | done | r140 uniform detector and routing values across all 16 snapshots. |
 | 089 | [rxen-arm](089-rxen-arm/readme.md) | done | r141 b9/ba before phase 1 load, unchanged RxEn and RDC. |
+| 090 | [rxen-direct](090-rxen-direct/readme.md) | done | r142 all four direct phase 1 loads verified without fallback. |
+| 091 | [rxen-direct-all](091-rxen-direct-all/readme.md) | done | r143 all 16 direct loads verified, unchanged RDC. |
+| 092 | [rxen-quiet](092-rxen-quiet/readme.md) | done | r144 deferred logging, unchanged RxEn and RDC. |
+| 093 | [rxen-seed](093-rxen-seed/readme.md) | done | r145 seed 0820 increased RxEn spread, unchanged RDC. |
+| 094 | [rxen-counts](094-rxen-counts/readme.md) | done | r146 D1 phase 1 counts 0/776 then 8/776 on both ranks. |
 
 Scope: only DDR PMU firmware work and U-Boot patches for the free DDR
 firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in

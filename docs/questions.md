@@ -12,28 +12,48 @@ This file keeps **only the questions still open**. Answered questions
 AB1–AB4, AC1–AC6, AD1–AD4, AE1, AE2, AF1–AF5, AG1–AG4, AH1, AH2, AI1, AI2, AJ1, R1 with the 4800 MT/s envelope) are in
 `docsClean/` and in the git history of this file (last full version:
 `git show 983586a:docs/questions.md`). docsClean was last read at
-`fece174` (2026-12-15).
+`d24f7f6` (2026-12-15).
 
 Notation: PHY CSR indices are host DPHY word indices (ARC address
 `0x90000000 + 2*index`); `0x01<d><l><off>` is dbyte `d`, lane `l`, offset
 `off` of group `0x01`. "DevInit" is `SequenceCtrl[0]`. Experiments are
 `logsRefs/NNN-*/readme.md`.
 
-## AN7 — Phase 1 routing after AN6
+## AN8 — PMU-side ACSM SRAM access during RxEn
 
-[087/r139](../logsRefs/087-rxen-an6/readme.md) confirmed all four
-channel selections. Keeping each channel selected through phases 1–3
-gave 1002/0400 on ChA and 0c3e/1002 on ChB at phase 2 entry on both
-ranks. Does the reference maintain single-channel gating through all
-three phases? What are 2002a, 20037, 20041 and per-dbyte a7/b1/b9/ba
-immediately before the first 97 bursts? Is any routing or tracker
-configuration reapplied after the two MRW blocks?
+AN7 addresses the host gate 0d0000 and states that 2002a stays 1.
+Our ARC firmware temporarily sets 20041/2002a to 0 and 20037[6] to 1
+for verified SRAM writes, then restores the routing before launch.
+[020](../logsRefs/020-acsm-sram-write-gate/readme.md) tested entry 200.
+[088](../logsRefs/088-rxen-routing/readme.md) confirmed the expected
+pre-launch values but did not establish equivalence during loading.
 
-[088/r140](../logsRefs/088-rxen-routing/readme.md) measured
-2002a/37/41 = 1/041c/1 and a7/b1/b9/ba = 0200/0182/1/1 on every
-unit immediately before phase 1. Does the temporary SRAM write gate
-used in experiment 020 affect slot 0 tracking even after restoration?
+For slot 0, what ARC address and PMU-side access sequence does the
+reference use to load the temporary MRWs, pattern MRWs and phases 1
+and 2 while keeping 2002a high? Is direct readback valid in that state?
+Does temporarily toggling 20041/2002a and 20037[6] affect tracking
+even after restoration?
 
-[089/r141](../logsRefs/089-rxen-arm/readme.md) moved b9/ba before
-phase 1 SRAM loading. Both ranks still took 18 passes on A and 15
-on B. The 768 main-lane RDC pairs matched 088.
+[090/r142](../logsRefs/090-rxen-direct/readme.md) verified all 136
+halfwords after direct phase 1 writes on each of A0/B0/A1/B1 without
+fallback. MRW and phase 2 still switched the gate. RDC matched 089.
+
+[091/r143](../logsRefs/091-rxen-direct-all/readme.md) verified all
+1632 halfwords across the 16 direct loads without fallback. Both MRW
+blocks and phases 1 and 2 now use direct writes. All 768 main-lane
+RDC pairs still matched 090. Are there timing limits between loading
+the blocks and launching the bursts?
+
+[092/r144](../logsRefs/092-rxen-quiet/readme.md) deferred gate logging
+and suppressed successful load messages. Both ranks still took 18
+passes on A and 15 on B. All 768 main-lane RDC pairs matched 091.
+
+[093/r145](../logsRefs/093-rxen-seed/readme.md) shifted the initial
+aa by +32 fine steps. Both ranks committed 03ff/04ff/047d/03ff but
+all 768 main-lane RDC pairs matched 092. Are b7/b8 meaningful while
+b1 = 0182, and what values are expected after the first 97 bursts?
+
+[094/r146](../logsRefs/094-rxen-counts/readme.md) measured D1 lane 0
+b7/b8 = 0/776 on both ranks after 97 bursts and 8/776 after the
+single burst. Does the phase detector use the PG comparison result
+or sample RDQS independently of the expected words?

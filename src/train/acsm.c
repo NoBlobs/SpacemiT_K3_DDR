@@ -174,9 +174,9 @@ unsigned int acsm_load_rxen_burst(uint8_t ps, int phase2, unsigned int cs,
 	unsigned int n = acsm_pack_rxen_burst(phase2, cs, buf);
 
 	*nslots = n;
-	/* Experiment 090: docsClean/07 phase 1 uses direct slot-0 writes.
+	/* Experiment 091: both RxEn phases use direct slot-0 writes.
 	 * Reload through the verified gate if any halfword differs. */
-	if (!phase2) {
+	{
 		unsigned int bad = 0, first = 0, pair = 0;
 
 		for (unsigned int i = 0; i < 4u * n; i++)
@@ -193,9 +193,9 @@ unsigned int acsm_load_rxen_burst(uint8_t ps, int phase2, unsigned int cs,
 				bad++;
 			}
 		}
-		log_words(0, LOG_ID_ASSERT, 6, 0x3e0u, cs, n, bad, first, pair);
 		if (!bad)
 			return 0;
+		log_words(0, LOG_ID_ASSERT, 6, 0x3e0u, cs, n, bad, first, pair);
 	}
 	return acsm_write_verified(ps, 0, &buf[0][0], 4u * n);
 }
