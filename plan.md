@@ -4,9 +4,9 @@
 # Plano — Treinamento Independente de LPDDR5 (SpacemiT K3)
 
 > **Público-alvo:** agente de IA executor. Siga as fases **na ordem**, sem pular
-> gates, respeitando 100 % da Seção 1. docsClean em `417841d`. Leia `docsClean/`
+> gates, respeitando 100 % da Seção 1. docsClean em `a05fd39`. Leia `docsClean/`
 > sob demanda (cada fase diz o quê). Revisado em 2026-12-14 após o
-> [experimento 065](logsRefs/065-rdc-mr-early/readme.md). **Próximo teste: `r118` (fase C).**
+> [experimento 069](logsRefs/069-rdc-edge-vref/readme.md). **Próximo teste: `r122` (fase C).**
 
 ---
 
@@ -68,7 +68,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
    Compare `lpddr5_{imem,dmem}.bin` do U-Boot com `build/train/train.{imem,dmem}.bin`
    **da mesma árvore de fontes**. Confira que o SPL contém ambas as imagens.
    Em variantes, guarde o diff relativo à base, o fragmento e os hashes do SPL,
-   IMEM e DMEM. Última execução confirmada: **`r117`**. Transferência de `r92` sem confirmação.
+   IMEM e DMEM. Última execução confirmada: **`r121`**. Transferência de `r92` sem confirmação.
 
 ### 1.3 CPU ARCv2/EM (RF16)
 1. `make check && make test` antes de todo build de SPL.
@@ -80,7 +80,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
 
 ### 1.4 Registro
 - Todo run relevante: `build/bench/<ts>-rNN/` → `logsRefs/NNN-<nome>/`
-  (próximo número livre: **`066`**) com `readme.md`, `inputs.sha256` e linha em
+  (próximo número livre: **`070`**) com `readme.md`, `inputs.sha256` e linha em
   `logsRefs/README.md`. Só logs do firmware de DDR em `logsRefs/`; outros logs
   do U-Boot em `U-Boot/logs/`.
 - Perguntas para a docsClean em `docs/questions.md`: só as abertas; as
@@ -240,9 +240,27 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    na primeira amostra e 512 nas outras 63. Sem queda para 256.
    **r117 (065)**. Dbyte 1 R0 lane 0 b7 caiu para 296 no disparo 8
    com c9/5a e para 256 no 9. Persistiu após 36/a5 em 16 e 24 e em R1.
-   **r118 (066)**. Solicitar c9/a5 no disparo 8 para isolar a mudança
-   de MR33, mantendo os demais comandos de r117. Depois testar MR34
-   isoladamente. Não aceitar o zero de r114 como treino.
+   **Revisão AN1 (a05fd39)**. A queda acompanha o payload, mas
+   512/512 → 256/768 não é a troca b7/b8 prevista. Os testes não
+   demonstram programação correta por rank. A máscara lógica não pode
+   ser inferida do campo CS de dois bits. Ver AN2 em docs/questions.md.
+   **r118 (066)**. fb5 = 0001 → 2801 → 1401 → 0001 deu b7+b8 =
+   2048 → 1024 → 1024 → 2048 em todas as lanes. Nenhum b7 zero.
+   r114–117 já iniciavam com 1401. Não assumir o total da AN1.
+   **r119 (067)**. Por borda, 20027 = 0f (MB) deu 1024 e 07 deu 512.
+   Todos os 2304 pares confirmaram a escala. Nenhum b7 zero.
+   **r120 (068)**. Vref fixo, atrasos por borda base+0..124 passo 4.
+   4608 amostras com b7+b8 = 1024, b7 = 469–777. Sem janela.
+   **r121 (069)**. Quatro Vrefs por borda e 16 atrasos. 9216 amostras
+   completas, b7 = 469–777. Sem janela nos pontos medidos.
+   **r122 (070)**. Rotacionar à direita o PG da lane 0 de 0 a 15 bits
+   por borda, duas medições por posição. Demais lanes como controle.
+   Vref inicial e base+36. Verificar correlação sem aceitar como treino.
+   Em seguida, varrer 10/11 com 4e e depois 12/13 com 4f, preservando
+   a primeira borda treinada. Aguardar 300 ns após cada escrita externa.
+   Exigir b7 = 0 com contagem completa e padrão alternante. Antes de
+   mudar MRW, resolver a codificação CS e revisar o limite de quatro
+   comandos de acsm_mrw_burst (AN1 pede cinco no mesmo disparo).
 3. Revisar 1D (`Pattern = 4`/`7`, externo `4e/4f`, interno
    `0x01<d>f10..13`, ponto médio, média com `50/51`) e 2D (dois passes,
    `Pattern = 0`, VREF). Exigir falha sem janela, inclusive em RxEn.

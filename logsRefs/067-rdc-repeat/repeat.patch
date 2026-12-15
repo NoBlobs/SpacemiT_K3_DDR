@@ -1,0 +1,29 @@
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -195,7 +195,7 @@
+ 		mb_wr8(vr_off[r], mv);
+ }
+ 
+-/* Experiment 066: fixed pattern and delays, alternate comparator masks. */
++/* Experiment 067: compare two repeat counts under each comparator mask. */
+ static void commit_inner(void)
+ {
+ 	csr_wr(0x20028u, 1);
+@@ -267,6 +267,7 @@
+ 	for (x = 0; x < 32; x++) {
+ 		unsigned int bad = 0;
+ 		uint16_t mask = masks[x / 8];
++		uint16_t repeat = (x & 4u) ? 7u : 15u;
+ 
+ 		if (x % 8 == 0)
+ 			for (d = 0; d < 4; d++)
+@@ -284,7 +285,8 @@
+ 					bad += csr_rd(DB_CSR(pb, d, l, 0x4eu + k)) != saved[d][l][2+k];
+ 				}
+ 		sticky_clear(pb);
+-		rc = acsm_run_oneshot(ps, 200, stop, rep, shift, &polls);
++		rc = acsm_run_oneshot(ps, 200, stop, repeat, shift, &polls);
++		log_words(0, LOG_ID_ASSERT, 4, 0x356u + rank, x, rep, repeat);
+ 		log_words(0, LOG_ID_ASSERT, 6, 0x350u + rank, x, bad, polls,
+ 			  csr_rd(0x70024u), csr_rd(0x70124u));
+ 		if (rc)

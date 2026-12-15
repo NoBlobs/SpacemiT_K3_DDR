@@ -78,6 +78,10 @@ in `build/bench/` (not versioned).
 | 063 | [rdc-mr-invert](063-rdc-mr-invert/readme.md) | done | r115 dbyte 1 b7 fell to 256 and stayed there after the restore request. |
 | 064 | [rdc-mr-control](064-rdc-mr-control/readme.md) | done | r116 repeated 36/a5 did not reproduce the dbyte 1 drop. |
 | 065 | [rdc-mr-early](065-rdc-mr-early/readme.md) | done | r117 dbyte 1 transition moved to shot 8 with c9/5a and persisted. |
+| 066 | [rdc-edge-masks](066-rdc-edge-masks/readme.md) | done | r118 b7+b8 = 2048 with both edges, 1024 with either mask. |
+| 067 | [rdc-repeat](067-rdc-repeat/readme.md) | done | r119 measured 1024 per edge at repeat 0f and 512 at 07. |
+| 068 | [rdc-edge-delay](068-rdc-edge-delay/readme.md) | done | r120 per-edge delay sweep at fixed Vref, b7 = 469–777 of 1024. |
+| 069 | [rdc-edge-vref](069-rdc-edge-vref/readme.md) | done | r121 four Vrefs per edge and 16 delay offsets, no pass. |
 
 Scope: only DDR PMU firmware work and U-Boot patches for the free DDR
 firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in

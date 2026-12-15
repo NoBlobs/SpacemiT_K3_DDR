@@ -1,0 +1,65 @@
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -195,7 +195,7 @@
+ 		mb_wr8(vr_off[r], mv);
+ }
+ 
+-/* Experiment 068: scan one packed delay at a time with fixed Vref. */
++/* Experiment 069: scan active edge Vref and packed delay (AN1). */
+ static void commit_inner(void)
+ {
+ 	csr_wr(0x20028u, 1);
+@@ -264,16 +264,27 @@
+ 		for (l = 0; l < NLANES; l++)
+ 			saved_b5[d][l] = csr_rd(DB_CSR(pb, d, l, 0xb5));
+ 	pulse_2f0a0(shift);
+-	for (x = 0; x < 64; x++) {
+-		unsigned int bad = 0, edge = x / 32, tap = (x % 32) * 4;
++	for (x = 0; x < 128; x++) {
++		unsigned int bad = 0, edge = x / 64, tap = (x % 16) * 8 + 4;
++		uint16_t vref = (edge ? 46u : 50u) + ((x / 16) % 4) * 8;
+ 		uint16_t mask = masks[edge];
+ 
++		if (x % 16 == 0) {
++			for (d = 0; d < 4; d++) {
++				if (x == 64)
++					for (l = 0; l < NLANES; l++)
++						csr_wr(DB_CSR(pb, d, l, 0x4e), saved[d][l][2]);
++				csr_wr(DB_CSR(pb, d, 0xf, 0x4eu + edge), vref);
++			}
++			timer_delay_us(1);
++		}
++
+ 		for (d = 0; d < 4; d++)
+ 			for (k = 0; k < 2; k++)
+ 				csr_wr(DB_CSR(pb, d, 0xf, 0x10u + rank + 2*k),
+ 				       rdc_pack_delay(base[d] + (k == edge ? tap : 36u)));
+ 		commit_inner();
+-		if (x % 32 == 0)
++		if (x % 64 == 0)
+ 			for (d = 0; d < 4; d++)
+ 				csr_wr(DB_CSR(pb, d, 0xf, 0xb5), mask);
+ 		for (d = 0; d < 4; d++)
+@@ -286,11 +297,12 @@
+ 				for (k = 0; k < 2; k++) {
+ 					bad += csr_rd(DB_CSR(pb, d, l, 0x10u + rank + 2*k)) !=
+ 						rdc_pack_delay(base[d] + (k == edge ? tap : 36u));
+-					bad += csr_rd(DB_CSR(pb, d, l, 0x4eu + k)) != saved[d][l][2+k];
++					bad += csr_rd(DB_CSR(pb, d, l, 0x4eu + k)) !=
++						(k == edge ? vref : saved[d][l][2+k]);
+ 				}
+ 		sticky_clear(pb);
+ 		rc = acsm_run_oneshot(ps, 200, stop, rep, shift, &polls);
+-		log_words(0, LOG_ID_ASSERT, 4, 0x356u + rank, x, rep, tap);
++		log_words(0, LOG_ID_ASSERT, 5, 0x356u + rank, x, rep, tap, vref);
+ 		log_words(0, LOG_ID_ASSERT, 6, 0x350u + rank, x, bad, polls,
+ 			  csr_rd(0x70024u), csr_rd(0x70124u));
+ 		if (rc)
+@@ -320,6 +332,7 @@
+ 				csr_wr(DB_CSR(pb, d, l, 0x4eu + k), saved[d][l][2+k]);
+ 			}
+ 		}
++	timer_delay_us(1);
+ 	commit_inner();
+ 	return rc;
+ }

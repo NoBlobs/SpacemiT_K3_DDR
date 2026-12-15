@@ -195,7 +195,7 @@ static void rddqs_set_margin(unsigned int r, uint8_t mh, uint8_t mv)
 		mb_wr8(vr_off[r], mv);
 }
 
-/* Experiment 063: fixed PHY pattern and delays, alternate DRAM MR33/34. */
+/* Experiment 070: rotate lane 0 expected words with fixed delays. */
 static void commit_inner(void)
 {
 	csr_wr(0x20028u, 1);
@@ -207,6 +207,8 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 		     uint16_t stop, unsigned int rank)
 {
 	static uint16_t saved[4][NLANES][4];
+	static uint16_t saved_b5[4][NLANES];
+	static const uint16_t masks[] = { 0x2801, 0x1401 };
 	int base[4];
 	uint16_t pg[8];
 	uint32_t polls = 0;
@@ -258,38 +260,39 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 			csr_wr(DB_CSR(pb, d, 0xf, 0x10u + rank + 2*k),
 			       rdc_pack_delay(base[d] + 36));
 	commit_inner();
-	static const uint8_t ma[] = { 33, 34 };
-	static const uint8_t normal[] = { 0x36, 0xa5 };
-	static const uint8_t mr33_only[] = { 0xc9, 0xa5 };
-	int restore = 0;
+	for (d = 0; d < 4; d++)
+		for (l = 0; l < NLANES; l++)
+			saved_b5[d][l] = csr_rd(DB_CSR(pb, d, l, 0xb5));
+	pulse_2f0a0(shift);
+	for (x = 0; x < 64; x++) {
+		unsigned int bad = 0, edge = x / 32, rot = (x % 32) / 2;
+		uint16_t mask = masks[edge];
 
-	for (x = 0; x < 32; x++) {
-		unsigned int bad = 0;
+		for (k = 0; k < 8; k++) {
+			uint32_t word = pg[k];
+			uint16_t expected = (word >> rot) | (word << (16u - rot));
 
-		/* r118: complement only MR33 at shot 8, restore at 16 and repeat at 24.
-		 * The short MRW at slot 0 leaves RDC slots 200..217 intact. */
-		if (x && x % 8 == 0) {
-			const uint8_t *op = x == 8 ? mr33_only : normal;
-
-			if (x == 8)
-				restore = 1;
-			rc = acsm_mrw_burst(ps, shift, 3, ma, op, 2, &polls);
-			if (rc)
-				break;
-			if (x == 16)
-				restore = 0;
+			if (!(x & 1u))
+				csr_wr(0x70024u + k, expected);
+			bad += csr_rd(0x70024u + k) != expected;
 		}
-		for (k = 0; k < 8; k++)
-			bad += csr_rd(0x70024u + k) != pg[k];
+		if (x % 32 == 0)
+			for (d = 0; d < 4; d++)
+				csr_wr(DB_CSR(pb, d, 0xf, 0xb5), mask);
+		for (d = 0; d < 4; d++)
+			for (l = 0; l < NLANES; l++)
+				bad += csr_rd(DB_CSR(pb, d, l, 0xb5)) != mask;
 		for (d = 0; d < 4; d++)
 			for (l = 0; l < NLANES; l++)
 				for (k = 0; k < 2; k++) {
 					bad += csr_rd(DB_CSR(pb, d, l, 0x10u + rank + 2*k)) !=
 						rdc_pack_delay(base[d] + 36);
-					bad += csr_rd(DB_CSR(pb, d, l, 0x4eu + k)) != saved[d][l][2+k];
+					bad += csr_rd(DB_CSR(pb, d, l, 0x4eu + k)) !=
+						saved[d][l][2+k];
 				}
 		sticky_clear(pb);
 		rc = acsm_run_oneshot(ps, 200, stop, rep, shift, &polls);
+		log_words(0, LOG_ID_ASSERT, 5, 0x356u + rank, x, rep, rot, mask);
 		log_words(0, LOG_ID_ASSERT, 6, 0x350u + rank, x, bad, polls,
 			  csr_rd(0x70024u), csr_rd(0x70124u));
 		if (rc)
@@ -300,14 +303,19 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 			for (l = 0; l < NLANES; l++)
 				beats[l] = ((uint32_t)csr_rd(DB_CSR(pb, d, l, 0xb7)) << 16) |
 					   csr_rd(DB_CSR(pb, d, l, 0xb8));
+			log_words(0, LOG_ID_ASSERT, 5, 0x354u + rank, x, d,
+				  csr_rd(DB_CSR(pb, d, 0, 0xb5)), csr_rd(DB_CSR(pb, d, 0, 0xbd)));
 			log_words(0, LOG_ID_ASSERT, 11, 0x352u + rank,
 				  (x << 24) | (d << 16) | csr_rd(DB_CSR(pb, d, 0, 0xbc)),
 				  beats[0], beats[1], beats[2], beats[3], beats[4],
 				  beats[5], beats[6], beats[7], beats[8]);
 		}
 	}
-	if (restore && acsm_mrw_burst(ps, shift, 3, ma, normal, 2, &polls))
-		rc = -1;
+	for (k = 0; k < 8; k++)
+		csr_wr(0x70024u + k, pg[k]);
+	for (d = 0; d < 4; d++)
+		for (l = 0; l < NLANES; l++)
+			csr_wr(DB_CSR(pb, d, l, 0xb5), saved_b5[d][l]);
 	sticky_clear(pb);
 	for (d = 0; d < 4; d++)
 		for (l = 0; l < NLANES; l++) {
@@ -316,6 +324,7 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 				csr_wr(DB_CSR(pb, d, l, 0x4eu + k), saved[d][l][2+k]);
 			}
 		}
+	timer_delay_us(1);
 	commit_inner();
 	return rc;
 }
