@@ -69,6 +69,15 @@ in `build/bench/` (not versioned).
 | 054 | [rdc-both-ranks](054-rdc-both-ranks/readme.md) | done | r104 WrLvl lock repeated. Both ranks received 1ff and failed 1ff across 64 taps. |
 | 055 | [rdc-inner](055-rdc-inner/readme.md) | done | r105 both ranks failed every inner candidate at fixed 4e/4f. |
 | 056 | [rdc-grid](056-rdc-grid/readme.md) | done | r106 all 36864 inner reads matched. No passing lane across 512 rank/point pairs. |
+| 057 | [rdc-al1](057-rdc-al1/readme.md) | done | r107 Pattern 4, packed delays, no pass. d5 and PG readbacks differ from AL1. |
+| 058 | [rdc-readbacks](058-rdc-readbacks/readme.md) | done | r108 PG 62/64 read 007f immediately. RDC d5 unchanged by pulse. |
+| 059 | [rdc-packed](059-rdc-packed/readme.md) | done | r111 UART restored. All 55296 delay readbacks matched. No passing lanes on either rank. |
+| 060 | [rdc-edges](060-rdc-edges/readme.md) | done | r112 separate edge sweeps, no passing lane. R1 counter extrema identical across edges. |
+| 061 | [rdc-invert](061-rdc-invert/readme.md) | done | r113 lane 0 PG inversion reversibly exchanged b7/b8 ranges on dbytes 0, 2, 3. |
+| 062 | [rdc-constants](062-rdc-constants/readme.md) | done | r114 lane 0 constant tests suggest all zeros on dbyte 1, roughly 75% ones elsewhere. |
+| 063 | [rdc-mr-invert](063-rdc-mr-invert/readme.md) | done | r115 dbyte 1 b7 fell to 256 and stayed there after the restore request. |
+| 064 | [rdc-mr-control](064-rdc-mr-control/readme.md) | done | r116 repeated 36/a5 did not reproduce the dbyte 1 drop. |
+| 065 | [rdc-mr-early](065-rdc-mr-early/readme.md) | done | r117 dbyte 1 transition moved to shot 8 with c9/5a and persisted. |
 
 Scope: only DDR PMU firmware work and U-Boot patches for the free DDR
 firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in

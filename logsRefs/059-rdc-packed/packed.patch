@@ -1,0 +1,126 @@
+--- a/src/train/eye.h
++++ b/src/train/eye.h
+@@ -407,12 +407,19 @@
+ 	return eye_contour_pick_diamond(c, wd, wv);
+ }
+ 
+-/* Pack vref_seed + y_opt into CSR[0x01<d><l>(0x10+r)] ((coarse << 7) | fine). */
++/* 1D RDC at 6400 MT/s, docsClean 417841d: bit 7 is reserved. */
++static inline uint16_t rdc_pack_delay(unsigned int linear)
++{
++	return (uint16_t)(((linear >> 7) << 8) | (linear & 0x7fu));
++}
++
+ /* AL1, normal 128-point RDC window. Negative means invalid calibration. */
+ static inline int rdc_linear_start(unsigned int k, unsigned int dk, unsigned int d5)
+ {
+-	if (!d5 || k > 5 || dk > k * d5)
++	if (!d5 || (k < 5 && dk > k * d5))
+ 		return -1;
++	if (k >= 5)
++		return 0; /* correction >= 320, so start clamps to zero */
+ 	int center = 0x120 - (int)(((d5 * k - dk) * 64u) / d5);
+ 
+ 	return center > 64 ? center - 64 : 0;
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -195,7 +195,7 @@
+ 		mb_wr8(vr_off[r], mv);
+ }
+ 
+-/* Experiment 057: move both outer delays together and scan the inner pair. */
++/* Experiment 059: move both outer delays together and scan the inner pair. */
+ static void commit_inner(void)
+ {
+ 	csr_wr(0x20028u, 1);
+@@ -215,22 +215,20 @@
+ 	int rc;
+ 
+ 	for (d = 0; d < 4; d++) {
+-		uint32_t ac = DB_CSR(pb, d, 0, 0xac);
++		uint32_t ac = DB_CSR(0, d, 0, 0xac);
+ 		uint16_t v = csr_rd(ac), idx, dk, d5;
+ 		uint16_t before[6], after[6];
+ 
+ 		for (k = 0; k < 6; k++)
+-			before[k] = csr_rd(DB_CSR(pb, d, 0, 0xd0u + k));
++			before[k] = csr_rd(DB_CSR(k == 5 ? 0 : pb, d, 0, 0xd0u + k));
+ 
+ 		csr_wr(ac, v | 1u);
+ 		csr_wr(ac, v & ~1u);
+ 		idx = csr_rd(DB_CSR(pb, d, 0, 0xad));
+-		if (idx > 5)
+-			return -1;
+-		dk = csr_rd(DB_CSR(pb, d, 0, 0xd0u + idx));
+-		d5 = csr_rd(DB_CSR(pb, d, 0, 0xd5));
++		dk = idx < 5 ? csr_rd(DB_CSR(pb, d, 0, 0xd0u + idx)) : 0;
++		d5 = csr_rd(DB_CSR(0, d, 0, 0xd5));
+ 		for (k = 0; k < 6; k++)
+-			after[k] = csr_rd(DB_CSR(pb, d, 0, 0xd0u + k));
++			after[k] = csr_rd(DB_CSR(k == 5 ? 0 : pb, d, 0, 0xd0u + k));
+ 		log_words(0, LOG_ID_ASSERT, 8, 0x364u + rank, d,
+ 			  before[0], before[1], before[2], before[3], before[4], before[5]);
+ 		log_words(0, LOG_ID_ASSERT, 8, 0x366u + rank, d,
+@@ -257,16 +255,16 @@
+ 			  csr_rd(DB_CSR(pb, d, 0, 0x4f)), csr_rd(DB_CSR(pb, d, 0, 0xb5)));
+ 	}
+ 	sticky_clear(pb);
+-	for (x = 0; x < 256; x++) {
+-		uint16_t outer = (x >> 4) * 8u;
+-		uint16_t inner = (x & 15u) * 8u;
++	for (x = 0; x < 16 * 24; x++) {
++		uint16_t outer = 32u + (x / 24u) * 4u;
++		uint16_t inner = 26u + x % 24u;
+ 		uint16_t tap = (outer << 8) | inner;
+ 
+ 		for (d = 0; d < 4; d++)
+ 			for (k = 0; k < 2; k++) {
+ 				csr_wr(DB_CSR(pb, d, 0xf, 0x4eu + k), outer);
+ 				csr_wr(DB_CSR(pb, d, 0xf, 0x10u + rank + 2*k),
+-				       eye_pack_rx_vref(base[d], inner));
++				       rdc_pack_delay(base[d] + inner));
+ 			}
+ 		commit_inner();
+ 		for (d = 0; d < 4; d++)
+@@ -274,7 +272,7 @@
+ 				for (k = 0; k < 2; k++) {
+ 					uint16_t v = csr_rd(DB_CSR(pb, d, l, 0x10u + rank + 2*k));
+ 
+-					bad += v != (eye_pack_rx_vref(base[d], inner));
++					bad += v != (rdc_pack_delay(base[d] + inner));
+ 					checked++;
+ 				}
+ 		uint32_t start = (uint32_t)timer_now();
+@@ -332,7 +330,7 @@
+ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
+ 		    uint8_t shift, uint16_t rep)
+ {
+-	const int diagnostic = 1; /* Experiment 057: stop after both ranks. */
++	const int diagnostic = 1; /* Experiment 059: stop after both ranks. */
+ 	unsigned int r, d, l, pass, x;
+ 	uint32_t polls = 0;
+ 
+--- a/tests/test_eye.c
++++ b/tests/test_eye.c
+@@ -174,12 +174,17 @@
+ 		CHECK(p.found && p.d == 60 && p.v == 30 && p.dm == 40 && p.vm == 20);
+ 		p = eye_contour_pick(&c, 0x0404u, 1, 1);
+ 		CHECK(p.found && p.d == 60 && p.v == 30);
+-		CHECK(rdc_linear_start(2, 65, 202) == 0x75);
++		CHECK(rdc_linear_start(2, 0x41, 0x43) == 0x9f);
+ 		CHECK(rdc_linear_start(2, 65, 0) == -1);
+-		CHECK(eye_pack_rx_vref(0x75, 0) == 0xb5);
+-		CHECK(eye_pack_rx_vref(0x75, 64) == 0x135);
++		CHECK(rdc_linear_start(5, 0, 67) == 0);
++		CHECK(rdc_pack_delay(0x7f) == 0x7f);
++		CHECK(rdc_pack_delay(0x80) == 0x100);
++		CHECK(rdc_pack_delay(0x9f) == 0x11f);
++		CHECK(rdc_pack_delay(0xdf) == 0x15f);
++		CHECK(rdc_pack_delay(0xff) == 0x17f);
++		CHECK(rdc_pack_delay(0x100) == 0x200);
+ 		for (int i = 0; i < 128; i++)
+-			CHECK(!(eye_pack_rx_vref(0x75, i) & 0x40));
++			CHECK(!(rdc_pack_delay(0x9f + i) & 0x80));
+ 		CHECK(eye_pack_rx_vref(0x009f, 0x001a) == 0x0139u);
+ 	}
+ 

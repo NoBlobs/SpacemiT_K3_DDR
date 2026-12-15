@@ -12,36 +12,46 @@ This file keeps **only the questions still open**. Answered questions
 AB1–AB4, AC1–AC6, AD1–AD4, AE1, AE2, AF1–AF5, AG1–AG4, AH1, AH2, AI1, AI2, AJ1, R1 with the 4800 MT/s envelope) are in
 `docsClean/` and in the git history of this file (last full version:
 `git show 983586a:docs/questions.md`). docsClean was last read at
-`5abb35f` (2026-12-14).
+`417841d` (2026-12-14).
 
 Notation: PHY CSR indices are host DPHY word indices (ARC address
 `0x90000000 + 2*index`); `0x01<d><l><off>` is dbyte `d`, lane `l`, offset
 `off` of group `0x01`. "DevInit" is `SequenceCtrl[0]`. Experiments are
 `logsRefs/NNN-*/readme.md`.
 
-## AL1 — WrLvl final delays and RdDQS handoff
+## AN1 — 1D RDC edge alignment
 
-[053/r103](../logsRefs/053-wrlvl-lock/readme.md) obtained the falling
-edge on all eight active dbyte/rank pairs on PMU0, shot 5. Final delays
-after subtracting 0x20 were 0200–023e, below the E1 range 0258–0280.
-The R0 18-slot RDC probe received 01ff with failure mask 01ff throughout.
+[059/r111](../logsRefs/059-rdc-packed/readme.md) used 417841d packing
+and Pattern 4. Both ranks received 01ff and failed 01ff throughout the
+grid, b7 range 469–599. Outer 4e and 4f moved together, 32–92 step 4.
+What are the paired 4e/4f values and active edge masks at a passing
+reference point? During the first edge sweep, is the other edge held
+at its seed, offset, or excluded from comparison?
 
-At 6400 MT/s, what are the observed delay values immediately at lock,
-after the subtraction and at RxEn entry? Are there any further delay
-adjustments before the first RDC trigger or before envelope capture?
+[060/r112](../logsRefs/060-rdc-edges/readme.md) swept each edge
+separately with the other held at its seed. No lane passed. All 36 R1
+lanes showed identical b7/b8 extrema across the two sweeps. Which PG
+words feed the expected comparator data during 1D RDC, and when are
+they latched relative to the launch?
 
-[054/r104](../logsRefs/054-rdc-both-ranks/readme.md) repeated lock at
-shot 5. A1 dbyte 0 finished at 0200 vs 023e in r103. Both 18-slot RDC
-sweeps (4e only) reported 01ff received and 01ff failed at all 64 taps.
-What are the expected initial 10..13 values at the first 1D RDC launch?
+[061/r113](../logsRefs/061-rdc-invert/readme.md) inverted lane 0 PG
+words 070024..2b without an extra pulse. On both ranks b7 changed
+554–555 to 469–470 and back on dbytes 0, 2 and 3. Dbyte 1 stayed
+near 512/512. Does the first captured UI correspond to bit 0 of MR33,
+and how is the 16-bit sequence ordered relative to the two edges?
 
-[055/r105](../logsRefs/055-rdc-inner/readme.md) read 0110 in both
-inner words on lane 0 of each dbyte. With 4e/4f fixed at 0035, writing
-0100..017f gave no passing lanes. How is the 0..127 candidate encoded
-in 10/12 or 11/13, and should both words advance together?
+[062/r114](../logsRefs/062-rdc-constants/readme.md) changed only lane 0
+PG words. On dbyte 1 both ranks gave b7/b8 = 0/1024 with expected zeros
+and 1024/0 with expected ones. The corresponding bc values were 01ff
+and 01fe. Does bc indicate any matching beat, reception, or another
+condition? How should lane validity be checked for constant patterns?
 
-[056/r106](../logsRefs/056-rdc-grid/readme.md) verified all 36,864
-inner CSR reads across a 16×16 grid per rank. No lane passed. With
-4e/4f moving together, b7 ranged from 434 to 548 across both ranks.
-Which pattern generator readbacks and MR values should coincide at
-the first 18-slot launch for the default pattern?
+[063/r115](../logsRefs/063-rdc-mr-invert/readme.md) requested MR33/34
+36/a5, c9/5a, then 36/a5 with CS mask 3. Dbyte 1 b7 dropped from 512
+to 256 on R0 and stayed there through restoration and R1. The
+[064/r116](../logsRefs/064-rdc-mr-control/readme.md) control repeated
+36/a5 on the same schedule without the drop. In
+[065/r117](../logsRefs/065-rdc-mr-early/readme.md) the drop moved with
+c9/5a to shot 8 and persisted after two restore requests. What rank
+selection, timing and state transitions does AN1 require between MRW
+and RDC? How can the active MR33/34 values be verified per rank?

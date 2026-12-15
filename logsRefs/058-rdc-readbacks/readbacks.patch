@@ -1,0 +1,76 @@
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -65,6 +65,15 @@
+ 	csr_wr(0x2f0a0u, 0);
+ }
+ 
++/* Experiment 058: sample direct PG registers without logging between writes. */
++static uint16_t pg_samples[4][4];
++
++static void sample_pg(unsigned int phase)
++{
++	for (unsigned int i = 0; i < 4; i++)
++		pg_samples[phase][i] = csr_rd(0x70061u + i);
++}
++
+ /*
+  * Live preconditions before the first RdDQS burst (docsClean/07 @ d9daa53,
+  * "Critical hardware preconditions"). Changes from 2cff13d: capture and
+@@ -140,10 +149,12 @@
+ 		/* Pattern != 0 (RDC, 1D) */
+ 		csr_wr(0x7f011u, 0x0010u);
+ 		csr_wr(0x7f060u, 0x0085u);
++		sample_pg(0);
+ 		csr_wr(0x7f061u, 0xffffu);
+ 		csr_wr(0x7f063u, 0xffffu);
+ 		csr_wr(0x7f062u, 0xffffu);
+ 		csr_wr(0x7f064u, 0xffffu);
++		sample_pg(1);
+ 		csr_wr(0x7f065u, 0x01ffu);
+ 	} else {
+ 		/* Pattern = 0 (WFF -> RFF, 2D pass 1) */
+@@ -157,6 +168,9 @@
+ 	csr_wr(0x2f0a5u, 1);
+ 	csr_wr(0x2f077u, 0);
+ 
++	if (rdc)
++		sample_pg(2);
++
+ 	/* comparator arming: b5 bit 0 arms b7, then the 5-write sticky clear */
+ 	for (d = 0; d < 4; d++)
+ 		csr_wr(DB_CSR(pb, d, 0xf, 0xb5), RDDQS_B5(5u));
+@@ -203,6 +217,10 @@
+ 	for (d = 0; d < 4; d++) {
+ 		uint32_t ac = DB_CSR(pb, d, 0, 0xac);
+ 		uint16_t v = csr_rd(ac), idx, dk, d5;
++		uint16_t before[6], after[6];
++
++		for (k = 0; k < 6; k++)
++			before[k] = csr_rd(DB_CSR(pb, d, 0, 0xd0u + k));
+ 
+ 		csr_wr(ac, v | 1u);
+ 		csr_wr(ac, v & ~1u);
+@@ -211,6 +229,12 @@
+ 			return -1;
+ 		dk = csr_rd(DB_CSR(pb, d, 0, 0xd0u + idx));
+ 		d5 = csr_rd(DB_CSR(pb, d, 0, 0xd5));
++		for (k = 0; k < 6; k++)
++			after[k] = csr_rd(DB_CSR(pb, d, 0, 0xd0u + k));
++		log_words(0, LOG_ID_ASSERT, 8, 0x364u + rank, d,
++			  before[0], before[1], before[2], before[3], before[4], before[5]);
++		log_words(0, LOG_ID_ASSERT, 8, 0x366u + rank, d,
++			  after[0], after[1], after[2], after[3], after[4], after[5]);
+ 		base[d] = rdc_linear_start(idx, dk, d5);
+ 		log_words(0, LOG_ID_ASSERT, 6, 0x360u + rank, d, idx, dk, d5, base[d]);
+ 		if (base[d] < 0)
+@@ -397,6 +421,10 @@
+ 
+ 	rddqs_arm(pb, ps, ratio, c->cs_a, c->cs_b, 1);
+ 	pulse_2f0a0(shift);
++	sample_pg(3);
++	for (unsigned int i = 0; i < 4; i++)
++		log_words(0, LOG_ID_ASSERT, 5, 0x368u + i, pg_samples[i][0],
++			  pg_samples[i][1], pg_samples[i][2], pg_samples[i][3]);
+ 	/*
+ 	 * Pattern = 0 writes the pattern into the DRAM write FIFO and reads it
+ 	 * back: no MR31..MR34 writes. The main 8-lane sweep keeps 0x01f001 = 0

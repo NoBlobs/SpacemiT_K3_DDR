@@ -1,0 +1,22 @@
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -260,16 +260,16 @@
+ 	commit_inner();
+ 	static const uint8_t ma[] = { 33, 34 };
+ 	static const uint8_t normal[] = { 0x36, 0xa5 };
+-	static const uint8_t inverse[] = { 0xc9, 0x5a };
++	static const uint8_t control[] = { 0x36, 0xa5 };
+ 	int restore = 0;
+ 
+ 	for (x = 0; x < 32; x++) {
+ 		unsigned int bad = 0;
+ 
+-		/* Baseline, same-value MRW control, complement, restore.
++		/* r116: repeat identical MRWs at all three r115 boundaries.
+ 		 * The short MRW at slot 0 leaves RDC slots 200..217 intact. */
+ 		if (x && x % 8 == 0) {
+-			const uint8_t *op = x == 16 ? inverse : normal;
++			const uint8_t *op = x == 16 ? control : normal;
+ 
+ 			if (x == 16)
+ 				restore = 1;

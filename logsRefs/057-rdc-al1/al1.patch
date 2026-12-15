@@ -1,0 +1,150 @@
+diff --git a/src/train/eye.h b/src/train/eye.h
+index 5ad400d..a6902f8 100644
+--- a/src/train/eye.h
++++ b/src/train/eye.h
+@@ -408,6 +408,16 @@ static inline struct eye_pick eye_contour_pick(const struct eye_contour *c,
+ }
+ 
+ /* Pack vref_seed + y_opt into CSR[0x01<d><l>(0x10+r)] ((coarse << 7) | fine). */
++/* AL1, normal 128-point RDC window. Negative means invalid calibration. */
++static inline int rdc_linear_start(unsigned int k, unsigned int dk, unsigned int d5)
++{
++	if (!d5 || k > 5 || dk > k * d5)
++		return -1;
++	int center = 0x120 - (int)(((d5 * k - dk) * 64u) / d5);
++
++	return center > 64 ? center - 64 : 0;
++}
++
+ static inline uint16_t eye_pack_rx_vref(int vref_seed, int y_opt)
+ {
+ 	int raw = vref_seed + y_opt;
+diff --git a/src/train/rddqs.c b/src/train/rddqs.c
+index 5b9246b..37a0c8f 100644
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -133,17 +133,17 @@ static void rddqs_arm(uint32_t pb, uint8_t ps, uint8_t ratio,
+ 	/* pattern generator */
+ 	for (l = 0; l < NLANES; l++)
+ 		for (off = 0x24; off <= 0x2b; off++)
+-			csr_wr(0x70000u | (l << 8) | off, 0x5a3cu);
+-	csr_wr(0x7f0d6u, 0x0100u);
+-	csr_wr(0x7f0d7u, 0x0100u);
++			csr_wr(0x70000u | (l << 8) | off, rdc ? ((l & 1) ? 0x5ac9u : 0xa536u) : 0x5a3cu);
++	csr_wr(0x7f0d6u, rdc ? 0 : 0x0100u);
++	csr_wr(0x7f0d7u, rdc ? 0 : 0x0100u);
+ 	if (rdc) {
+ 		/* Pattern != 0 (RDC, 1D) */
+ 		csr_wr(0x7f011u, 0x0010u);
+ 		csr_wr(0x7f060u, 0x0085u);
+ 		csr_wr(0x7f061u, 0xffffu);
+ 		csr_wr(0x7f063u, 0xffffu);
+-		csr_wr(0x7f062u, 0x007fu);
+-		csr_wr(0x7f064u, 0x007fu);
++		csr_wr(0x7f062u, 0xffffu);
++		csr_wr(0x7f064u, 0xffffu);
+ 		csr_wr(0x7f065u, 0x01ffu);
+ 	} else {
+ 		/* Pattern = 0 (WFF -> RFF, 2D pass 1) */
+@@ -181,7 +181,7 @@ static void rddqs_set_margin(unsigned int r, uint8_t mh, uint8_t mv)
+ 		mb_wr8(vr_off[r], mv);
+ }
+ 
+-/* Experiment 056: move both outer delays together and scan the inner pair. */
++/* Experiment 057: move both outer delays together and scan the inner pair. */
+ static void commit_inner(void)
+ {
+ 	csr_wr(0x20028u, 1);
+@@ -194,11 +194,32 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
+ {
+ 	static uint16_t saved[4][NLANES][4];
+ 	static uint16_t low[4][NLANES][2], high[4][NLANES][2];
++	int base[4];
+ 	uint32_t bad = 0, checked = 0, passes = 0, idle = 0;
+ 	uint32_t w[10], polls = 0;
+ 	unsigned int d, l, x, k, tag = 0x372u + rank;
+ 	int rc;
+ 
++	for (d = 0; d < 4; d++) {
++		uint32_t ac = DB_CSR(pb, d, 0, 0xac);
++		uint16_t v = csr_rd(ac), idx, dk, d5;
++
++		csr_wr(ac, v | 1u);
++		csr_wr(ac, v & ~1u);
++		idx = csr_rd(DB_CSR(pb, d, 0, 0xad));
++		if (idx > 5)
++			return -1;
++		dk = csr_rd(DB_CSR(pb, d, 0, 0xd0u + idx));
++		d5 = csr_rd(DB_CSR(pb, d, 0, 0xd5));
++		base[d] = rdc_linear_start(idx, dk, d5);
++		log_words(0, LOG_ID_ASSERT, 6, 0x360u + rank, d, idx, dk, d5, base[d]);
++		if (base[d] < 0)
++			return -1;
++	}
++	log_words(0, LOG_ID_ASSERT, 11, 0x362u + rank, csr_rd(0x70011), csr_rd(0x70060),
++		  csr_rd(0x70061), csr_rd(0x70062), csr_rd(0x70063), csr_rd(0x70064),
++		  csr_rd(0x70065), csr_rd(0x700d6), csr_rd(0x700d7),
++		  ((uint32_t)csr_rd(0x70024) << 16) | csr_rd(0x70124));
+ 	for (d = 0; d < 4; d++) {
+ 		for (l = 0; l < NLANES; l++)
+ 			for (k = 0; k < 2; k++) {
+@@ -221,7 +242,7 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
+ 			for (k = 0; k < 2; k++) {
+ 				csr_wr(DB_CSR(pb, d, 0xf, 0x4eu + k), outer);
+ 				csr_wr(DB_CSR(pb, d, 0xf, 0x10u + rank + 2*k),
+-				       (saved[d][0][k] & 0xff80u) | inner);
++				       eye_pack_rx_vref(base[d], inner));
+ 			}
+ 		commit_inner();
+ 		for (d = 0; d < 4; d++)
+@@ -229,7 +250,7 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
+ 				for (k = 0; k < 2; k++) {
+ 					uint16_t v = csr_rd(DB_CSR(pb, d, l, 0x10u + rank + 2*k));
+ 
+-					bad += v != ((saved[d][0][k] & 0xff80u) | inner);
++					bad += v != (eye_pack_rx_vref(base[d], inner));
+ 					checked++;
+ 				}
+ 		uint32_t start = (uint32_t)timer_now();
+@@ -287,7 +308,7 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
+ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
+ 		    uint8_t shift, uint16_t rep)
+ {
+-	const int diagnostic = 1; /* Experiment 056: stop after both ranks. */
++	const int diagnostic = 1; /* Experiment 057: stop after both ranks. */
+ 	unsigned int r, d, l, pass, x;
+ 	uint32_t polls = 0;
+ 
+@@ -296,10 +317,12 @@ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
+ 			continue;
+ 		/* Pattern 4 (RDC): pattern MRs, then the 18-slot burst at entry 200 */
+ 		{
+-			static const uint8_t ma[4] = { 33, 34, 31, 32 };
+-			static const uint8_t op[4] = { 0x3c, 0x5a, 0x00, 0x00 };
++			static const uint8_t ma[] = { 20, 33, 34, 31, 32, 46 };
++			uint8_t op[] = { mb_rd8(MB_MR20_A0) & 0x3fu, 0x36, 0xa5, 0xaa, 0xaa, 0 };
+ 
+-			if (acsm_mrw_burst(ps, shift, 3, ma, op, 4, &polls))
++			/* The verified MRW buffer holds at most four commands. */
++			if (acsm_mrw_burst(ps, shift, 3, ma, op, 4, &polls) ||
++			    acsm_mrw_burst(ps, shift, 3, ma + 4, op + 4, 2, &polls))
+ 				return -1;
+ 		}
+ 		if (acsm_load_gen(ps, 200, 18, acsm_rdc_slot, 1u << r))
+diff --git a/tests/test_eye.c b/tests/test_eye.c
+index 3af0d67..d025cb7 100644
+--- a/tests/test_eye.c
++++ b/tests/test_eye.c
+@@ -174,6 +174,12 @@ int main(void)
+ 		CHECK(p.found && p.d == 60 && p.v == 30 && p.dm == 40 && p.vm == 20);
+ 		p = eye_contour_pick(&c, 0x0404u, 1, 1);
+ 		CHECK(p.found && p.d == 60 && p.v == 30);
++		CHECK(rdc_linear_start(2, 65, 202) == 0x75);
++		CHECK(rdc_linear_start(2, 65, 0) == -1);
++		CHECK(eye_pack_rx_vref(0x75, 0) == 0xb5);
++		CHECK(eye_pack_rx_vref(0x75, 64) == 0x135);
++		for (int i = 0; i < 128; i++)
++			CHECK(!(eye_pack_rx_vref(0x75, i) & 0x40));
+ 		CHECK(eye_pack_rx_vref(0x009f, 0x001a) == 0x0139u);
+ 	}
+ 

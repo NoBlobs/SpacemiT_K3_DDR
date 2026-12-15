@@ -174,6 +174,17 @@ int main(void)
 		CHECK(p.found && p.d == 60 && p.v == 30 && p.dm == 40 && p.vm == 20);
 		p = eye_contour_pick(&c, 0x0404u, 1, 1);
 		CHECK(p.found && p.d == 60 && p.v == 30);
+		CHECK(rdc_linear_start(2, 0x41, 0x43) == 0x9f);
+		CHECK(rdc_linear_start(2, 65, 0) == -1);
+		CHECK(rdc_linear_start(5, 0, 67) == 0);
+		CHECK(rdc_pack_delay(0x7f) == 0x7f);
+		CHECK(rdc_pack_delay(0x80) == 0x100);
+		CHECK(rdc_pack_delay(0x9f) == 0x11f);
+		CHECK(rdc_pack_delay(0xdf) == 0x15f);
+		CHECK(rdc_pack_delay(0xff) == 0x17f);
+		CHECK(rdc_pack_delay(0x100) == 0x200);
+		for (int i = 0; i < 128; i++)
+			CHECK(!(rdc_pack_delay(0x9f + i) & 0x80));
 		CHECK(eye_pack_rx_vref(0x009f, 0x001a) == 0x0139u);
 	}
 

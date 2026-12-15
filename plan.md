@@ -4,9 +4,9 @@
 # Plano — Treinamento Independente de LPDDR5 (SpacemiT K3)
 
 > **Público-alvo:** agente de IA executor. Siga as fases **na ordem**, sem pular
-> gates, respeitando 100 % da Seção 1. docsClean em `5abb35f`. Leia `docsClean/`
+> gates, respeitando 100 % da Seção 1. docsClean em `417841d`. Leia `docsClean/`
 > sob demanda (cada fase diz o quê). Revisado em 2026-12-14 após o
-> [experimento 056](logsRefs/056-rdc-grid/readme.md). **Próximo teste: `r107` (fase C).**
+> [experimento 065](logsRefs/065-rdc-mr-early/readme.md). **Próximo teste: `r118` (fase C).**
 
 ---
 
@@ -68,7 +68,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
    Compare `lpddr5_{imem,dmem}.bin` do U-Boot com `build/train/train.{imem,dmem}.bin`
    **da mesma árvore de fontes**. Confira que o SPL contém ambas as imagens.
    Em variantes, guarde o diff relativo à base, o fragmento e os hashes do SPL,
-   IMEM e DMEM. Última execução confirmada: **`r106`**. Transferência de `r92` sem confirmação.
+   IMEM e DMEM. Última execução confirmada: **`r117`**. Transferência de `r92` sem confirmação.
 
 ### 1.3 CPU ARCv2/EM (RF16)
 1. `make check && make test` antes de todo build de SPL.
@@ -80,7 +80,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
 
 ### 1.4 Registro
 - Todo run relevante: `build/bench/<ts>-rNN/` → `logsRefs/NNN-<nome>/`
-  (próximo número livre: **`057`**) com `readme.md`, `inputs.sha256` e linha em
+  (próximo número livre: **`066`**) com `readme.md`, `inputs.sha256` e linha em
   `logsRefs/README.md`. Só logs do firmware de DDR em `logsRefs/`; outros logs
   do U-Boot em `U-Boot/logs/`.
 - Perguntas para a docsClean em `docs/questions.md`: só as abertas; as
@@ -195,7 +195,7 @@ f/f em 18 passos. Parte B sem lock, TRAIN_PARTIAL mantido.
 
 **Resultado r103 (053).** Com `5abb35f`, lock no quinto disparo nas
 quatro unidades da PMU0. WrLvl e RxEn status zero. Valores finais
-0200–023e abaixo da faixa E1. Ver AL1 em docs/questions.md. Confirmar
+0200–023e abaixo da faixa E1. Ver AL1 em docsClean/appendix-wrlvl-rdc.md. Confirmar
 repetibilidade e validar PMU1 antes de declarar treinamento completo.
 
 **Gate W:** nas quatro unidades, resposta diferenciada na Parte A
@@ -216,9 +216,33 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    0100–017f manteve recepção e falhas 1ff nos dois ranks.
    **r106 (056)**. Grade 16×16 por rank, 4e/4f juntos. Todas as
    36.864 leituras internas coincidiram. Nenhuma lane passou.
-   **r107 (057)**. Conferir AL1 e verificar o padrão esperado e o estado
-   do gerador no disparo. Comparar os contadores por lane com padrões
-   controlados conforme docsClean/07 antes de ampliar a grade.
+   **r107 (057)**. Pattern 4 e candidatos lineares codificados conforme
+   AL1. Nenhum ponto passou. d5 = 43/44 e 070062/64 = 007f (hex).
+   **r108 (058)**. 070062/64 retornam 007f desde a escrita. Pulso
+   0ac sem efeito em d0..5. DevInit d4=c9..cb, d5=43..44.
+   **r109 (059)**. AM1 resolvida em 417841d. RDC 1D reserva o bit 7.
+   USB confirmou stage e continue, mas a FT232 não recebeu saída em 65 s.
+   **r110 (059)**. Mesmos hashes, USB OK, nenhuma linha em 65 s.
+   **r111 (059)**. UART recuperada. Mesma imagem de r109. 384 pontos
+   por rank, 55.296 leituras corretas, recepção e falha 1ff em todos.
+   **r112 (060)**. Bordas separadas, 192 pontos por borda e rank.
+   Nenhuma lane passou. Extremos b7/b8 iguais nas duas varreduras em
+   32/36 lanes de R0 e 36/36 de R1.
+   **r113 (061)**. A inversão do padrão esperado da lane 0 trocou
+   as faixas de b7/b8 nos dbytes 0, 2 e 3 dos dois ranks. Dbyte 1
+   inconclusivo perto de 512/512. Sem janela.
+   **r114 (062)**. Na lane 0, padrões constantes sugerem zeros no
+   dbyte 1 e ~75% de uns nos demais. bc varia com o padrão esperado.
+   **r115 (063)**. Com PG e atrasos fixos, após solicitar c9/5a em
+   MR33/34, b7 no dbyte 1 R0 lanes 0–7 passou de 512 para 296 e 256.
+   Ficou em 256 após solicitar 36/a5 e durante R1. Sem leitura dos MRs.
+   **r116 (064)**. MRW 36/a5 nos três pontos. Dbyte 1 lane 0 b7 = 520
+   na primeira amostra e 512 nas outras 63. Sem queda para 256.
+   **r117 (065)**. Dbyte 1 R0 lane 0 b7 caiu para 296 no disparo 8
+   com c9/5a e para 256 no 9. Persistiu após 36/a5 em 16 e 24 e em R1.
+   **r118 (066)**. Solicitar c9/a5 no disparo 8 para isolar a mudança
+   de MR33, mantendo os demais comandos de r117. Depois testar MR34
+   isoladamente. Não aceitar o zero de r114 como treino.
 3. Revisar 1D (`Pattern = 4`/`7`, externo `4e/4f`, interno
    `0x01<d>f10..13`, ponto médio, média com `50/51`) e 2D (dois passes,
    `Pattern = 0`, VREF). Exigir falha sem janela, inclusive em RxEn.

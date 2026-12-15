@@ -1,0 +1,66 @@
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -255,14 +255,27 @@
+ 			  csr_rd(DB_CSR(pb, d, 0, 0x4f)), csr_rd(DB_CSR(pb, d, 0, 0xb5)));
+ 	}
+ 	sticky_clear(pb);
+-	for (x = 0; x < 16 * 24; x++) {
+-		uint16_t outer = 32u + (x / 24u) * 4u;
+-		uint16_t inner = 26u + x % 24u;
+-		uint16_t tap = (outer << 8) | inner;
++	for (x = 0; x < 2 * 16 * 12; x++) {
++		static uint16_t best[4][NLANES];
++		unsigned int edge = x / 192u;
++		uint16_t outer = 32u + ((x / 12u) % 16u) * 4u;
++		uint16_t inner = 26u + 2u * (x % 12u);
++		uint16_t tap = (edge << 15) | (outer << 8) | inner;
+ 
++		if (x % 192u == 0)
++			for (d = 0; d < 4; d++)
++				for (l = 0; l < NLANES; l++) {
++					csr_wr(DB_CSR(pb, d, l, 0x4fu - edge), saved[d][l][3 - edge]);
++					best[d][l] = 0xffffu;
++					for (k = 0; k < 2; k++) {
++						low[d][l][k] = 0xffffu;
++						high[d][l][k] = 0;
++					}
++				}
+ 		for (d = 0; d < 4; d++)
+ 			for (k = 0; k < 2; k++) {
+-				csr_wr(DB_CSR(pb, d, 0xf, 0x4eu + k), outer);
++				if (k == edge)
++					csr_wr(DB_CSR(pb, d, 0xf, 0x4eu + k), outer);
+ 				csr_wr(DB_CSR(pb, d, 0xf, 0x10u + rank + 2*k),
+ 				       rdc_pack_delay(base[d] + inner));
+ 			}
+@@ -289,6 +302,8 @@
+ 
+ 				for (k = 0; k < 2; k++) {
+ 					b[k] = csr_rd(DB_CSR(pb, d, l, 0xb7u + k));
++					if (!k && b[k] < low[d][l][k])
++						best[d][l] = tap;
+ 					if (b[k] < low[d][l][k])
+ 						low[d][l][k] = b[k];
+ 					if (b[k] > high[d][l][k])
+@@ -309,6 +324,12 @@
+ 		log_words(0, LOG_ID_ASSERT, 11, tag, w[0], w[1], w[2], w[3], w[4],
+ 			  w[5], w[6], w[7], w[8], w[9]);
+ 		log_words(0, LOG_ID_ASSERT, 3, tag + 4, tap, elapsed);
++		if (x % 192u == 191u)
++			for (d = 0; d < 4; d++)
++				for (l = 0; l < NLANES; l++)
++					log_words(0, LOG_ID_ASSERT, 7, 0x37cu + rank, (d << 8) | l,
++						  low[d][l][0], high[d][l][0], low[d][l][1],
++						  high[d][l][1], best[d][l]);
+ 		sticky_clear(pb);
+ 		if (rc)
+ 			break;
+@@ -316,8 +337,6 @@
+ 	log_words(0, LOG_ID_ASSERT, 5, 0x37au + rank, checked, bad, passes, idle);
+ 	for (d = 0; d < 4; d++)
+ 		for (l = 0; l < NLANES; l++) {
+-			log_words(0, LOG_ID_ASSERT, 6, 0x37cu + rank, (d << 8) | l,
+-				  low[d][l][0], high[d][l][0], low[d][l][1], high[d][l][1]);
+ 			for (k = 0; k < 2; k++) {
+ 				csr_wr(DB_CSR(pb, d, l, 0x10u + rank + 2*k), saved[d][l][k]);
+ 				csr_wr(DB_CSR(pb, d, l, 0x4eu + k), saved[d][l][2+k]);

@@ -407,7 +407,24 @@ static inline struct eye_pick eye_contour_pick(const struct eye_contour *c,
 	return eye_contour_pick_diamond(c, wd, wv);
 }
 
-/* Pack vref_seed + y_opt into CSR[0x01<d><l>(0x10+r)] ((coarse << 7) | fine). */
+/* 1D RDC at 6400 MT/s, docsClean 417841d: bit 7 is reserved. */
+static inline uint16_t rdc_pack_delay(unsigned int linear)
+{
+	return (uint16_t)(((linear >> 7) << 8) | (linear & 0x7fu));
+}
+
+/* AL1, normal 128-point RDC window. Negative means invalid calibration. */
+static inline int rdc_linear_start(unsigned int k, unsigned int dk, unsigned int d5)
+{
+	if (!d5 || (k < 5 && dk > k * d5))
+		return -1;
+	if (k >= 5)
+		return 0; /* correction >= 320, so start clamps to zero */
+	int center = 0x120 - (int)(((d5 * k - dk) * 64u) / d5);
+
+	return center > 64 ? center - 64 : 0;
+}
+
 static inline uint16_t eye_pack_rx_vref(int vref_seed, int y_opt)
 {
 	int raw = vref_seed + y_opt;

@@ -65,6 +65,15 @@ static void pulse_2f0a0(uint8_t shift)
 	csr_wr(0x2f0a0u, 0);
 }
 
+/* Experiment 058: sample direct PG registers without logging between writes. */
+static uint16_t pg_samples[4][4];
+
+static void sample_pg(unsigned int phase)
+{
+	for (unsigned int i = 0; i < 4; i++)
+		pg_samples[phase][i] = csr_rd(0x70061u + i);
+}
+
 /*
  * Live preconditions before the first RdDQS burst (docsClean/07 @ d9daa53,
  * "Critical hardware preconditions"). Changes from 2cff13d: capture and
@@ -133,17 +142,19 @@ static void rddqs_arm(uint32_t pb, uint8_t ps, uint8_t ratio,
 	/* pattern generator */
 	for (l = 0; l < NLANES; l++)
 		for (off = 0x24; off <= 0x2b; off++)
-			csr_wr(0x70000u | (l << 8) | off, 0x5a3cu);
-	csr_wr(0x7f0d6u, 0x0100u);
-	csr_wr(0x7f0d7u, 0x0100u);
+			csr_wr(0x70000u | (l << 8) | off, rdc ? ((l & 1) ? 0x5ac9u : 0xa536u) : 0x5a3cu);
+	csr_wr(0x7f0d6u, rdc ? 0 : 0x0100u);
+	csr_wr(0x7f0d7u, rdc ? 0 : 0x0100u);
 	if (rdc) {
 		/* Pattern != 0 (RDC, 1D) */
 		csr_wr(0x7f011u, 0x0010u);
 		csr_wr(0x7f060u, 0x0085u);
+		sample_pg(0);
 		csr_wr(0x7f061u, 0xffffu);
 		csr_wr(0x7f063u, 0xffffu);
-		csr_wr(0x7f062u, 0x007fu);
-		csr_wr(0x7f064u, 0x007fu);
+		csr_wr(0x7f062u, 0xffffu);
+		csr_wr(0x7f064u, 0xffffu);
+		sample_pg(1);
 		csr_wr(0x7f065u, 0x01ffu);
 	} else {
 		/* Pattern = 0 (WFF -> RFF, 2D pass 1) */
@@ -156,6 +167,9 @@ static void rddqs_arm(uint32_t pb, uint8_t ps, uint8_t ratio,
 	csr_wr(0x20028u, 1);
 	csr_wr(0x2f0a5u, 1);
 	csr_wr(0x2f077u, 0);
+
+	if (rdc)
+		sample_pg(2);
 
 	/* comparator arming: b5 bit 0 arms b7, then the 5-write sticky clear */
 	for (d = 0; d < 4; d++)
@@ -181,7 +195,7 @@ static void rddqs_set_margin(unsigned int r, uint8_t mh, uint8_t mv)
 		mb_wr8(vr_off[r], mv);
 }
 
-/* Experiment 056: move both outer delays together and scan the inner pair. */
+/* Experiment 063: fixed PHY pattern and delays, alternate DRAM MR33/34. */
 static void commit_inner(void)
 {
 	csr_wr(0x20028u, 1);
@@ -193,88 +207,110 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 		     uint16_t stop, unsigned int rank)
 {
 	static uint16_t saved[4][NLANES][4];
-	static uint16_t low[4][NLANES][2], high[4][NLANES][2];
-	uint32_t bad = 0, checked = 0, passes = 0, idle = 0;
-	uint32_t w[10], polls = 0;
-	unsigned int d, l, x, k, tag = 0x372u + rank;
-	int rc;
+	int base[4];
+	uint16_t pg[8];
+	uint32_t polls = 0;
+	unsigned int d, l, x, k;
+	int rc = 0;
 
+	for (d = 0; d < 4; d++) {
+		uint32_t ac = DB_CSR(0, d, 0, 0xac);
+		uint16_t v = csr_rd(ac), idx, dk, d5;
+		uint16_t before[6], after[6];
+
+		for (k = 0; k < 6; k++)
+			before[k] = csr_rd(DB_CSR(k == 5 ? 0 : pb, d, 0, 0xd0u + k));
+
+		csr_wr(ac, v | 1u);
+		csr_wr(ac, v & ~1u);
+		idx = csr_rd(DB_CSR(pb, d, 0, 0xad));
+		dk = idx < 5 ? csr_rd(DB_CSR(pb, d, 0, 0xd0u + idx)) : 0;
+		d5 = csr_rd(DB_CSR(0, d, 0, 0xd5));
+		for (k = 0; k < 6; k++)
+			after[k] = csr_rd(DB_CSR(k == 5 ? 0 : pb, d, 0, 0xd0u + k));
+		log_words(0, LOG_ID_ASSERT, 8, 0x364u + rank, d,
+			  before[0], before[1], before[2], before[3], before[4], before[5]);
+		log_words(0, LOG_ID_ASSERT, 8, 0x366u + rank, d,
+			  after[0], after[1], after[2], after[3], after[4], after[5]);
+		base[d] = rdc_linear_start(idx, dk, d5);
+		log_words(0, LOG_ID_ASSERT, 6, 0x360u + rank, d, idx, dk, d5, base[d]);
+		if (base[d] < 0)
+			return -1;
+	}
+	log_words(0, LOG_ID_ASSERT, 11, 0x362u + rank, csr_rd(0x70011), csr_rd(0x70060),
+		  csr_rd(0x70061), csr_rd(0x70062), csr_rd(0x70063), csr_rd(0x70064),
+		  csr_rd(0x70065), csr_rd(0x700d6), csr_rd(0x700d7),
+		  ((uint32_t)csr_rd(0x70024) << 16) | csr_rd(0x70124));
 	for (d = 0; d < 4; d++) {
 		for (l = 0; l < NLANES; l++)
 			for (k = 0; k < 2; k++) {
 				saved[d][l][k] = csr_rd(DB_CSR(pb, d, l, 0x10u + rank + 2*k));
 				saved[d][l][2+k] = csr_rd(DB_CSR(pb, d, l, 0x4eu + k));
-				low[d][l][k] = 0xffffu;
-				high[d][l][k] = 0;
 			}
 		log_words(0, LOG_ID_ASSERT, 7, 0x378u + rank, d,
 			  saved[d][0][0], saved[d][0][1], csr_rd(DB_CSR(pb, d, 0, 0x4e)),
 			  csr_rd(DB_CSR(pb, d, 0, 0x4f)), csr_rd(DB_CSR(pb, d, 0, 0xb5)));
 	}
-	sticky_clear(pb);
-	for (x = 0; x < 256; x++) {
-		uint16_t outer = (x >> 4) * 8u;
-		uint16_t inner = (x & 15u) * 8u;
-		uint16_t tap = (outer << 8) | inner;
+	for (k = 0; k < 8; k++)
+		pg[k] = csr_rd(0x70024u + k);
+	for (d = 0; d < 4; d++)
+		for (k = 0; k < 2; k++)
+			csr_wr(DB_CSR(pb, d, 0xf, 0x10u + rank + 2*k),
+			       rdc_pack_delay(base[d] + 36));
+	commit_inner();
+	static const uint8_t ma[] = { 33, 34 };
+	static const uint8_t normal[] = { 0x36, 0xa5 };
+	static const uint8_t mr33_only[] = { 0xc9, 0xa5 };
+	int restore = 0;
 
-		for (d = 0; d < 4; d++)
-			for (k = 0; k < 2; k++) {
-				csr_wr(DB_CSR(pb, d, 0xf, 0x4eu + k), outer);
-				csr_wr(DB_CSR(pb, d, 0xf, 0x10u + rank + 2*k),
-				       (saved[d][0][k] & 0xff80u) | inner);
-			}
-		commit_inner();
+	for (x = 0; x < 32; x++) {
+		unsigned int bad = 0;
+
+		/* r118: complement only MR33 at shot 8, restore at 16 and repeat at 24.
+		 * The short MRW at slot 0 leaves RDC slots 200..217 intact. */
+		if (x && x % 8 == 0) {
+			const uint8_t *op = x == 8 ? mr33_only : normal;
+
+			if (x == 8)
+				restore = 1;
+			rc = acsm_mrw_burst(ps, shift, 3, ma, op, 2, &polls);
+			if (rc)
+				break;
+			if (x == 16)
+				restore = 0;
+		}
+		for (k = 0; k < 8; k++)
+			bad += csr_rd(0x70024u + k) != pg[k];
 		for (d = 0; d < 4; d++)
 			for (l = 0; l < NLANES; l++)
 				for (k = 0; k < 2; k++) {
-					uint16_t v = csr_rd(DB_CSR(pb, d, l, 0x10u + rank + 2*k));
-
-					bad += v != ((saved[d][0][k] & 0xff80u) | inner);
-					checked++;
+					bad += csr_rd(DB_CSR(pb, d, l, 0x10u + rank + 2*k)) !=
+						rdc_pack_delay(base[d] + 36);
+					bad += csr_rd(DB_CSR(pb, d, l, 0x4eu + k)) != saved[d][l][2+k];
 				}
-		uint32_t start = (uint32_t)timer_now();
-		rc = acsm_run_oneshot(ps, 200, stop, rep, shift, &polls);
-		uint32_t elapsed = (uint32_t)timer_now() - start;
-		w[0] = ((uint32_t)tap << 16) | (rc ? 0x8000u : 0) | (polls & 0x7fffu);
-		w[1] = csr_rd(DB_CSR(pb, 0, 0, 0xb7));
-		for (d = 0; d < 4; d++) {
-			uint16_t m = 0;
-			uint16_t received = csr_rd(DB_CSR(pb, d, 0, 0xbc));
-
-			for (l = 0; l < NLANES; l++) {
-				uint16_t b[2];
-
-				for (k = 0; k < 2; k++) {
-					b[k] = csr_rd(DB_CSR(pb, d, l, 0xb7u + k));
-					if (b[k] < low[d][l][k])
-						low[d][l][k] = b[k];
-					if (b[k] > high[d][l][k])
-						high[d][l][k] = b[k];
-				}
-				if (b[0])
-					m |= 1u << l;
-				else if (b[1] && (received & (1u << l)))
-					passes++;
-				else
-					idle++;
-			}
-
-			w[2 + 2 * d] = ((uint32_t)m << 16) | csr_rd(DB_CSR(pb, d, 0, 0xbd));
-			w[3 + 2 * d] = ((uint32_t)csr_rd(DB_CSR(pb, d, 0, 0xb8)) << 16) |
-				       csr_rd(DB_CSR(pb, d, 0, 0xbc));
-		}
-		log_words(0, LOG_ID_ASSERT, 11, tag, w[0], w[1], w[2], w[3], w[4],
-			  w[5], w[6], w[7], w[8], w[9]);
-		log_words(0, LOG_ID_ASSERT, 3, tag + 4, tap, elapsed);
 		sticky_clear(pb);
+		rc = acsm_run_oneshot(ps, 200, stop, rep, shift, &polls);
+		log_words(0, LOG_ID_ASSERT, 6, 0x350u + rank, x, bad, polls,
+			  csr_rd(0x70024u), csr_rd(0x70124u));
 		if (rc)
 			break;
+		for (d = 0; d < 4; d++) {
+			uint32_t beats[NLANES];
+
+			for (l = 0; l < NLANES; l++)
+				beats[l] = ((uint32_t)csr_rd(DB_CSR(pb, d, l, 0xb7)) << 16) |
+					   csr_rd(DB_CSR(pb, d, l, 0xb8));
+			log_words(0, LOG_ID_ASSERT, 11, 0x352u + rank,
+				  (x << 24) | (d << 16) | csr_rd(DB_CSR(pb, d, 0, 0xbc)),
+				  beats[0], beats[1], beats[2], beats[3], beats[4],
+				  beats[5], beats[6], beats[7], beats[8]);
+		}
 	}
-	log_words(0, LOG_ID_ASSERT, 5, 0x37au + rank, checked, bad, passes, idle);
+	if (restore && acsm_mrw_burst(ps, shift, 3, ma, normal, 2, &polls))
+		rc = -1;
+	sticky_clear(pb);
 	for (d = 0; d < 4; d++)
 		for (l = 0; l < NLANES; l++) {
-			log_words(0, LOG_ID_ASSERT, 6, 0x37cu + rank, (d << 8) | l,
-				  low[d][l][0], high[d][l][0], low[d][l][1], high[d][l][1]);
 			for (k = 0; k < 2; k++) {
 				csr_wr(DB_CSR(pb, d, l, 0x10u + rank + 2*k), saved[d][l][k]);
 				csr_wr(DB_CSR(pb, d, l, 0x4eu + k), saved[d][l][2+k]);
@@ -287,7 +323,7 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 		    uint8_t shift, uint16_t rep)
 {
-	const int diagnostic = 1; /* Experiment 056: stop after both ranks. */
+	const int diagnostic = 1; /* Experiment 063: stop after both ranks. */
 	unsigned int r, d, l, pass, x;
 	uint32_t polls = 0;
 
@@ -296,10 +332,12 @@ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 			continue;
 		/* Pattern 4 (RDC): pattern MRs, then the 18-slot burst at entry 200 */
 		{
-			static const uint8_t ma[4] = { 33, 34, 31, 32 };
-			static const uint8_t op[4] = { 0x3c, 0x5a, 0x00, 0x00 };
+			static const uint8_t ma[] = { 20, 33, 34, 31, 32, 46 };
+			uint8_t op[] = { mb_rd8(MB_MR20_A0) & 0x3fu, 0x36, 0xa5, 0xaa, 0xaa, 0 };
 
-			if (acsm_mrw_burst(ps, shift, 3, ma, op, 4, &polls))
+			/* The verified MRW buffer holds at most four commands. */
+			if (acsm_mrw_burst(ps, shift, 3, ma, op, 4, &polls) ||
+			    acsm_mrw_burst(ps, shift, 3, ma + 4, op + 4, 2, &polls))
 				return -1;
 		}
 		if (acsm_load_gen(ps, 200, 18, acsm_rdc_slot, 1u << r))
@@ -374,6 +412,10 @@ enum train_status stage_rddqs(struct train_ctx *c)
 
 	rddqs_arm(pb, ps, ratio, c->cs_a, c->cs_b, 1);
 	pulse_2f0a0(shift);
+	sample_pg(3);
+	for (unsigned int i = 0; i < 4; i++)
+		log_words(0, LOG_ID_ASSERT, 5, 0x368u + i, pg_samples[i][0],
+			  pg_samples[i][1], pg_samples[i][2], pg_samples[i][3]);
 	/*
 	 * Pattern = 0 writes the pattern into the DRAM write FIFO and reads it
 	 * back: no MR31..MR34 writes. The main 8-lane sweep keeps 0x01f001 = 0

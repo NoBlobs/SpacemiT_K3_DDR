@@ -1,0 +1,50 @@
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -195,7 +195,7 @@
+ 		mb_wr8(vr_off[r], mv);
+ }
+ 
+-/* Experiment 061: fixed delays, lane 0 PG inversion and restoration. */
++/* Experiment 062: fixed delays, lane 0 PG constants and restoration. */
+ static void commit_inner(void)
+ {
+ 	csr_wr(0x20028u, 1);
+@@ -258,16 +258,22 @@
+ 			csr_wr(DB_CSR(pb, d, 0xf, 0x10u + rank + 2*k),
+ 			       rdc_pack_delay(base[d] + 36));
+ 	commit_inner();
+-	for (x = 0; x < 24; x++) {
++	for (x = 0; x < 32; x++) {
+ 		unsigned int phase = x / 8;
+-		uint16_t mask = phase == 1 ? 0xffffu : 0;
+ 		unsigned int bad = 0;
+ 
+-		if (x == 8 || x == 16)
+-			for (k = 0; k < 8; k++)
+-				csr_wr(0x70024u + k, pg[k] ^ mask);
+-		for (k = 0; k < 8; k++)
+-			bad += csr_rd(0x70024u + k) != (pg[k] ^ mask);
++		/* Original, all zeros, all ones, restored. */
++		for (k = 0; k < 8; k++) {
++			uint16_t expected = phase == 1 ? 0 : phase == 2 ? 0xffffu : pg[k];
++
++			if (x && x % 8 == 0)
++				csr_wr(0x70024u + k, expected);
++		}
++		for (k = 0; k < 8; k++) {
++			uint16_t expected = phase == 1 ? 0 : phase == 2 ? 0xffffu : pg[k];
++
++			bad += csr_rd(0x70024u + k) != expected;
++		}
+ 		for (d = 0; d < 4; d++)
+ 			for (l = 0; l < NLANES; l++)
+ 				for (k = 0; k < 2; k++) {
+@@ -310,7 +316,7 @@
+ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
+ 		    uint8_t shift, uint16_t rep)
+ {
+-	const int diagnostic = 1; /* Experiment 061: stop after both ranks. */
++	const int diagnostic = 1; /* Experiment 062: stop after both ranks. */
+ 	unsigned int r, d, l, pass, x;
+ 	uint32_t polls = 0;
+ 
