@@ -235,14 +235,32 @@ static inline void acsm_wrlvl_mr18(unsigned int cs, uint8_t op, int closing, uin
 	s[3] = s[7] | (closing ? 0x400u : 0);
 }
 
-/* WrLvl experiment: retain the tracker coarse phase when moving
- * from Part A aa [15:10,5:0] to Part B WCK delay [10:6,5:0].
- * The ratio modulus is applied after sync, before the first shot. */
+/* AN12: convert the tracker before the first lane-0 write. */
+static inline uint16_t wrlvl_delay(uint16_t aa)
+{
+	return ((aa & 0xfc00u) >> 4) | (aa & 0x03ffu);
+}
+
 static inline uint16_t wrlvl_b_seed(uint16_t aa)
 {
-	unsigned int coarse = (aa >> 10) & 0x1fu;
+	return wrlvl_delay(aa) + 0x20u;
+}
 
-	return (uint16_t)((coarse << 6) + (aa & 0x3fu) + 0x20u);
+/* AN12 low-speed MR12 including leading and trailing NOP pairs. */
+static inline void lpca_mr12(unsigned int cs, uint8_t op, uint16_t s[32])
+{
+	uint16_t hi = (cs & 3u) << 14;
+	uint16_t f = ((op >> 1) & 0x40u) | 8u;
+
+	for (unsigned int i = 0; i < 32; i++)
+		s[i] = 0;
+	s[3] = 0x4b00;
+	s[8] = hi | 0x2c58;
+	s[11] = s[19] = (cs & 2u) ? 0x10 : 0;
+	s[12] = (12u << 7) | 12u;
+	s[16] = hi | (f << 7) | f;
+	s[20] = (op & 0x7fu) * 129u;
+	s[27] = 0x5b00;
 }
 
 static inline void acsm_wrlvl_a_slot(unsigned int e, unsigned int cs, uint16_t o[4])

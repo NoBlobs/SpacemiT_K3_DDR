@@ -127,3 +127,9 @@ firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in
 | 108 | [rxen-active](108-rxen-active/readme.md) | done | r161 Inactive aa stayed at 0800. Active RxEn unchanged, no eye. |
 | 109 | [rdc-recheck](109-rdc-recheck/readme.md) | done | r162 No MR33/34 tracking after WrLvl correction. 760/768 pairs matched r156. |
 | 110 | [rxen-direction](110-rxen-direction/readme.md) | done | r163 All eight trackers reversed direction with explicit seeds. Continuous RxEn unchanged. |
+| 111 | [lpca-an12](111-lpca-an12/readme.md) | done | r165 Four low-speed MR12 launches completed. RDC matched r162. |
+| 112 | [rxen-single](112-rxen-single/readme.md) | done | r166 Separate Phase 1 launches. All four units locked in 15 Phase 2 passes. RDC unchanged. |
+| 113 | [rxen-settle](113-rxen-settle/readme.md) | done | r167 All eight PMU0 RxEn values in range. RDC unchanged. |
+| 114 | [rdc-single](114-rdc-single/readme.md) | done | r168 Splitting RDC launches left all 768 pairs unchanged. |
+| 115 | [rdc-trained](115-rdc-trained/readme.md) | done | r169 All RxEn values in range. Pattern 4 minima matched r158. |
+| 116 | [rdc-direct](116-rdc-direct/readme.md) | done | r170 Four direct loads verified. No passing Pattern 4 sample. |

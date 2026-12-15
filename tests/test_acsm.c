@@ -19,6 +19,17 @@ static void check_wrlvl(unsigned int rank)
 		0x800, 0x400, 0, 0x6f00, 0x800, 0x1e80, 0, 0x500, 0};
 	unsigned int i, j;
 
+	uint16_t mr[32], expected[32] = {
+		[3] = 0x4b00, [8] = rank ? 0xac58 : 0x6c58,
+		[11] = rank << 4, [12] = 0x060c, [16] = rank ? 0x8408 : 0x4408,
+		[19] = rank << 4, [20] = 0x13a7, [27] = 0x5b00,
+	};
+	lpca_mr12(1u << rank, 0x27, mr);
+	for (i = 0; i < 32; i++)
+		CHECK(mr[i] == expected[i]);
+	CHECK(wrlvl_delay(0x1c18) == 0x1d8);
+	CHECK(wrlvl_delay(0x1c2a) == 0x1ea);
+
 	/* r158 Part A snapshots. Test the starting phase, not the lock. */
 	CHECK(wrlvl_b_seed(0x2000) == 0x220);
 	CHECK(wrlvl_b_seed(0x1c18) == 0x1f8);

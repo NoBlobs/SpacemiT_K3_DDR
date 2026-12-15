@@ -4,9 +4,9 @@
 # Plano — Treinamento Independente de LPDDR5 (SpacemiT K3)
 
 > **Público-alvo:** agente de IA executor. Siga as fases **na ordem**, sem pular
-> gates, respeitando 100 % da Seção 1. docsClean em `9b95051`. Leia `docsClean/`
+> gates, respeitando 100 % da Seção 1. docsClean em `9df7228`. Leia `docsClean/`
 > sob demanda (cada fase diz o quê). Revisado em 2026-12-15 após o
-> [experimento 110](logsRefs/110-rxen-direction/readme.md). **Próximo teste: `r164` (fase C).**
+> [experimento 116](logsRefs/116-rdc-direct/readme.md). **Próximo teste: r171 (fase C).**
 
 ---
 
@@ -68,7 +68,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
    Compare `lpddr5_{imem,dmem}.bin` do U-Boot com `build/train/train.{imem,dmem}.bin`
    **da mesma árvore de fontes**. Confira que o SPL contém ambas as imagens.
    Em variantes, guarde o diff relativo à base, o fragmento e os hashes do SPL,
-   IMEM e DMEM. Última execução confirmada: **`r163`**. Transferência de `r92` sem confirmação.
+   IMEM e DMEM. Última execução confirmada: **`r170`**. Transferência de `r92` sem confirmação.
 
 ### 1.3 CPU ARCv2/EM (RF16)
 1. `make check && make test` antes de todo build de SPL.
@@ -80,7 +80,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
 
 ### 1.4 Registro
 - Todo run relevante: `build/bench/<ts>-rNN/` → `logsRefs/NNN-<nome>/`
-  (próximo número livre: **`111`**) com `readme.md`, `inputs.sha256` e linha em
+  (próximo número livre: **`117`**) com `readme.md`, `inputs.sha256` e linha em
   `logsRefs/README.md`. Só logs do firmware de DDR em `logsRefs/`; outros logs
   do U-Boot em `U-Boot/logs/`.
 - Perguntas para a docsClean em `docs/questions.md`: só as abertas; as
@@ -350,10 +350,9 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    **r159 (106)**. De -192 a +192 em passos de 32, 212992 pares válidos,
    nenhum ponto sem erros. Gates restaurados. Mínimo global de 469.
    **AN11 (9b95051)**. PMU0 tem 15 passos por unidade na referência.
-   Inativos em 0800. Não impor a contagem à PMU1. AN12 aberta sobre
-   a semente de WrLvl e os MRWs. DevInit 6.2 mantém a captura do cap. 07.
-   **Bancada**. Usar `build/r164.bin` primeiro, após conferir `build/r164.sha256`.
-   A saída padrão do build já é r164. Para cada variante usar o SPL salvo,
+   Inativos em 0800. Não impor a contagem à PMU1.
+   **AN12 (9df7228)**. Conversão inicial e LPCA aplicadas. DevInit 6.2 aguarda AN13.
+   **Bancada**. Usar build/r171.bin após verificar build/r171.sha256,
    fontes e imagens em `build/rNNN-src/` e hashes próprios. Um FDL por teste.
    **r160 (107)**. WrLvl 0200/01d8/01ea/020a nos dois ranks. RxEn
    0421/04a1/0423/0421, A/B 17/14 passos. Sem janela nos 13 offsets.
@@ -363,9 +362,19 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    disparo. Nenhum acompanhamento de MR33/34 após a correção do WrLvl.
    **r163 (110)**. Inversão de sentido nos oito pares com sementes explícitas.
    Após restaurar aa, os 768 pares RDC repetiram r162.
-   **r164 (111)**. Base r162. Fase 1 com 97 disparos individuais sem
-   reescrever aa. Tags 450–453 após 1/16/32/48/64/80/96/97 disparos.
-   Comparar AN11, fase 2 e RDC. Manter fase 3 contínua.
+   **r165 (111)**. Base r162. MR12 lento em quatro unidades, 10 polls.
+   RxEn inalterado e 768 pares iguais a r162. r164 não executado.
+   **r166 (112)**. 97 disparos individuais. Fase 1 a até seis passos da AN11,
+   fase 2 em 15 passos nas quatro unidades. Fase 3 contínua, RDC igual a r165.
+   **r167 (113)**. Fase 3 em 65 disparos individuais. Oito valores RxEn
+   dentro da AN4 na PMU0, dispersão 40/42. RDC idêntico ao r166.
+   **r168 (114)**. Disparos separados no RDC, 768 pares iguais a r167.
+   D1 R0 em 0475, dois passos abaixo da AN4. Dispersão 38/40.
+   **r169 (115)**. RxEn dentro da AN4. Nenhum ponto sem erros em 65536
+   medições. Mínimos iguais a r158.
+   **r170 (116)**. Quatro cargas diretas sem divergência. Sem janela.
+   **r171 (117)**. Separar os cinco MRWs em disparos de quatro slots,
+   mantendo ordem e NOPs. Conferir polls em 471/472 e comparar com r170.
    Não validar treino com padrões constantes.
    Quando houver janela, preservar a subida treinada ao treinar a descida.
 3. Revisar 1D (`Pattern = 4`/`7`, externo `4e/4f`, interno

@@ -253,7 +253,7 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 			detector[d][2] = csr_rd(DB_CSR(pb, d, 0, 0xb9));
 			detector[d][3] = csr_rd(DB_CSR(pb, d, 0, 0xba));
 		}
-		/* r164: compare 97 separate launches with r162 auto-repeat.
+		/* r166: compare 97 separate launches with r165 auto-repeat.
 		 * Leave aa and the counters untouched between launches. */
 		static uint32_t path[8];
 		unsigned int points = 0;
@@ -342,8 +342,24 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 		for (d = 0; d < 4; d++)
 			csr_wr(DB_CSR(pb, d, 0, 0xb5), (required >> d) & 1u);
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 0x0081);
-		if (acsm_run_oneshot(ps, 0, (uint16_t)(n2 - 1u), 0x0040, shift, &polls))
+		/* r167: isolate Phase 3 repeat cadence, as in Phase 1. */
+		static uint32_t settle[6];
+		unsigned int samples = 0;
+
+		if (per_unit) {
+			for (unsigned int j = 1; j <= 65; j++) {
+				if (acsm_run_oneshot(ps, 0, (uint16_t)(n2 - 1u), 0, shift, &polls))
+					goto acsm_fail;
+				if (j == 1 || !(j % 16) || j == 65) {
+					uint32_t db = DB_CSR(pb, 2 * ch, 0, 0xaa);
+
+					settle[samples++] = ((uint32_t)csr_rd(db) << 16) |
+							   csr_rd(db + 0x1000u);
+				}
+			}
+		} else if (acsm_run_oneshot(ps, 0, (uint16_t)(n2 - 1u), 0x0040, shift, &polls)) {
 			goto acsm_fail;
+		}
 		for (d = 0; d < 4; d++) {
 			uint16_t v;
 
@@ -369,6 +385,9 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 			log_words(0, LOG_ID_ASSERT, 11, 0x3e6u, (unit << 16) | d,
 				  rx[d][0], rx[d][1], rx[d][2], rx[d][3], rx[d][4],
 				  rx[d][5], rx[d][6], rx[d][7], rx[d][8]);
+		if (samples == 6)
+			log_words(0, LOG_ID_ASSERT, 7, 0x454u + unit, settle[0], settle[1],
+				  settle[2], settle[3], settle[4], settle[5]);
 		if (points == 8)
 			log_words(0, LOG_ID_ASSERT, 9, 0x450u + unit, path[0], path[1],
 				  path[2], path[3], path[4], path[5], path[6], path[7]);

@@ -1,0 +1,162 @@
+--- a/src/train/acsm.h
++++ b/src/train/acsm.h
+@@ -235,14 +235,32 @@
+ 	s[3] = s[7] | (closing ? 0x400u : 0);
+ }
+ 
+-/* WrLvl experiment: retain the tracker coarse phase when moving
+- * from Part A aa [15:10,5:0] to Part B WCK delay [10:6,5:0].
+- * The ratio modulus is applied after sync, before the first shot. */
++/* AN12: convert the tracker before the first lane-0 write. */
++static inline uint16_t wrlvl_delay(uint16_t aa)
++{
++	return ((aa & 0xfc00u) >> 4) | (aa & 0x03ffu);
++}
++
+ static inline uint16_t wrlvl_b_seed(uint16_t aa)
+ {
+-	unsigned int coarse = (aa >> 10) & 0x1fu;
++	return wrlvl_delay(aa) + 0x20u;
++}
++
++/* AN12 low-speed MR12 including leading and trailing NOP pairs. */
++static inline void lpca_mr12(unsigned int cs, uint8_t op, uint16_t s[32])
++{
++	uint16_t hi = (cs & 3u) << 14;
++	uint16_t f = ((op >> 1) & 0x40u) | 8u;
+ 
+-	return (uint16_t)((coarse << 6) + (aa & 0x3fu) + 0x20u);
++	for (unsigned int i = 0; i < 32; i++)
++		s[i] = 0;
++	s[3] = 0x4b00;
++	s[8] = hi | 0x2c58;
++	s[11] = s[19] = (cs & 2u) ? 0x10 : 0;
++	s[12] = (12u << 7) | 12u;
++	s[16] = hi | (f << 7) | f;
++	s[20] = (op & 0x7fu) * 129u;
++	s[27] = 0x5b00;
+ }
+ 
+ static inline void acsm_wrlvl_a_slot(unsigned int e, unsigned int cs, uint16_t o[4])
+--- a/src/train/wrlvl.c
++++ b/src/train/wrlvl.c
+@@ -230,7 +230,7 @@
+ 			goto acsm_fail;
+ 		for (d = d0; d < d1; d++) {
+ 			pa[d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
+-			csr_wr(DB_CSR(pb, d, 0, 0x2au + r), pa[d]);
++			csr_wr(DB_CSR(pb, d, 0, 0x2au + r), wrlvl_delay(pa[d]));
+ 		}
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0xa7), 0);
+ 
+--- a/src/train/lpca.c
++++ b/src/train/lpca.c
+@@ -6,6 +6,7 @@
+  */
+ #include <stdint.h>
+ #include "common/msgblk.h"
++#include "common/log.h"
+ #include "hal/mmio.h"
+ #include "hal/timer.h"
+ #include "train/acsm.h"
+@@ -15,6 +16,59 @@
+ #define DB_CSR(pb, d, l, xx) \
+ 	(0x10000u | (pb) | ((uint32_t)(d) << 12) | ((uint32_t)(l) << 8) | (xx))
+ 
++static void select_ca(unsigned int a, unsigned int b, unsigned int mask, uint8_t shift)
++{
++	csr_wr(0x20072u, a);
++	csr_wr(0x20073u, b);
++	csr_wr(0x2007eu, 0);
++	csr_wr(0x2007au, mask);
++	csr_wr(0x2f0a0u, 1);
++	acsm_delay_dfi_clks(32, shift);
++	csr_wr(0x2f0a0u, 0);
++}
++
++static int slow_mr12(struct train_ctx *c, uint8_t ps, uint8_t shift)
++{
++	uint16_t words[32];
++	uint16_t route = csr_rd(0x2002au + ps), burst = csr_rd(0x20041u + ps);
++	int rc = 0;
++
++	csr_wr(0x2007eu, 0);
++	csr_wr(0x2007au, 0xff);
++	csr_wr(0x20042u, 0x100u | clk_mult(c->freq, 4));
++	csr_wr(0x20044u, 6);
++	csr_wr(0x2002au + ps, 1);
++	csr_wr(0x20041u + ps, 0);
++	timer_delay_us(11);
++	for (unsigned int unit = 0; unit < 4 && !rc; unit++) {
++		unsigned int ch = unit & 1u, rank = unit >> 1, cs = 1u << rank;
++		uint8_t op = mb_rd8((ch ? MB_MR12_B0 : MB_MR12_A0) + rank);
++		uint32_t polls = 0;
++
++		if (!((ch ? c->cs_b : c->cs_a) & cs))
++			continue;
++		select_ca(ch ? 0 : c->cs_a, ch ? c->cs_b : 0, ch ? 0xf : 0xf0, shift);
++		lpca_mr12(cs, op, words);
++		for (unsigned int i = 0; i < 32; i++)
++			wr16(ACSM_SRAM_ARC + 2 * i, words[i]);
++		for (unsigned int i = 0; i < 32; i++)
++			if (rd16(ACSM_SRAM_ARC + 2 * i) != words[i])
++				rc = -1;
++		if (!rc)
++			rc = acsm_run_oneshot(ps, 0, 7, 0, shift, &polls);
++		log_words(0, LOG_ID_ASSERT, 7, 0x460u, unit, op, rc, polls,
++			  csr_rd(0x20042u), csr_rd(0x20044u));
++	}
++	csr_wr(0x2007au, 0xff);
++	csr_wr(0x20042u, 0);
++	csr_wr(0x20044u, 0);
++	timer_delay_us(11);
++	csr_wr(0x2002au + ps, route);
++	csr_wr(0x20041u + ps, burst);
++	select_ca(c->cs_a, c->cs_b, 0, shift);
++	return rc;
++}
++
+ enum train_status stage_lpca(struct train_ctx *c)
+ {
+ 	static const uint16_t vref_ca_off[4] = {
+@@ -35,13 +89,19 @@
+ 	csr_wr(0x31090u, csr_rd(0x31090u));
+ 	csr_wr(0x30f01u, csr_rd(0x30f01u));
+ 
++	int slow = c->freq == 6400 && MB_GET(DfiFreqRatio) == 4 &&
++		   !MB_GET(Quickboot) && !(MB_GET(MsgMisc) & 0x88u);
++
++	if (slow && slow_mr12(c, ps, shift))
++		return TRAIN_FAIL;
++
+ 	/* Propagate MR12 CA VREF unless suppressed by MsgMisc[7] */
+ 	for (r = 0; r < 2; r++) {
+ 		uint8_t mr12_a = mb_rd8(MB_MR12_A0 + r);
+ 		uint8_t mr12_b = mb_rd8(MB_MR12_B0 + r);
+ 
+ 		if (c->cs_a & (1u << r)) {
+-			if (!(MB_GET(MsgMisc) & 0x80u)) {
++			if (!slow && !(MB_GET(MsgMisc) & 0x80u)) {
+ 				static const uint8_t ma12 = 12;
+ 
+ 				if (acsm_mrw_burst(ps, shift, 1u << r, &ma12, &mr12_a, 1, &polls))
+--- a/tests/test_acsm.c
++++ b/tests/test_acsm.c
+@@ -19,6 +19,17 @@
+ 		0x800, 0x400, 0, 0x6f00, 0x800, 0x1e80, 0, 0x500, 0};
+ 	unsigned int i, j;
+ 
++	uint16_t mr[32], expected[32] = {
++		[3] = 0x4b00, [8] = rank ? 0xac58 : 0x6c58,
++		[11] = rank << 4, [12] = 0x060c, [16] = rank ? 0x8408 : 0x4408,
++		[19] = rank << 4, [20] = 0x13a7, [27] = 0x5b00,
++	};
++	lpca_mr12(1u << rank, 0x27, mr);
++	for (i = 0; i < 32; i++)
++		CHECK(mr[i] == expected[i]);
++	CHECK(wrlvl_delay(0x1c18) == 0x1d8);
++	CHECK(wrlvl_delay(0x1c2a) == 0x1ea);
++
+ 	/* r158 Part A snapshots. Test the starting phase, not the lock. */
+ 	CHECK(wrlvl_b_seed(0x2000) == 0x220);
+ 	CHECK(wrlvl_b_seed(0x1c18) == 0x1f8);

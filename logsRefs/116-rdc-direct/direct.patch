@@ -1,0 +1,49 @@
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -560,6 +560,32 @@
+ 	return failed != 0;
+ }
+ 
++/* r170: test direct SRAM access in the live RDC routing state. */
++static int rdc_load_direct(uint8_t ps, unsigned int start, unsigned int count,
++			   void (*gen)(unsigned int, unsigned int, uint16_t *),
++			   unsigned int cs)
++{
++	unsigned int bad = 0;
++	uint16_t words[4];
++
++	for (unsigned int pass = 0; pass < 2; pass++) {
++		for (unsigned int i = 0; i < count; i++) {
++			uint32_t addr = ACSM_SRAM_ARC + 8u * (start + i);
++
++			gen(i, cs, words);
++			for (unsigned int k = 0; k < 4; k++) {
++				if (!pass)
++					wr16(addr + 2u * k, words[k]);
++				else
++					bad += rd16(addr + 2u * k) != words[k];
++			}
++		}
++	}
++	log_words(0, LOG_ID_ASSERT, 7, 0x470u, cs, start, bad,
++		  csr_rd(0x2002au), csr_rd(0x20041u + ps), csr_rd(0x20037u));
++	return bad != 0;
++}
++
+ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
+ 		    uint8_t shift, uint16_t rep)
+ {
+@@ -573,11 +599,11 @@
+ 		/* AN2: no leading NOP, no MR46, one launch per rank. */
+ 		csr_wr(0x20022u + ps, 0);
+ 		csr_wr(0x20023u + ps, 0);
+-		if (acsm_load_gen(ps, 0, 20, diagnostic ? acsm_rdc_ones_slot :
++		if (rdc_load_direct(ps, 0, 20, diagnostic ? acsm_rdc_ones_slot :
+ 				  acsm_rdc_mrw_slot, 1u << r) ||
+ 		    acsm_run_oneshot(ps, 0, 19, 0, shift, &polls))
+ 			return -1;
+-		if (acsm_load_gen(ps, 200, 18, acsm_rdc_slot, 1u << r))
++		if (rdc_load_direct(ps, 200, 18, acsm_rdc_slot, 1u << r))
+ 			return -1;
+ 		if (diagnostic) {
+ 			if (cmp_probe(pb, ps, shift, rep, 217, r))

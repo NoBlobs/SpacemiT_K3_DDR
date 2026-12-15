@@ -1,0 +1,39 @@
+--- a/src/train/rxen.c
++++ b/src/train/rxen.c
+@@ -253,8 +253,25 @@
+ 			detector[d][2] = csr_rd(DB_CSR(pb, d, 0, 0xb9));
+ 			detector[d][3] = csr_rd(DB_CSR(pb, d, 0, 0xba));
+ 		}
+-		if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0x0060, shift, &polls))
++		/* r166: compare 97 separate launches with r165 auto-repeat.
++		 * Leave aa and the counters untouched between launches. */
++		static uint32_t path[8];
++		unsigned int points = 0;
++
++		if (per_unit) {
++			for (unsigned int j = 1; j <= 97; j++) {
++				if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0, shift, &polls))
++					goto acsm_fail;
++				if (j == 1 || !(j % 16) || j == 97) {
++					uint32_t db = DB_CSR(pb, 2 * ch, 0, 0xaa);
++
++					path[points++] = ((uint32_t)csr_rd(db) << 16) |
++							 csr_rd(db + 0x1000u);
++				}
++			}
++		} else if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0x0060, shift, &polls)) {
+ 			goto acsm_fail;
++		}
+ 		for (d = 0; d < 4; d++)
+ 			p1[d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
+ 		for (d = 0; d < 4; d++)
+@@ -352,6 +369,9 @@
+ 			log_words(0, LOG_ID_ASSERT, 11, 0x3e6u, (unit << 16) | d,
+ 				  rx[d][0], rx[d][1], rx[d][2], rx[d][3], rx[d][4],
+ 				  rx[d][5], rx[d][6], rx[d][7], rx[d][8]);
++		if (points == 8)
++			log_words(0, LOG_ID_ASSERT, 9, 0x450u + unit, path[0], path[1],
++				  path[2], path[3], path[4], path[5], path[6], path[7]);
+ 		/* One-based first completion pass, zero if never completed. */
+ 		for (d = 0; d < 4; d++) {
+ 			unsigned int first = 0, incomplete = 0;

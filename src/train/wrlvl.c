@@ -230,7 +230,7 @@ enum train_status stage_wrlvl(struct train_ctx *c)
 			goto acsm_fail;
 		for (d = d0; d < d1; d++) {
 			pa[d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
-			csr_wr(DB_CSR(pb, d, 0, 0x2au + r), pa[d]);
+			csr_wr(DB_CSR(pb, d, 0, 0x2au + r), wrlvl_delay(pa[d]));
 		}
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xa7), 0);
 

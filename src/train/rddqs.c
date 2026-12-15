@@ -36,7 +36,7 @@ static int delay_base[4];
 
 /* Lanes 0..7 use the main sweep; lane 8 (DBI) needs the MR46 = 0x04 pass */
 #define NMAIN	8u
-#define STOP_AFTER_RDC 1 /* r159 diagnostic */
+#define STOP_AFTER_RDC 1 /* r169 diagnostic */
 
 static void sticky_clear_init(uint32_t pb)
 {
@@ -401,7 +401,16 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 		log_rdc_counts(pb, 0x358u + rank, x);
 		sticky_clear(pb);
 		log_rdc_counts(pb, 0x35au + rank, x);
-		rc = acsm_run_oneshot(ps, 200, stop, rep, shift, &polls);
+		/* r168: retain one counter window across separate RDC launches. */
+		polls = 0;
+		for (unsigned int shot = 0; shot <= rep; shot++) {
+			uint32_t elapsed = 0;
+
+			rc = acsm_run_oneshot(ps, 200, stop, 0, shift, &elapsed);
+			polls += elapsed;
+			if (rc)
+				break;
+		}
 		log_words(0, LOG_ID_ASSERT, 5, 0x350u + rank, x, bad, polls, rep);
 		if (rc)
 			break;
@@ -443,7 +452,7 @@ static int scan_edge(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 	static uint16_t seed[4][NMAIN], best_v[4][NMAIN], best_t[4][NMAIN];
 	static uint8_t width[4][NMAIN];
 	static uint16_t first[4][NMAIN], center[4][NMAIN];
-	static const int offsets[] = { 0 };
+	static const int offsets[] = { -8, 0, 8, 16 };
 	unsigned int vr = 0x4eu + pass, tr = 0x10u + rank + 2u * pass;
 	unsigned int d, l, x, v, failed = 0;
 	uint32_t polls;
@@ -551,75 +560,56 @@ static int scan_edge(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 	return failed != 0;
 }
 
-/* r159: change only the active rank gate, never retain a probe result. */
-static int gate_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
-		      unsigned int rank)
+/* r170: test direct SRAM access in the live RDC routing state. */
+static int rdc_load_direct(uint8_t ps, unsigned int start, unsigned int count,
+			   void (*gen)(unsigned int, unsigned int, uint16_t *),
+			   unsigned int cs)
 {
-	static uint16_t taps[4][NLANES][2];
-	uint16_t gate[4];
-	unsigned int d, l, pass, step, reg = 0x20u + rank;
-	int rc = 0;
+	unsigned int bad = 0;
+	uint16_t words[4];
 
-	for (d = 0; d < 4; d++) {
-		gate[d] = csr_rd(DB_CSR(pb, d, 0, reg));
-		for (l = 0; l < NLANES; l++)
-			for (pass = 0; pass < 2; pass++)
-				taps[d][l][pass] = csr_rd(DB_CSR(pb, d, l, 0x10u + rank + 2 * pass));
-	}
-	for (step = 0; step <= 12 && !rc; step++) {
-		int delta = ((int)step - 6) * 32;
+	for (unsigned int pass = 0; pass < 2; pass++) {
+		for (unsigned int i = 0; i < count; i++) {
+			uint32_t addr = ACSM_SRAM_ARC + 8u * (start + i);
 
-		for (d = 0; d < 4; d++) {
-			int candidate = gate[d] + delta;
-
-			if (candidate < 0 || candidate > 0xfff) {
-				rc = -1;
-				break;
+			gen(i, cs, words);
+			for (unsigned int k = 0; k < 4; k++) {
+				if (!pass)
+					wr16(addr + 2u * k, words[k]);
+				else
+					bad += rd16(addr + 2u * k) != words[k];
 			}
-			csr_wr(DB_CSR(pb, d, 0, reg), candidate);
 		}
-		commit_inner();
-		for (d = 0; d < 4; d++)
-			if (csr_rd(DB_CSR(pb, d, 0, reg)) != gate[d] + delta)
-				rc = -1;
-		log_words(0, LOG_ID_ASSERT, 4, 0x430u + rank, step, delta, rc);
-		for (pass = 0; pass < 2 && !rc; pass++)
-			if (scan_edge(pb, ps, shift, rep, rank, pass) < 0)
-				rc = -1;
-		for (d = 0; d < 4; d++)
-			for (l = 0; l < NLANES; l++)
-				for (pass = 0; pass < 2; pass++)
-					csr_wr(DB_CSR(pb, d, l, 0x10u + rank + 2 * pass),
-					       taps[d][l][pass]);
 	}
-	for (d = 0; d < 4; d++)
-		csr_wr(DB_CSR(pb, d, 0, reg), gate[d]);
-	commit_inner();
-	for (d = 0; d < 4; d++)
-		if (csr_rd(DB_CSR(pb, d, 0, reg)) != gate[d])
-			rc = -1;
-	log_words(0, LOG_ID_ASSERT, 3, 0x432u + rank, step, rc);
-	return rc;
+	log_words(0, LOG_ID_ASSERT, 7, 0x470u, cs, start, bad,
+		  csr_rd(0x2002au), csr_rd(0x20041u + ps), csr_rd(0x20037u));
+	return bad != 0;
 }
 
 static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 		    uint8_t shift, uint16_t rep)
 {
-	const int diagnostic = 1; /* Set only for the constant-pattern control. */
+	const int diagnostic = 0; /* Set only for the constant-pattern control. */
 	unsigned int r;
-	uint32_t polls = 0;
 
 	for (r = 0; r < 2; r++) {
 		if (!(c->cs_a & (1u << r)) && !(c->cs_b & (1u << r)))
 			continue;
-		/* AN2: no leading NOP, no MR46, one launch per rank. */
+		/* r171: vary MRW launch spacing, retaining the AN2 payload. */
 		csr_wr(0x20022u + ps, 0);
 		csr_wr(0x20023u + ps, 0);
-		if (acsm_load_gen(ps, 0, 20, diagnostic ? acsm_rdc_ones_slot :
-				  acsm_rdc_mrw_slot, 1u << r) ||
-		    acsm_run_oneshot(ps, 0, 19, 0, shift, &polls))
+		if (rdc_load_direct(ps, 0, 20, diagnostic ? acsm_rdc_ones_slot :
+				    acsm_rdc_mrw_slot, 1u << r))
 			return -1;
-		if (acsm_load_gen(ps, 200, 18, acsm_rdc_slot, 1u << r))
+		uint32_t waits[5];
+
+		for (unsigned int i = 0; i < 5; i++) {
+			if (acsm_run_oneshot(ps, 4 * i, 4 * i + 3, 0, shift, &waits[i]))
+				return -1;
+		}
+		log_words(0, LOG_ID_ASSERT, 6, 0x471u + r, waits[0], waits[1],
+			  waits[2], waits[3], waits[4]);
+		if (rdc_load_direct(ps, 200, 18, acsm_rdc_slot, 1u << r))
 			return -1;
 		if (diagnostic) {
 			if (cmp_probe(pb, ps, shift, rep, 217, r))
@@ -627,8 +617,12 @@ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 			continue;
 		}
 
-		if (measure_bases(pb, r, delay_base) || gate_probe(pb, ps, shift, rep, r))
+		if (measure_bases(pb, r, delay_base))
 			return -1;
+		/* Collect missing-lane masks on both edges even if rising fails. */
+		for (unsigned int pass = 0; pass < 2; pass++)
+			if (scan_edge(pb, ps, shift, rep, r, pass) < 0)
+				return -1;
 	}
 	return -1; /* Diagnostic only. */
 }
