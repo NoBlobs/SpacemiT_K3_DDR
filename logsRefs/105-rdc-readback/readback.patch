@@ -1,0 +1,68 @@
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -442,6 +442,7 @@
+ 	static struct eye_row rows[4][NMAIN];
+ 	static uint16_t seed[4][NMAIN], best_v[4][NMAIN], best_t[4][NMAIN];
+ 	static uint8_t width[4][NMAIN];
++	static uint16_t first[4][NMAIN], center[4][NMAIN];
+ 	static const int offsets[] = { -8, 0, 8, 16 };
+ 	unsigned int vr = 0x4eu + pass, tr = 0x10u + rank + 2u * pass;
+ 	unsigned int d, l, x, v, failed = 0;
+@@ -456,7 +457,8 @@
+ 		}
+ 	for (v = 0; v < sizeof(offsets) / sizeof(offsets[0]); v++) {
+ 		uint16_t min_err[4] = { 0xffff, 0xffff, 0xffff, 0xffff };
+-		unsigned int invalid = 0;
++		unsigned int invalid = 0, bad_v = 0, bad_t = 0;
++		uint32_t tap_change = 0, vref_change = 0;
+ 
+ 		for (d = 0; d < 4; d++)
+ 			for (l = 0; l < NMAIN; l++) {
+@@ -468,6 +470,9 @@
+ 				eye_row_clear(&rows[d][l]);
+ 			}
+ 		settle_vref();
++		for (d = 0; d < 4; d++)
++			for (l = 0; l < NMAIN; l++)
++				bad_v += csr_rd(DB_CSR(pb, d, l, vr)) != seed[d][l] + offsets[v];
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 1), 0);
+ 		for (d = 0; d < 4; d++)
+ 			csr_wr(DB_CSR(pb, d, 0xf, tr), rdc_pack_delay(delay_base[d]));
+@@ -476,6 +481,10 @@
+ 			csr_wr(DB_CSR(pb, d, 0xf, 0xb5), edge_mask(pass));
+ 		sticky_clear(pb);
+ 		for (x = 0; x < EYE_MAX_DELAY; x++) {
++			for (d = 0; d < 4; d++)
++				for (l = 0; l < NMAIN; l++)
++					bad_t += csr_rd(DB_CSR(pb, d, l, tr)) !=
++						 rdc_pack_delay(delay_base[d] + x);
+ 			if (acsm_run_oneshot(ps, 200, 217, rep, shift, &polls))
+ 				return -1;
+ 			if (x + 1 < EYE_MAX_DELAY)
+@@ -491,6 +500,16 @@
+ 						invalid++;
+ 						continue;
+ 					}
++					if (!x)
++						first[d][l] = err;
++					else if (err != first[d][l])
++						tap_change |= 1u << (d * NMAIN + l);
++					if (x == 64) {
++						if (!v)
++							center[d][l] = err;
++						else if (err != center[d][l])
++							vref_change |= 1u << (d * NMAIN + l);
++					}
+ 					if (err < min_err[d])
+ 						min_err[d] = err;
+ 					if (!err)
+@@ -498,6 +517,9 @@
+ 				}
+ 			sticky_clear(pb);
+ 		}
++		log_words(0, LOG_ID_ASSERT, 6, 0x428u + rank * 2 + pass, v,
++			  bad_v, bad_t, tap_change, vref_change);
++		invalid += bad_v + bad_t;
+ 		log_words(0, LOG_ID_ASSERT, 7, 0x420u + rank * 2 + pass, v,
+ 			  invalid, min_err[0], min_err[1], min_err[2], min_err[3]);
+ 		for (d = 0; d < 4; d++)

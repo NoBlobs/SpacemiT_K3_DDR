@@ -1,0 +1,52 @@
+--- a/src/train/acsm.h
++++ b/src/train/acsm.h
+@@ -235,6 +235,16 @@
+ 	s[3] = s[7] | (closing ? 0x400u : 0);
+ }
+ 
++/* WrLvl experiment: retain the tracker coarse phase when moving
++ * from Part A aa [15:10,5:0] to Part B WCK delay [10:6,5:0].
++ * The ratio modulus is applied after sync, before the first shot. */
++static inline uint16_t wrlvl_b_seed(uint16_t aa)
++{
++	unsigned int coarse = (aa >> 10) & 0x1fu;
++
++	return (uint16_t)((coarse << 6) + (aa & 0x3fu) + 0x20u);
++}
++
+ static inline void acsm_wrlvl_a_slot(unsigned int e, unsigned int cs, uint16_t o[4])
+ {
+ 	static const uint16_t s3[ACSM_WRLVL_A_SLOTS] = {
+--- a/src/train/wrlvl.c
++++ b/src/train/wrlvl.c
+@@ -236,7 +236,7 @@
+ 
+ 		/* Part B setup */
+ 		for (d = d0; d < d1; d++) {
+-			x[d] = (uint16_t)(pa[d] + 0x20u);
++			x[d] = wrlvl_b_seed(pa[d]);
+ 			csr_wr(DB_CSR(pb, d, 0xf, 0x2au + r), x[d]);
+ 		}
+ 		wl_pulse(0x20079u);
+--- a/tests/test_acsm.c
++++ b/tests/test_acsm.c
+@@ -19,6 +19,19 @@
+ 		0x800, 0x400, 0, 0x6f00, 0x800, 0x1e80, 0, 0x500, 0};
+ 	unsigned int i, j;
+ 
++	/* r158 Part A snapshots. Test the starting phase, not the lock. */
++	CHECK(wrlvl_b_seed(0x2000) == 0x220);
++	CHECK(wrlvl_b_seed(0x1c18) == 0x1f8);
++	CHECK(wrlvl_b_seed(0x1c1a) == 0x1fa);
++	CHECK(wrlvl_b_seed(0x1c2a) == 0x20a);
++	CHECK(wrlvl_b_seed(0x200a) == 0x22a);
++	for (i = 0; i < 0x800; i++) {
++		uint16_t aa = ((i / 64) << 10) | (i % 64);
++
++		CHECK(wrlvl_b_seed(aa) % 256 == (i + 32) % 256);
++		CHECK(wrlvl_b_seed(aa) % 128 == (i + 32) % 128);
++	}
++
+ 	for (i = 0; i < 5; i++)
+ 		a[markers[i]][3] |= rank << 4;
+ 	for (i = 0; i < 376; i += 2)

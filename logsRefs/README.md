@@ -119,3 +119,11 @@ firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in
 | 100 | [rxen-a3](100-rxen-a3/readme.md) | done | r152 Entry a3 during RxEn left commits and RDC unchanged. |
 | 101 | [rxen-0f](101-rxen-0f/readme.md) | done | r153 Entry 0f during RxEn left commits and RDC unchanged. |
 | 102 | [rxen-both](102-rxen-both/readme.md) | done | r154 Entry a3 and 0f together during RxEn matched r151–r153. |
+| 103 | [rdc-edges](103-rdc-edges/readme.md) | done | r156 Both edges counted 1024 beats without tracking MR33/34. |
+| 104 | [rdc-grid](104-rdc-grid/readme.md) | done | r157 No zero-error sample in 65536 valid Pattern 4 measurements. |
+| 105 | [rdc-readback](105-rdc-readback/readme.md) | done | r158 All delay and Vref readbacks matched. No passing lanes. |
+| 106 | [rdc-gate](106-rdc-gate/readme.md) | done | r159 No passing point across 13 relative RxEn offsets per rank. |
+| 107 | [wrlvl-seed](107-wrlvl-seed/readme.md) | done | r160 WrLvl matched both ranks. RxEn spread 128 steps, no RDC window. |
+| 108 | [rxen-active](108-rxen-active/readme.md) | done | r161 Inactive aa stayed at 0800. Active RxEn unchanged, no eye. |
+| 109 | [rdc-recheck](109-rdc-recheck/readme.md) | done | r162 No MR33/34 tracking after WrLvl correction. 760/768 pairs matched r156. |
+| 110 | [rxen-direction](110-rxen-direction/readme.md) | done | r163 All eight trackers reversed direction with explicit seeds. Continuous RxEn unchanged. |

@@ -1,0 +1,122 @@
+--- a/src/train/main.c
++++ b/src/train/main.c
+@@ -101,9 +101,6 @@
+ int main(void)
+ {
+ 	struct train_ctx ctx = { 0 };
+-	uint16_t initial_0f[4], saved_0f[4];
+-	uint16_t initial_a3[4], saved_a3[4];
+-	int have_initial = 0;
+ 	uint32_t boot[3] = { FW_ID_TRAIN, TRAIN_VERSION, 0 };
+ 	unsigned int i;
+ 	uint32_t incomplete = 0;
+@@ -137,7 +134,7 @@
+ 		if (!(ctx.seq & (1u << stages[i].bit)))
+ 			continue;
+ 		mbox_major(MAJOR_STAGE_BASE + stages[i].bit);
+-		/* Experiment 100: receiver state before each early stage. */
++		/* Experiment 099: receiver state before each early stage. */
+ 		if (stages[i].bit <= 3 || stages[i].bit == 12) {
+ 			for (unsigned int d = 0; d < 4; d++) {
+ 				uint32_t db = 0x10000u | (d << 12);
+@@ -147,40 +144,7 @@
+ 					  csr_rd(db), csr_rd(db + 0x57));
+ 			}
+ 		}
+-		/* Diagnostic only: reuse the entry values of CSRs a3 and 0f during RxEn. */
+-		if (stages[i].bit == 0) {
+-			for (unsigned int d = 0; d < 4; d++) {
+-				initial_0f[d] = csr_rd(0x1000fu + (d << 12));
+-				initial_a3[d] = csr_rd(0x100a3u + (d << 12));
+-			}
+-			have_initial = 1;
+-		}
+-		int probe = have_initial && stages[i].bit == 2 && !MB_GET(Quickboot);
+-		if (probe) {
+-			for (unsigned int d = 0; d < 4; d++) {
+-				uint32_t addr = 0x1000fu + (d << 12);
+-
+-				saved_0f[d] = csr_rd(addr);
+-				csr_wr(addr, initial_0f[d]);
+-				addr = 0x100a3u + (d << 12);
+-				saved_a3[d] = csr_rd(addr);
+-				csr_wr(addr, initial_a3[d]);
+-			}
+-		}
+ 		st = stages[i].run(&ctx);
+-		if (probe) {
+-			for (unsigned int d = 0; d < 4; d++) {
+-				uint32_t addr = 0x1000fu + (d << 12);
+-
+-				csr_wr(addr, saved_0f[d]);
+-				if (csr_rd(addr) != saved_0f[d])
+-					st = TRAIN_FAIL;
+-				addr = 0x100a3u + (d << 12);
+-				csr_wr(addr, saved_a3[d]);
+-				if (csr_rd(addr) != saved_a3[d])
+-					st = TRAIN_FAIL;
+-			}
+-		}
+ 		log_words(0, LOG_ID_STAGE, 2, stages[i].bit, st);
+ 		if (st == TRAIN_FAIL)
+ 			fw_fatal();
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -21,7 +21,12 @@
+ /* Kept in .bss (~2.3 KiB) to stay well off the ARC stack. */
+ static struct eye_contour rddqs_eye[NLANES];
+ 
+-/* RX VREF DAC + comparator arm: bit 0 arms b7; bit 14 is not set on K3 */
++/* AN2: packed delay bit 7 is always clear at 6400 MT/s. */
++static uint16_t edge_mask(unsigned int pass)
++{
++	return pass ? 0x1401u : 0x2801u;
++}
++
+ #define RDDQS_B5(v4)	((uint16_t)(((v4) << 10) | 0x0001u))
+ /* Lanes 0..7 use the main sweep; lane 8 (DBI) needs the MR46 = 0x04 pass */
+ #define NMAIN	8u
+@@ -173,7 +178,7 @@
+ 
+ 	/* comparator arming: b5 bit 0 arms b7, then the 5-write sticky clear */
+ 	for (d = 0; d < 4; d++)
+-		csr_wr(DB_CSR(pb, d, 0xf, 0xb5), RDDQS_B5(5u));
++		csr_wr(DB_CSR(pb, d, 0xf, 0xb5), edge_mask(0));
+ 	sticky_clear_init(pb);
+ }
+ 
+@@ -354,10 +359,11 @@
+ 			csr_wr(0x7f065u, 0x1ff);
+ 			csr_wr(0x7f060u, 0x85);
+ 		}
++		/* Compare each reference on rising then falling beats. */
++		pulse_2f0a0(shift);
++		for (d = 0; d < 4; d++)
++			csr_wr(DB_CSR(pb, d, 0xf, 0xb5), edge_mask(x & 1u));
+ 		if (x % 4 == 0) {
+-			pulse_2f0a0(shift);
+-			for (d = 0; d < 4; d++)
+-				csr_wr(DB_CSR(pb, d, 0xf, 0xb5), 1);
+ 			csr_wr(0x20022u + ps, 200);
+ 			csr_wr(0x20023u + ps, stop);
+ 		}
+--- a/src/train/rxen.c
++++ b/src/train/rxen.c
+@@ -89,7 +89,7 @@
+ 		return 0;
+ 	log_words(0, LOG_ID_ASSERT, 5, 0x3e1u, n, bad, csr_rd(0x2002au + ps),
+ 		  csr_rd(0x20041u + ps));
+-	return acsm_load_gen(ps, 0, n, gen, arg);
++	return 1; /* AN10: never switch access modes on a mismatch. */
+ }
+ 
+ static void rxen_channels(unsigned int a, unsigned int b, unsigned int mask, uint8_t shift)
+@@ -131,7 +131,7 @@
+ /*
+  * RxEn mode 0 (MR20_A0[1:0] != 0, the K3 path), docsClean/07 e56f1e7
+  * "complete register sequence", with the slot-0 bursts of phases 1 and 2.
+- * Direct writes fall back to experiment 020 on readback mismatch.
++ * Abort before launch if direct SRAM readback fails.
+  */
+ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps,
+ 				    uint8_t shift)

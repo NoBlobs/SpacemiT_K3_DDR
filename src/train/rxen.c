@@ -54,12 +54,17 @@ static uint16_t aa_fine_step(uint16_t aa)
 	return (n & 0x03c0u) ? (uint16_t)(aa - 0x20u + 0x0400u) : n;
 }
 
-static void aa_step_all(uint32_t pb)
+static void aa_step_active(uint32_t pb, unsigned int mask)
 {
 	unsigned int d;
 
-	for (d = 0; d < 4; d++)
-		csr_wr(DB_CSR(pb, d, 0, 0xaa), aa_fine_step(csr_rd(DB_CSR(pb, d, 0, 0xaa))));
+	/* AN11: leave inactive trackers at their broadcast seed. */
+	for (d = 0; d < 4; d++) {
+		uint32_t addr = DB_CSR(pb, d, 0, 0xaa);
+
+		if (mask & (1u << d))
+			csr_wr(addr, aa_fine_step(csr_rd(addr)));
+	}
 }
 
 static void rxen_tmp_slot(unsigned int e, unsigned int shadows, uint16_t o[4])
@@ -89,7 +94,7 @@ static unsigned int rxen_load_mrw(uint8_t ps, unsigned int n,
 		return 0;
 	log_words(0, LOG_ID_ASSERT, 5, 0x3e1u, n, bad, csr_rd(0x2002au + ps),
 		  csr_rd(0x20041u + ps));
-	return acsm_load_gen(ps, 0, n, gen, arg);
+	return 1; /* AN10: never switch access modes on a mismatch. */
 }
 
 static void rxen_channels(unsigned int a, unsigned int b, unsigned int mask, uint8_t shift)
@@ -131,7 +136,7 @@ static void rxen_teardown(uint32_t pb, uint8_t ps, uint8_t shift)
 /*
  * RxEn mode 0 (MR20_A0[1:0] != 0, the K3 path), docsClean/07 e56f1e7
  * "complete register sequence", with the slot-0 bursts of phases 1 and 2.
- * Direct writes fall back to experiment 020 on readback mismatch.
+ * Abort before launch if direct SRAM readback fails.
  */
 static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps,
 				    uint8_t shift)
@@ -248,14 +253,31 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 			detector[d][2] = csr_rd(DB_CSR(pb, d, 0, 0xb9));
 			detector[d][3] = csr_rd(DB_CSR(pb, d, 0, 0xba));
 		}
-		if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0x0060, shift, &polls))
+		/* r164: compare 97 separate launches with r162 auto-repeat.
+		 * Leave aa and the counters untouched between launches. */
+		static uint32_t path[8];
+		unsigned int points = 0;
+
+		if (per_unit) {
+			for (unsigned int j = 1; j <= 97; j++) {
+				if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0, shift, &polls))
+					goto acsm_fail;
+				if (j == 1 || !(j % 16) || j == 97) {
+					uint32_t db = DB_CSR(pb, 2 * ch, 0, 0xaa);
+
+					path[points++] = ((uint32_t)csr_rd(db) << 16) |
+							 csr_rd(db + 0x1000u);
+				}
+			}
+		} else if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0x0060, shift, &polls)) {
 			goto acsm_fail;
+		}
 		for (d = 0; d < 4; d++)
 			p1[d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
 		for (d = 0; d < 4; d++)
 			sync_counts[0][d] = ((uint32_t)csr_rd(DB_CSR(pb, d, 0, 0xb7)) << 16) |
 					      csr_rd(DB_CSR(pb, d, 0, 0xb8));
-		aa_step_all(pb);
+		aa_step_active(pb, required);
 		for (d = 0; d < 4; d++)
 			sync_aa[2][d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
 		if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0, shift, &polls))
@@ -310,11 +332,12 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 
 		/* 6. phase 3: offset, fine settle, commit */
 		for (d = 0; d < 4; d++)
-			csr_wr(DB_CSR(pb, d, 0, 0xaa), (uint16_t)(p2[d] + 0x800u));
+			if (required & (1u << d))
+				csr_wr(DB_CSR(pb, d, 0, 0xaa), (uint16_t)(p2[d] + 0x800u));
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb3), 0);
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb4), 0);
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb0), 0);
-		aa_step_all(pb);
+		aa_step_active(pb, required);
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb5), 0);
 		for (d = 0; d < 4; d++)
 			csr_wr(DB_CSR(pb, d, 0, 0xb5), (required >> d) & 1u);
@@ -346,6 +369,9 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 			log_words(0, LOG_ID_ASSERT, 11, 0x3e6u, (unit << 16) | d,
 				  rx[d][0], rx[d][1], rx[d][2], rx[d][3], rx[d][4],
 				  rx[d][5], rx[d][6], rx[d][7], rx[d][8]);
+		if (points == 8)
+			log_words(0, LOG_ID_ASSERT, 9, 0x450u + unit, path[0], path[1],
+				  path[2], path[3], path[4], path[5], path[6], path[7]);
 		/* One-based first completion pass, zero if never completed. */
 		for (d = 0; d < 4; d++) {
 			unsigned int first = 0, incomplete = 0;

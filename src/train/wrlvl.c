@@ -236,7 +236,7 @@ enum train_status stage_wrlvl(struct train_ctx *c)
 
 		/* Part B setup */
 		for (d = d0; d < d1; d++) {
-			x[d] = (uint16_t)(pa[d] + 0x20u);
+			x[d] = wrlvl_b_seed(pa[d]);
 			csr_wr(DB_CSR(pb, d, 0xf, 0x2au + r), x[d]);
 		}
 		wl_pulse(0x20079u);

@@ -235,6 +235,16 @@ static inline void acsm_wrlvl_mr18(unsigned int cs, uint8_t op, int closing, uin
 	s[3] = s[7] | (closing ? 0x400u : 0);
 }
 
+/* WrLvl experiment: retain the tracker coarse phase when moving
+ * from Part A aa [15:10,5:0] to Part B WCK delay [10:6,5:0].
+ * The ratio modulus is applied after sync, before the first shot. */
+static inline uint16_t wrlvl_b_seed(uint16_t aa)
+{
+	unsigned int coarse = (aa >> 10) & 0x1fu;
+
+	return (uint16_t)((coarse << 6) + (aa & 0x3fu) + 0x20u);
+}
+
 static inline void acsm_wrlvl_a_slot(unsigned int e, unsigned int cs, uint16_t o[4])
 {
 	static const uint16_t s3[ACSM_WRLVL_A_SLOTS] = {

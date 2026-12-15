@@ -1,0 +1,42 @@
+--- a/src/train/rxen.c
++++ b/src/train/rxen.c
+@@ -253,6 +253,39 @@
+ 			detector[d][2] = csr_rd(DB_CSR(pb, d, 0, 0xb9));
+ 			detector[d][3] = csr_rd(DB_CSR(pb, d, 0, 0xba));
+ 		}
++		/* r163: single-burst detector direction over two UI. Keep
++		 * inactive trackers untouched and repeat point zero for drift. */
++		if (per_unit) {
++			static uint32_t samples[17][2];
++			unsigned int first = 2 * ch;
++
++			for (unsigned int j = 0; j < 17; j++) {
++				unsigned int tap = (j % 16) * 8;
++				uint16_t seed = sync_aa[1][first] + ((tap >> 6) << 10) + (tap & 63);
++
++				for (d = first; d < first + 2; d++) {
++					uint32_t addr = DB_CSR(pb, d, 0, 0xaa);
++
++					csr_wr(addr, seed);
++					samples[j][d - first] = (uint32_t)csr_rd(addr) << 16;
++				}
++				if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0, shift, &polls))
++					goto acsm_fail;
++				for (d = first; d < first + 2; d++)
++					samples[j][d - first] |= csr_rd(DB_CSR(pb, d, 0, 0xaa));
++			}
++			for (d = first; d < first + 2; d++) {
++				uint32_t addr = DB_CSR(pb, d, 0, 0xaa);
++
++				csr_wr(addr, sync_aa[1][d]);
++				if (csr_rd(addr) != sync_aa[1][d])
++					goto acsm_fail;
++			}
++			rxen_sticky_clear(pb);
++			for (unsigned int j = 0; j < 17; j++)
++				log_words(0, LOG_ID_ASSERT, 4, 0x440u + unit, j,
++					  samples[j][0], samples[j][1]);
++		}
+ 		if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0x0060, shift, &polls))
+ 			goto acsm_fail;
+ 		for (d = 0; d < 4; d++)

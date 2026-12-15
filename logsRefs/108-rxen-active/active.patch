@@ -1,0 +1,47 @@
+--- a/src/train/rxen.c
++++ b/src/train/rxen.c
+@@ -54,12 +54,17 @@
+ 	return (n & 0x03c0u) ? (uint16_t)(aa - 0x20u + 0x0400u) : n;
+ }
+ 
+-static void aa_step_all(uint32_t pb)
++static void aa_step_active(uint32_t pb, unsigned int mask)
+ {
+ 	unsigned int d;
+ 
+-	for (d = 0; d < 4; d++)
+-		csr_wr(DB_CSR(pb, d, 0, 0xaa), aa_fine_step(csr_rd(DB_CSR(pb, d, 0, 0xaa))));
++	/* AN11: leave inactive trackers at their broadcast seed. */
++	for (d = 0; d < 4; d++) {
++		uint32_t addr = DB_CSR(pb, d, 0, 0xaa);
++
++		if (mask & (1u << d))
++			csr_wr(addr, aa_fine_step(csr_rd(addr)));
++	}
+ }
+ 
+ static void rxen_tmp_slot(unsigned int e, unsigned int shadows, uint16_t o[4])
+@@ -255,7 +260,7 @@
+ 		for (d = 0; d < 4; d++)
+ 			sync_counts[0][d] = ((uint32_t)csr_rd(DB_CSR(pb, d, 0, 0xb7)) << 16) |
+ 					      csr_rd(DB_CSR(pb, d, 0, 0xb8));
+-		aa_step_all(pb);
++		aa_step_active(pb, required);
+ 		for (d = 0; d < 4; d++)
+ 			sync_aa[2][d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
+ 		if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0, shift, &polls))
+@@ -310,11 +315,12 @@
+ 
+ 		/* 6. phase 3: offset, fine settle, commit */
+ 		for (d = 0; d < 4; d++)
+-			csr_wr(DB_CSR(pb, d, 0, 0xaa), (uint16_t)(p2[d] + 0x800u));
++			if (required & (1u << d))
++				csr_wr(DB_CSR(pb, d, 0, 0xaa), (uint16_t)(p2[d] + 0x800u));
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb3), 0);
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb4), 0);
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb0), 0);
+-		aa_step_all(pb);
++		aa_step_active(pb, required);
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb5), 0);
+ 		for (d = 0; d < 4; d++)
+ 			csr_wr(DB_CSR(pb, d, 0, 0xb5), (required >> d) & 1u);

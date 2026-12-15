@@ -1,0 +1,104 @@
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -36,7 +36,7 @@
+ 
+ /* Lanes 0..7 use the main sweep; lane 8 (DBI) needs the MR46 = 0x04 pass */
+ #define NMAIN	8u
+-#define STOP_AFTER_RDC 1 /* r157 diagnostic */
++#define STOP_AFTER_RDC 1 /* r159 diagnostic */
+ 
+ static void sticky_clear_init(uint32_t pb)
+ {
+@@ -443,7 +443,7 @@
+ 	static uint16_t seed[4][NMAIN], best_v[4][NMAIN], best_t[4][NMAIN];
+ 	static uint8_t width[4][NMAIN];
+ 	static uint16_t first[4][NMAIN], center[4][NMAIN];
+-	static const int offsets[] = { -8, 0, 8, 16 };
++	static const int offsets[] = { 0 };
+ 	unsigned int vr = 0x4eu + pass, tr = 0x10u + rank + 2u * pass;
+ 	unsigned int d, l, x, v, failed = 0;
+ 	uint32_t polls;
+@@ -551,11 +551,62 @@
+ 	return failed != 0;
+ }
+ 
++/* r159: change only the active rank gate, never retain a probe result. */
++static int gate_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
++		      unsigned int rank)
++{
++	static uint16_t taps[4][NLANES][2];
++	uint16_t gate[4];
++	unsigned int d, l, pass, step, reg = 0x20u + rank;
++	int rc = 0;
++
++	for (d = 0; d < 4; d++) {
++		gate[d] = csr_rd(DB_CSR(pb, d, 0, reg));
++		for (l = 0; l < NLANES; l++)
++			for (pass = 0; pass < 2; pass++)
++				taps[d][l][pass] = csr_rd(DB_CSR(pb, d, l, 0x10u + rank + 2 * pass));
++	}
++	for (step = 0; step <= 12 && !rc; step++) {
++		int delta = ((int)step - 6) * 32;
++
++		for (d = 0; d < 4; d++) {
++			int candidate = gate[d] + delta;
++
++			if (candidate < 0 || candidate > 0xfff) {
++				rc = -1;
++				break;
++			}
++			csr_wr(DB_CSR(pb, d, 0, reg), candidate);
++		}
++		commit_inner();
++		for (d = 0; d < 4; d++)
++			if (csr_rd(DB_CSR(pb, d, 0, reg)) != gate[d] + delta)
++				rc = -1;
++		log_words(0, LOG_ID_ASSERT, 4, 0x430u + rank, step, delta, rc);
++		for (pass = 0; pass < 2 && !rc; pass++)
++			if (scan_edge(pb, ps, shift, rep, rank, pass) < 0)
++				rc = -1;
++		for (d = 0; d < 4; d++)
++			for (l = 0; l < NLANES; l++)
++				for (pass = 0; pass < 2; pass++)
++					csr_wr(DB_CSR(pb, d, l, 0x10u + rank + 2 * pass),
++					       taps[d][l][pass]);
++	}
++	for (d = 0; d < 4; d++)
++		csr_wr(DB_CSR(pb, d, 0, reg), gate[d]);
++	commit_inner();
++	for (d = 0; d < 4; d++)
++		if (csr_rd(DB_CSR(pb, d, 0, reg)) != gate[d])
++			rc = -1;
++	log_words(0, LOG_ID_ASSERT, 3, 0x432u + rank, step, rc);
++	return rc;
++}
++
+ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
+ 		    uint8_t shift, uint16_t rep)
+ {
+ 	const int diagnostic = 0; /* Set only for the constant-pattern control. */
+-	unsigned int r, pass, failed = 0;
++	unsigned int r;
+ 	uint32_t polls = 0;
+ 
+ 	for (r = 0; r < 2; r++) {
+@@ -576,17 +627,10 @@
+ 			continue;
+ 		}
+ 
+-		if (measure_bases(pb, r, delay_base))
++		if (measure_bases(pb, r, delay_base) || gate_probe(pb, ps, shift, rep, r))
+ 			return -1;
+-		for (pass = 0; pass < 2; pass++) {
+-			int result = scan_edge(pb, ps, shift, rep, r, pass);
+-
+-			if (result < 0)
+-				return -1;
+-			failed |= result;
+-		}
+ 	}
+-	return diagnostic || failed ? -1 : 0;
++	return -1; /* Diagnostic only. */
+ }
+ 
+ enum train_status stage_rddqs(struct train_ctx *c)

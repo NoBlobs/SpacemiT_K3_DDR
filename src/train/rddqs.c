@@ -21,10 +21,22 @@
 /* Kept in .bss (~2.3 KiB) to stay well off the ARC stack. */
 static struct eye_contour rddqs_eye[NLANES];
 
-/* RX VREF DAC + comparator arm: bit 0 arms b7; bit 14 is not set on K3 */
-#define RDDQS_B5(v4)	((uint16_t)(((v4) << 10) | 0x0001u))
+/* AN2: packed delay bit 7 is always clear at 6400 MT/s. */
+static uint16_t edge_mask(unsigned int pass)
+{
+	return pass ? 0x1401u : 0x2801u;
+}
+
+static void settle_vref(void)
+{
+	timer_delay_ticks(3u * RTC_TICKS_PER_US / 10u);
+}
+
+static int delay_base[4];
+
 /* Lanes 0..7 use the main sweep; lane 8 (DBI) needs the MR46 = 0x04 pass */
 #define NMAIN	8u
+#define STOP_AFTER_RDC 1 /* r159 diagnostic */
 
 static void sticky_clear_init(uint32_t pb)
 {
@@ -173,7 +185,7 @@ static void rddqs_arm(uint32_t pb, uint8_t ps, uint8_t ratio,
 
 	/* comparator arming: b5 bit 0 arms b7, then the 5-write sticky clear */
 	for (d = 0; d < 4; d++)
-		csr_wr(DB_CSR(pb, d, 0xf, 0xb5), RDDQS_B5(5u));
+		csr_wr(DB_CSR(pb, d, 0xf, 0xb5), edge_mask(0));
 	sticky_clear_init(pb);
 }
 
@@ -265,17 +277,9 @@ static void log_rxen_boundary(uint32_t pb, unsigned int tag, unsigned int shot)
 	}
 }
 
-static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
-		     uint16_t stop, unsigned int rank)
+static int measure_bases(uint32_t pb, unsigned int rank, int *base)
 {
-	static uint16_t saved[4][NLANES][4];
-	static uint16_t saved_b5[4][NLANES];
-	static uint16_t pg[NLANES][8];
-	int base[4];
-	unsigned int cs = 1u << rank;
-	uint32_t polls = 0;
-	unsigned int d, l, x, k;
-	int rc = 0;
+	unsigned int d, k;
 
 	for (d = 0; d < 4; d++) {
 		uint32_t ac = DB_CSR(0, d, 0, 0xac);
@@ -301,6 +305,23 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 		if (base[d] < 0)
 			return -1;
 	}
+	return 0;
+}
+
+static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
+		     uint16_t stop, unsigned int rank)
+{
+	static uint16_t saved[4][NLANES][4];
+	static uint16_t saved_b5[4][NLANES];
+	static uint16_t pg[NLANES][8];
+	int base[4];
+	unsigned int cs = 1u << rank;
+	uint32_t polls = 0;
+	unsigned int d, l, x, k;
+	int rc = 0;
+
+	if (measure_bases(pb, rank, base))
+		return -1;
 	log_words(0, LOG_ID_ASSERT, 11, 0x362u + rank, csr_rd(0x70011), csr_rd(0x70060),
 		  csr_rd(0x70061), csr_rd(0x70062), csr_rd(0x70063), csr_rd(0x70064),
 		  csr_rd(0x70065), csr_rd(0x700d6), csr_rd(0x700d7),
@@ -354,10 +375,11 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 			csr_wr(0x7f065u, 0x1ff);
 			csr_wr(0x7f060u, 0x85);
 		}
+		/* Compare each reference on rising then falling beats. */
+		pulse_2f0a0(shift);
+		for (d = 0; d < 4; d++)
+			csr_wr(DB_CSR(pb, d, 0xf, 0xb5), edge_mask(x & 1u));
 		if (x % 4 == 0) {
-			pulse_2f0a0(shift);
-			for (d = 0; d < 4; d++)
-				csr_wr(DB_CSR(pb, d, 0xf, 0xb5), 1);
 			csr_wr(0x20022u + ps, 200);
 			csr_wr(0x20023u + ps, stop);
 		}
@@ -412,11 +434,179 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 	return rc;
 }
 
+/* AN2: scan all dbytes in parallel. The diagnostic grid is relative to
+ * the board Vref seeds. A flat all-pass row cannot establish an eye. */
+static int scan_edge(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
+		     unsigned int rank, unsigned int pass)
+{
+	static struct eye_row rows[4][NMAIN];
+	static uint16_t seed[4][NMAIN], best_v[4][NMAIN], best_t[4][NMAIN];
+	static uint8_t width[4][NMAIN];
+	static uint16_t first[4][NMAIN], center[4][NMAIN];
+	static const int offsets[] = { 0 };
+	unsigned int vr = 0x4eu + pass, tr = 0x10u + rank + 2u * pass;
+	unsigned int d, l, x, v, failed = 0;
+	uint32_t polls;
+
+	for (d = 0; d < 4; d++)
+		for (l = 0; l < NMAIN; l++) {
+			seed[d][l] = csr_rd(DB_CSR(pb, d, l, vr));
+			best_v[d][l] = seed[d][l];
+			best_t[d][l] = csr_rd(DB_CSR(pb, d, l, tr));
+			width[d][l] = 0;
+		}
+	for (v = 0; v < sizeof(offsets) / sizeof(offsets[0]); v++) {
+		uint16_t min_err[4] = { 0xffff, 0xffff, 0xffff, 0xffff };
+		unsigned int invalid = 0, bad_v = 0, bad_t = 0;
+		uint32_t tap_change = 0, vref_change = 0;
+
+		for (d = 0; d < 4; d++)
+			for (l = 0; l < NMAIN; l++) {
+				int dac = seed[d][l] + offsets[v];
+
+				if (dac < 0 || dac > 127)
+					return -1;
+				csr_wr(DB_CSR(pb, d, l, vr), dac);
+				eye_row_clear(&rows[d][l]);
+			}
+		settle_vref();
+		for (d = 0; d < 4; d++)
+			for (l = 0; l < NMAIN; l++)
+				bad_v += csr_rd(DB_CSR(pb, d, l, vr)) != seed[d][l] + offsets[v];
+		csr_wr(DB_CSR(pb, 0xf, 0, 1), 0);
+		for (d = 0; d < 4; d++)
+			csr_wr(DB_CSR(pb, d, 0xf, tr), rdc_pack_delay(delay_base[d]));
+		pulse_2f0a0(shift);
+		for (d = 0; d < 4; d++)
+			csr_wr(DB_CSR(pb, d, 0xf, 0xb5), edge_mask(pass));
+		sticky_clear(pb);
+		for (x = 0; x < EYE_MAX_DELAY; x++) {
+			for (d = 0; d < 4; d++)
+				for (l = 0; l < NMAIN; l++)
+					bad_t += csr_rd(DB_CSR(pb, d, l, tr)) !=
+						 rdc_pack_delay(delay_base[d] + x);
+			if (acsm_run_oneshot(ps, 200, 217, rep, shift, &polls))
+				return -1;
+			if (x + 1 < EYE_MAX_DELAY)
+				for (d = 0; d < 4; d++)
+					csr_wr(DB_CSR(pb, d, 0xf, tr),
+					       rdc_pack_delay(delay_base[d] + x + 1));
+			for (d = 0; d < 4; d++)
+				for (l = 0; l < NMAIN; l++) {
+					uint16_t err = csr_rd(DB_CSR(pb, d, l, 0xb7));
+					uint16_t ok = csr_rd(DB_CSR(pb, d, l, 0xb8));
+
+					if (err + ok != (rep + 1u) * 64u) {
+						invalid++;
+						continue;
+					}
+					if (!x)
+						first[d][l] = err;
+					else if (err != first[d][l])
+						tap_change |= 1u << (d * NMAIN + l);
+					if (x == 64) {
+						if (!v)
+							center[d][l] = err;
+						else if (err != center[d][l])
+							vref_change |= 1u << (d * NMAIN + l);
+					}
+					if (err < min_err[d])
+						min_err[d] = err;
+					if (!err)
+						eye_row_set(&rows[d][l], x);
+				}
+			sticky_clear(pb);
+		}
+		log_words(0, LOG_ID_ASSERT, 6, 0x428u + rank * 2 + pass, v,
+			  bad_v, bad_t, tap_change, vref_change);
+		invalid += bad_v + bad_t;
+		log_words(0, LOG_ID_ASSERT, 7, 0x420u + rank * 2 + pass, v,
+			  invalid, min_err[0], min_err[1], min_err[2], min_err[3]);
+		for (d = 0; d < 4; d++)
+			for (l = 0; l < NMAIN; l++) {
+				struct eye_win w = eye_longest_run(&rows[d][l], EYE_MAX_DELAY);
+				int n = w.right - w.left + 1;
+
+				if (!invalid && n >= 3 && n < EYE_MAX_DELAY && n > width[d][l]) {
+					width[d][l] = n;
+					best_t[d][l] = rdc_pack_delay(delay_base[d] + eye_win_center(w));
+					best_v[d][l] = seed[d][l] + offsets[v];
+				}
+			}
+	}
+	for (d = 0; d < 4; d++) {
+		unsigned int missing = 0;
+
+		for (l = 0; l < NMAIN; l++) {
+			if (!width[d][l])
+				missing |= 1u << l;
+			csr_wr(DB_CSR(pb, d, l, vr), best_v[d][l]);
+			csr_wr(DB_CSR(pb, d, l, tr), best_t[d][l]);
+		}
+		log_words(0, LOG_ID_ASSERT, 4, 0x424u + rank * 2 + pass, d, missing,
+			  csr_rd(DB_CSR(pb, d, 0, 0xb5)));
+		failed |= missing;
+	}
+	settle_vref();
+	return failed != 0;
+}
+
+/* r159: change only the active rank gate, never retain a probe result. */
+static int gate_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
+		      unsigned int rank)
+{
+	static uint16_t taps[4][NLANES][2];
+	uint16_t gate[4];
+	unsigned int d, l, pass, step, reg = 0x20u + rank;
+	int rc = 0;
+
+	for (d = 0; d < 4; d++) {
+		gate[d] = csr_rd(DB_CSR(pb, d, 0, reg));
+		for (l = 0; l < NLANES; l++)
+			for (pass = 0; pass < 2; pass++)
+				taps[d][l][pass] = csr_rd(DB_CSR(pb, d, l, 0x10u + rank + 2 * pass));
+	}
+	for (step = 0; step <= 12 && !rc; step++) {
+		int delta = ((int)step - 6) * 32;
+
+		for (d = 0; d < 4; d++) {
+			int candidate = gate[d] + delta;
+
+			if (candidate < 0 || candidate > 0xfff) {
+				rc = -1;
+				break;
+			}
+			csr_wr(DB_CSR(pb, d, 0, reg), candidate);
+		}
+		commit_inner();
+		for (d = 0; d < 4; d++)
+			if (csr_rd(DB_CSR(pb, d, 0, reg)) != gate[d] + delta)
+				rc = -1;
+		log_words(0, LOG_ID_ASSERT, 4, 0x430u + rank, step, delta, rc);
+		for (pass = 0; pass < 2 && !rc; pass++)
+			if (scan_edge(pb, ps, shift, rep, rank, pass) < 0)
+				rc = -1;
+		for (d = 0; d < 4; d++)
+			for (l = 0; l < NLANES; l++)
+				for (pass = 0; pass < 2; pass++)
+					csr_wr(DB_CSR(pb, d, l, 0x10u + rank + 2 * pass),
+					       taps[d][l][pass]);
+	}
+	for (d = 0; d < 4; d++)
+		csr_wr(DB_CSR(pb, d, 0, reg), gate[d]);
+	commit_inner();
+	for (d = 0; d < 4; d++)
+		if (csr_rd(DB_CSR(pb, d, 0, reg)) != gate[d])
+			rc = -1;
+	log_words(0, LOG_ID_ASSERT, 3, 0x432u + rank, step, rc);
+	return rc;
+}
+
 static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 		    uint8_t shift, uint16_t rep)
 {
-	const int diagnostic = 1; /* Experiment 080: stop after both ranks. */
-	unsigned int r, d, l, pass, x;
+	const int diagnostic = 1; /* Set only for the constant-pattern control. */
+	unsigned int r;
 	uint32_t polls = 0;
 
 	for (r = 0; r < 2; r++) {
@@ -437,45 +627,10 @@ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 			continue;
 		}
 
-		for (pass = 0; pass < 2; pass++) {
-			uint8_t reg = pass ? 0x4fu : 0x4eu;
-
-			for (d = 0; d < 4; d++) {
-				struct eye_row rows[NLANES];
-
-				for (l = 0; l < NLANES; l++)
-					eye_row_clear(&rows[l]);
-				for (x = 0; x < 64; x++) {
-					uint16_t tap = (uint16_t)(x * 2u);
-
-					csr_wr(DB_CSR(pb, d, 0xf, reg), tap);
-					if (acsm_run_oneshot(ps, 200, 217, rep, shift, &polls))
-						return -1;
-					{
-						uint16_t err = b7_fail_mask(pb, d, NMAIN);
-
-						for (l = 0; l < NMAIN; l++) {
-							if (!(err & (1u << l)))
-								eye_row_set(&rows[l], x);
-						}
-					}
-					sticky_clear(pb);
-				}
-				for (l = 0; l < NMAIN; l++) {
-					struct eye_win w = eye_longest_run(&rows[l], 64);
-
-					if (w.left <= w.right) {
-						uint16_t mid = (uint16_t)(eye_win_center(w) * 2);
-						uint16_t seed = csr_rd(DB_CSR(pb, d, l, pass ? 0x51u : 0x50u));
-
-						csr_wr(DB_CSR(pb, d, l, reg),
-						       (uint16_t)((mid + seed) >> 1));
-					}
-				}
-			}
-		}
+		if (measure_bases(pb, r, delay_base) || gate_probe(pb, ps, shift, rep, r))
+			return -1;
 	}
-	return diagnostic ? -1 : 0;
+	return -1; /* Diagnostic only. */
 }
 
 enum train_status stage_rddqs(struct train_ctx *c)
@@ -513,15 +668,16 @@ enum train_status stage_rddqs(struct train_ctx *c)
 	csr_wr(DB_CSR(pb, 0xf, 0, 0x01), 0);
 
 	/* 1D pass */
-	if (rddqs_1d(c, pb, ps, shift, rep))
+	if (rddqs_1d(c, pb, ps, shift, rep) || STOP_AFTER_RDC)
 		return TRAIN_FAIL;
 
 	/* 2D passes (even 0x4e then odd 0x4f) */
 	if (!MB_GET(Disable2D)) {
+		rddqs_arm(pb, ps, ratio, c->cs_a, c->cs_b, 0);
 		for (r = 0; r < 2; r++) {
 			if (!(c->cs_a & (1u << r)) && !(c->cs_b & (1u << r)))
 				continue;
-			if (acsm_load_burst_p0(ps, 1u << r))
+			if (measure_bases(pb, r, delay_base) || acsm_load_burst_p0(ps, 1u << r))
 				return TRAIN_FAIL;
 
 			for (pass = 0; pass < 2; pass++) {
@@ -536,26 +692,32 @@ enum train_status stage_rddqs(struct train_ctx *c)
 				}
 
 				for (d = 0; d < 4; d++) {
-					uint16_t vref_seed = csr_rd(DB_CSR(pb, d, 0, 0x10u + r));
+					unsigned int tr = 0x10u + r + 2u * pass;
+					uint16_t vref_seed = csr_rd(DB_CSR(pb, d, 0, reg));
 
 					for (l = 0; l < NLANES; l++)
 						rddqs_eye[l].nrows = 64;
 
 					for (v = 0; v < 64; v++) {
 						struct eye_row erow[NLANES];
-						uint16_t v4 = (uint16_t)(v >> 2);
 
-						csr_wr(DB_CSR(pb, d, 0xf, 0xb5),
-						       RDDQS_B5(v4));
+						csr_wr(DB_CSR(pb, d, 0xf, reg), v * 2u);
+						settle_vref();
+						csr_wr(DB_CSR(pb, 0xf, 0, 1), 0);
+						csr_wr(DB_CSR(pb, d, 0xf, tr), rdc_pack_delay(delay_base[d]));
+						pulse_2f0a0(shift);
+						csr_wr(DB_CSR(pb, d, 0xf, 0xb5), edge_mask(pass));
+						sticky_clear(pb);
 						for (l = 0; l < NLANES; l++)
 							eye_row_clear(&erow[l]);
 
-						for (x = 0; x < 64; x++) {
-							csr_wr(DB_CSR(pb, d, 0xf, reg),
-							       (uint16_t)(x * 2u));
+						for (x = 0; x < EYE_MAX_DELAY; x++) {
 							if (acsm_run_oneshot(ps, 200, 219, rep,
 									     shift, &polls))
 								return TRAIN_FAIL;
+							if (x + 1 < EYE_MAX_DELAY)
+								csr_wr(DB_CSR(pb, d, 0xf, tr),
+								       rdc_pack_delay(delay_base[d] + x + 1));
 							{
 								uint16_t err = b7_fail_mask(pb, d, NMAIN);
 
@@ -567,14 +729,8 @@ enum train_status stage_rddqs(struct train_ctx *c)
 							sticky_clear(pb);
 						}
 						for (l = 0; l < NMAIN; l++) {
-							struct eye_win w = eye_contour_row(&erow[l], 64);
+							struct eye_win w = eye_contour_row(&erow[l], EYE_MAX_DELAY);
 
-							if (w.left <= w.right) {
-								w.left = (int16_t)(w.left * 2);
-								w.right = (int16_t)(w.right * 2 + 1);
-								if (w.right > 127)
-									w.right = 127;
-							}
 							rddqs_eye[l].row[v] = w;
 						}
 					}
@@ -595,14 +751,10 @@ enum train_status stage_rddqs(struct train_ctx *c)
 						eye_stream_contour(ps, (uint8_t)r, (uint8_t)d,
 								   (uint8_t)l, &rddqs_eye[l],
 								   vref_seed, &p);
-						csr_wr(DB_CSR(pb, d, l, reg), p.d);
-						if (pass == 1) {
-							uint16_t pv = eye_pack_rx_vref((int)vref_seed,
-										       (int)p.v);
-							csr_wr(DB_CSR(pb, d, l, 0x10u + r), pv);
-							csr_wr(DB_CSR(pb, d, l, 0x12u + r), pv);
-							rddqs_set_margin(mrank, p.dm, p.vm);
-						}
+						csr_wr(DB_CSR(pb, d, l, tr), rdc_pack_delay(delay_base[d] + p.d));
+						csr_wr(DB_CSR(pb, d, l, reg), p.v * 2u);
+						settle_vref();
+						rddqs_set_margin(mrank, p.dm, p.vm);
 					}
 				}
 			}

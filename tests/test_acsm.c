@@ -19,6 +19,19 @@ static void check_wrlvl(unsigned int rank)
 		0x800, 0x400, 0, 0x6f00, 0x800, 0x1e80, 0, 0x500, 0};
 	unsigned int i, j;
 
+	/* r158 Part A snapshots. Test the starting phase, not the lock. */
+	CHECK(wrlvl_b_seed(0x2000) == 0x220);
+	CHECK(wrlvl_b_seed(0x1c18) == 0x1f8);
+	CHECK(wrlvl_b_seed(0x1c1a) == 0x1fa);
+	CHECK(wrlvl_b_seed(0x1c2a) == 0x20a);
+	CHECK(wrlvl_b_seed(0x200a) == 0x22a);
+	for (i = 0; i < 0x800; i++) {
+		uint16_t aa = ((i / 64) << 10) | (i % 64);
+
+		CHECK(wrlvl_b_seed(aa) % 256 == (i + 32) % 256);
+		CHECK(wrlvl_b_seed(aa) % 128 == (i + 32) % 128);
+	}
+
 	for (i = 0; i < 5; i++)
 		a[markers[i]][3] |= rank << 4;
 	for (i = 0; i < 376; i += 2)

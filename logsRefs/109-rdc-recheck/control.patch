@@ -1,0 +1,11 @@
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -605,7 +605,7 @@
+ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
+ 		    uint8_t shift, uint16_t rep)
+ {
+-	const int diagnostic = 0; /* Set only for the constant-pattern control. */
++	const int diagnostic = 1; /* Set only for the constant-pattern control. */
+ 	unsigned int r;
+ 	uint32_t polls = 0;
+ 
