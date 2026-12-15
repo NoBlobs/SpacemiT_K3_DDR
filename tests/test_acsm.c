@@ -75,6 +75,34 @@ int main(void)
 	CHECK(s[0] == 0xc9d8u && s[1] == 0 && s[2] == 0 && s[3] == 0);
 	CHECK(s[4] == 0xc808u && s[5] == 0 && s[6] == 0 && s[7] == 0);
 
+	/* AN2: check all 20 slots, including both R1 companion bits. */
+	for (unsigned int cs = 1; cs <= 2; cs++) {
+		static const uint16_t cmd[] = {
+			0x4a58, 0x4108, 0x50d8, 0x5b08, 0x5158,
+			0x52c8, 0x4fd8, 0x5548, 0x5058, 0x5548
+		};
+		for (unsigned int e = 0; e < 20; e++) {
+			acsm_rdc_mrw_slot(e, cs, s);
+			CHECK(s[1] == 0 && s[2] == 0);
+			if (e & 2u) {
+				CHECK(s[0] == 0 && s[3] == ((e & 1u) ? 0 : 0x2b00));
+			} else {
+				CHECK(s[0] == cmd[e / 4 * 2 + e % 2] + (cs - 1) * 0x4000);
+				CHECK(s[3] == (cs - 1) * 0x10);
+			}
+		}
+	}
+
+	for (unsigned int cs = 1; cs <= 2; cs++) {
+		for (unsigned int e = 5; e <= 17; e += 4) {
+			acsm_rdc_zero_slot(e, cs, s);
+			CHECK(s[0] == (cs << 14) + 8);
+			acsm_rdc_ones_slot(e, cs, s);
+			CHECK(s[0] == (cs << 14) + (e <= 9 ? 0x3fc8 : 8));
+			CHECK(s[3] == (cs - 1) * 0x10);
+		}
+	}
+
 	/* 3. 2-unit inter-MRW NOP */
 	acsm_pack_nop(acsm_nop_count(17, 8), s);
 	CHECK(s[3] == 0x2b00u && s[7] == 0x0000u);

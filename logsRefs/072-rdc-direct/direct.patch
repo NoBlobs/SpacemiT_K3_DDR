@@ -1,0 +1,58 @@
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -195,7 +195,7 @@
+ 		mb_wr8(vr_off[r], mv);
+ }
+ 
+-/* Experiment 071: AN2 constant-pattern reception control. */
++/* Experiment 072: AN2 constant-pattern reception control. */
+ static void commit_inner(void)
+ {
+ 	csr_wr(0x20028u, 1);
+@@ -265,7 +265,7 @@
+ 		for (l = 0; l < NLANES; l++)
+ 			saved_b5[d][l] = csr_rd(DB_CSR(pb, d, l, 0xb5));
+ 	for (x = 0; x < 12; x++) {
+-		unsigned int bad = 0;
++		unsigned int bad = 0, lane_mask = 0;
+ 
+ 		if (x % 4 == 0) {
+ 			csr_wr(0x20022u + ps, 0);
+@@ -276,8 +276,9 @@
+ 				rc = -1;
+ 				break;
+ 			}
+-			for (k = 0; k < 8; k++)
+-				csr_wr(0x7f024u + k, 0);
++			for (l = 0; l < NLANES; l++)
++				for (k = 0; k < 8; k++)
++					csr_wr(0x70024u + (l << 8) + k, 0);
+ 			csr_wr(0x7f060u, 0x85);
+ 			pulse_2f0a0(shift);
+ 			for (d = 0; d < 4; d++)
+@@ -287,7 +288,15 @@
+ 		}
+ 		for (l = 0; l < NLANES; l++)
+ 			for (k = 0; k < 8; k++)
+-				bad += csr_rd(0x70024u + (l << 8) + k) != 0;
++				if (csr_rd(0x70024u + (l << 8) + k)) {
++					bad++;
++					lane_mask |= 1u << l;
++				}
++		log_words(0, LOG_ID_ASSERT, 4, 0x354u + rank, x, bad, lane_mask);
++		if (bad) {
++			rc = -1;
++			break;
++		}
+ 		sticky_clear(pb);
+ 		rc = acsm_run_oneshot(ps, 200, stop, rep, shift, &polls);
+ 		log_words(0, LOG_ID_ASSERT, 5, 0x350u + rank, x, bad, polls, rep);
+@@ -331,7 +340,7 @@
+ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
+ 		    uint8_t shift, uint16_t rep)
+ {
+-	const int diagnostic = 1; /* Experiment 071: stop after both ranks. */
++	const int diagnostic = 1; /* Experiment 072: stop after both ranks. */
+ 	unsigned int r, d, l, pass, x;
+ 	uint32_t polls = 0;
+ 

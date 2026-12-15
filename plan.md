@@ -4,9 +4,9 @@
 # Plano — Treinamento Independente de LPDDR5 (SpacemiT K3)
 
 > **Público-alvo:** agente de IA executor. Siga as fases **na ordem**, sem pular
-> gates, respeitando 100 % da Seção 1. docsClean em `a05fd39`. Leia `docsClean/`
+> gates, respeitando 100 % da Seção 1. docsClean em `4a10326`. Leia `docsClean/`
 > sob demanda (cada fase diz o quê). Revisado em 2026-12-14 após o
-> [experimento 069](logsRefs/069-rdc-edge-vref/readme.md). **Próximo teste: `r122` (fase C).**
+> [experimento 075](logsRefs/075-rdc-preamble/readme.md). **Próximo teste: `r128` (fase C).**
 
 ---
 
@@ -68,7 +68,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
    Compare `lpddr5_{imem,dmem}.bin` do U-Boot com `build/train/train.{imem,dmem}.bin`
    **da mesma árvore de fontes**. Confira que o SPL contém ambas as imagens.
    Em variantes, guarde o diff relativo à base, o fragmento e os hashes do SPL,
-   IMEM e DMEM. Última execução confirmada: **`r121`**. Transferência de `r92` sem confirmação.
+   IMEM e DMEM. Última execução confirmada: **`r127`**. Transferência de `r92` sem confirmação.
 
 ### 1.3 CPU ARCv2/EM (RF16)
 1. `make check && make test` antes de todo build de SPL.
@@ -80,7 +80,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
 
 ### 1.4 Registro
 - Todo run relevante: `build/bench/<ts>-rNN/` → `logsRefs/NNN-<nome>/`
-  (próximo número livre: **`070`**) com `readme.md`, `inputs.sha256` e linha em
+  (próximo número livre: **`076`**) com `readme.md`, `inputs.sha256` e linha em
   `logsRefs/README.md`. Só logs do firmware de DDR em `logsRefs/`; outros logs
   do U-Boot em `U-Boot/logs/`.
 - Perguntas para a docsClean em `docs/questions.md`: só as abertas; as
@@ -253,14 +253,26 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    4608 amostras com b7+b8 = 1024, b7 = 469–777. Sem janela.
    **r121 (069)**. Quatro Vrefs por borda e 16 atrasos. 9216 amostras
    completas, b7 = 469–777. Sem janela nos pontos medidos.
-   **r122 (070)**. Rotacionar à direita o PG da lane 0 de 0 a 15 bits
-   por borda, duas medições por posição. Demais lanes como controle.
-   Vref inicial e base+36. Verificar correlação sem aceitar como treino.
-   Em seguida, varrer 10/11 com 4e e depois 12/13 com 4f, preservando
-   a primeira borda treinada. Aguardar 300 ns após cada escrita externa.
-   Exigir b7 = 0 com contagem completa e padrão alternante. Antes de
-   mudar MRW, resolver a codificação CS e revisar o limite de quatro
-   comandos de acsm_mrw_burst (AN1 pede cinco no mesmo disparo).
+   **r122 (070)**. AN2 em 4a10326 substituiu a rotação proposta.
+   Cinco MRW por rank, CS 1/2, slots 0–19, sem MR46. Pulso por Vref,
+   próximo atraso antes de ler b7, limpeza dupla. 2048 disparos, 73728
+   contagens completas. Nas lanes 0–7, mínimos de 510 na subida e 469
+   na descida nos dois ranks. Sem janela. bc/bd não são critérios.
+   **r123 (071)**. Controle inválido. Após escrita coletiva de zero em
+   07f024..2b, 64/72 palavras PG não zeraram nos 24 disparos.
+   **r124 (072)**. PG zerado nas 72 palavras em 24 disparos. Nenhuma
+   lane de dados seguiu 0 → 2048 → 0. Dbyte 1 ficou em zero após o
+   primeiro disparo e os demais em 1530–1542. Sem prova de recepção.
+   **r125 (073)**. Inverter PG quase trocou b7/b8 nos dois ranks.
+   Habilitadores 3/3/0/0. Sem inversão correspondente ao MRW.
+   **r126 (074)**. Blocos ff → 00 → ff. Todos os 768 pares b7/b8 das
+   lanes de dados idênticos aos de r125. Preâmbulo 36/a5 comum.
+   **r127 (075)**. Preâmbulo RDC ff/ff e 00/00. Os 768 pares das
+   lanes de dados repetiram r126 exatamente. RxEn inalterado.
+   **r128 (076)**. Manter r127 e ler b7/b8 antes e depois de limpar
+   bb e após RDC. Comparar com r127 para detectar efeito das leituras.
+   Não validar treino com padrões constantes.
+   Quando houver janela, preservar a subida treinada ao treinar a descida.
 3. Revisar 1D (`Pattern = 4`/`7`, externo `4e/4f`, interno
    `0x01<d>f10..13`, ponto médio, média com `50/51`) e 2D (dois passes,
    `Pattern = 0`, VREF). Exigir falha sem janela, inclusive em RxEn.

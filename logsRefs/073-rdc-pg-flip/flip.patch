@@ -1,0 +1,60 @@
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -195,7 +195,7 @@
+ 		mb_wr8(vr_off[r], mv);
+ }
+ 
+-/* Experiment 072: AN2 constant-pattern reception control. */
++/* Experiment 073: AN2 constant-pattern reception control. */
+ static void commit_inner(void)
+ {
+ 	csr_wr(0x20028u, 1);
+@@ -266,6 +266,7 @@
+ 			saved_b5[d][l] = csr_rd(DB_CSR(pb, d, l, 0xb5));
+ 	for (x = 0; x < 12; x++) {
+ 		unsigned int bad = 0, lane_mask = 0;
++		uint16_t expected = (x & 2u) ? 0xffffu : 0;
+ 
+ 		if (x % 4 == 0) {
+ 			csr_wr(0x20022u + ps, 0);
+@@ -276,9 +277,14 @@
+ 				rc = -1;
+ 				break;
+ 			}
++		}
++		/* Switch the comparator reference halfway through each MRW block. */
++		if (x % 2 == 0) {
+ 			for (l = 0; l < NLANES; l++)
+ 				for (k = 0; k < 8; k++)
+-					csr_wr(0x70024u + (l << 8) + k, 0);
++					csr_wr(0x70024u + (l << 8) + k, expected);
++		}
++		if (x % 4 == 0) {
+ 			csr_wr(0x7f060u, 0x85);
+ 			pulse_2f0a0(shift);
+ 			for (d = 0; d < 4; d++)
+@@ -288,11 +294,13 @@
+ 		}
+ 		for (l = 0; l < NLANES; l++)
+ 			for (k = 0; k < 8; k++)
+-				if (csr_rd(0x70024u + (l << 8) + k)) {
++				if (csr_rd(0x70024u + (l << 8) + k) != expected) {
+ 					bad++;
+ 					lane_mask |= 1u << l;
+ 				}
+-		log_words(0, LOG_ID_ASSERT, 4, 0x354u + rank, x, bad, lane_mask);
++		log_words(0, LOG_ID_ASSERT, 5, 0x354u + rank, x, bad, lane_mask, expected);
++		log_words(0, LOG_ID_ASSERT, 6, 0x356u + rank, x,
++			  csr_rd(0x20072u), csr_rd(0x20073u), csr_rd(0x2007eu), csr_rd(0x2007au));
+ 		if (bad) {
+ 			rc = -1;
+ 			break;
+@@ -340,7 +348,7 @@
+ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
+ 		    uint8_t shift, uint16_t rep)
+ {
+-	const int diagnostic = 1; /* Experiment 072: stop after both ranks. */
++	const int diagnostic = 1; /* Experiment 073: stop after both ranks. */
+ 	unsigned int r, d, l, pass, x;
+ 	uint32_t polls = 0;
+ 

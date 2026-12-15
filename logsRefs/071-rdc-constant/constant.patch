@@ -1,0 +1,197 @@
+--- a/src/train/acsm.h
++++ b/src/train/acsm.h
+@@ -172,6 +172,21 @@
+ 	o[3] = (cs & 2u) ? 0x10u : 0;
+ }
+ 
++/* AN2 reception control: preserve MR20 and spacing, disable inversion. */
++static inline void acsm_rdc_zero_slot(unsigned int e, unsigned int cs, uint16_t o[4])
++{
++	acsm_rdc_mrw_slot(e, cs, o);
++	if (e >= 4 && e % 4 == 1)
++		o[0] = acsm_mrw2(cs, 0);
++}
++
++static inline void acsm_rdc_ones_slot(unsigned int e, unsigned int cs, uint16_t o[4])
++{
++	acsm_rdc_zero_slot(e, cs, o);
++	if (e == 5 || e == 9)
++		o[0] = acsm_mrw2(cs, 0xff);
++}
++
+ /* 1D RDC, slots 200..217, docsClean 5abb35f. Offset 10 is RDC. */
+ static inline void acsm_rdc_slot(unsigned int e, unsigned int cs, uint16_t o[4])
+ {
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -195,7 +195,7 @@
+ 		mb_wr8(vr_off[r], mv);
+ }
+ 
+-/* Experiment 070: AN2 per-rank RDC scan. */
++/* Experiment 071: AN2 constant-pattern reception control. */
+ static void commit_inner(void)
+ {
+ 	csr_wr(0x20028u, 1);
+@@ -208,9 +208,9 @@
+ {
+ 	static uint16_t saved[4][NLANES][4];
+ 	static uint16_t saved_b5[4][NLANES];
+-	static const uint16_t masks[] = { 0x2801, 0x1401 };
++	static uint16_t pg[NLANES][8];
+ 	int base[4];
+-	uint16_t pg[8];
++	unsigned int cs = 1u << rank;
+ 	uint32_t polls = 0;
+ 	unsigned int d, l, x, k;
+ 	int rc = 0;
+@@ -253,8 +253,9 @@
+ 			  saved[d][0][0], saved[d][0][1], csr_rd(DB_CSR(pb, d, 0, 0x4e)),
+ 			  csr_rd(DB_CSR(pb, d, 0, 0x4f)), csr_rd(DB_CSR(pb, d, 0, 0xb5)));
+ 	}
+-	for (k = 0; k < 8; k++)
+-		pg[k] = csr_rd(0x70024u + k);
++	for (l = 0; l < NLANES; l++)
++		for (k = 0; k < 8; k++)
++			pg[l][k] = csr_rd(0x70024u + (l << 8) + k);
+ 	for (d = 0; d < 4; d++)
+ 		for (k = 0; k < 2; k++)
+ 			csr_wr(DB_CSR(pb, d, 0xf, 0x10u + rank + 2*k),
+@@ -263,73 +264,54 @@
+ 	for (d = 0; d < 4; d++)
+ 		for (l = 0; l < NLANES; l++)
+ 			saved_b5[d][l] = csr_rd(DB_CSR(pb, d, l, 0xb5));
+-	/* One row per Vref. Aggregate on ARC to keep serial traffic bounded. */
+-	for (x = 0; x < 8; x++) {
+-		static uint32_t best[4][NLANES];
+-		unsigned int edge = x / 4, tap, bad = 0, incomplete = 0;
+-		uint16_t reg = 0x10u + rank + 2 * edge;
+-		uint16_t vref = (edge ? 46u : 50u) + (x % 4) * 8;
++	for (x = 0; x < 12; x++) {
++		unsigned int bad = 0;
+ 
+-		for (d = 0; d < 4; d++) {
+-			if (x == 4) {
+-				for (l = 0; l < NLANES; l++)
+-					csr_wr(DB_CSR(pb, d, l, 0x4e), saved[d][l][2]);
+-				csr_wr(DB_CSR(pb, d, 0xf, 0x10u + rank), rdc_pack_delay(base[d] + 36));
+-			}
+-			csr_wr(DB_CSR(pb, d, 0xf, 0x4eu + edge), vref);
+-			for (l = 0; l < NLANES; l++)
+-				best[d][l] = 0xffffffffu;
+-		}
+-		timer_delay_us(1);
+-		csr_wr(DB_CSR(pb, 0xf, 0, 1), 0);
+-		for (d = 0; d < 4; d++)
+-			csr_wr(DB_CSR(pb, d, 0xf, reg), rdc_pack_delay(base[d]));
+-		pulse_2f0a0(shift);
+-		for (d = 0; d < 4; d++) {
+-			csr_wr(DB_CSR(pb, d, 0xf, 0xb5), masks[edge]);
+-			for (l = 0; l < NLANES; l++) {
+-				bad += csr_rd(DB_CSR(pb, d, l, 0xb5)) != masks[edge];
+-				bad += csr_rd(DB_CSR(pb, d, l, 0x4eu + edge)) != vref;
+-			}
+-		}
+-		for (k = 0; k < 8; k++)
+-			bad += csr_rd(0x70024u + k) != pg[k];
+-		csr_wr(0x20022u + ps, 200);
+-		csr_wr(0x20023u + ps, stop);
+-		sticky_clear(pb);
+-		for (tap = 0; tap < 128; tap++) {
+-			for (d = 0; d < 4; d++)
+-				bad += csr_rd(DB_CSR(pb, d, 0, reg)) != rdc_pack_delay(base[d] + tap);
+-			rc = acsm_run_oneshot(ps, 200, stop, rep, shift, &polls);
+-			if (rc)
++		if (x % 4 == 0) {
++			csr_wr(0x20022u + ps, 0);
++			csr_wr(0x20023u + ps, 0);
++			if (acsm_load_gen(ps, 0, 20, x == 4 ? acsm_rdc_ones_slot :
++					  acsm_rdc_zero_slot, cs) ||
++			    acsm_run_oneshot(ps, 0, 19, 0, shift, &polls)) {
++				rc = -1;
+ 				break;
+-			if (tap < 127)
+-				for (d = 0; d < 4; d++)
+-					csr_wr(DB_CSR(pb, d, 0xf, reg), rdc_pack_delay(base[d] + tap + 1));
++			}
++			for (k = 0; k < 8; k++)
++				csr_wr(0x7f024u + k, 0);
++			csr_wr(0x7f060u, 0x85);
++			pulse_2f0a0(shift);
+ 			for (d = 0; d < 4; d++)
+-				for (l = 0; l < NLANES; l++) {
+-					uint32_t err = csr_rd(DB_CSR(pb, d, l, 0xb7));
+-					uint32_t ok = csr_rd(DB_CSR(pb, d, l, 0xb8));
+-					uint32_t sample = (err << 16) | tap;
+-
+-					if (err + ok != 64u * (rep + 1u))
+-						incomplete++;
+-					else if (sample < best[d][l])
+-						best[d][l] = sample;
+-				}
+-			sticky_clear(pb);
++				csr_wr(DB_CSR(pb, d, 0xf, 0xb5), 1);
++			csr_wr(0x20022u + ps, 200);
++			csr_wr(0x20023u + ps, stop);
+ 		}
+-		log_words(0, LOG_ID_ASSERT, 8, 0x350u + rank, x, vref, masks[edge],
+-			  tap, bad, incomplete, polls);
++		for (l = 0; l < NLANES; l++)
++			for (k = 0; k < 8; k++)
++				bad += csr_rd(0x70024u + (l << 8) + k) != 0;
++		sticky_clear(pb);
++		rc = acsm_run_oneshot(ps, 200, stop, rep, shift, &polls);
++		log_words(0, LOG_ID_ASSERT, 5, 0x350u + rank, x, bad, polls, rep);
+ 		if (rc)
+ 			break;
+ 		for (d = 0; d < 4; d++) {
+-			uint32_t *b = best[d];
++			uint32_t b[NLANES];
+ 
++			for (l = 0; l < NLANES; l++)
++				b[l] = ((uint32_t)csr_rd(DB_CSR(pb, d, l, 0xb7)) << 16) |
++				       csr_rd(DB_CSR(pb, d, l, 0xb8));
+ 			log_words(0, LOG_ID_ASSERT, 11, 0x352u + rank, (x << 16) | d,
+ 				  b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8]);
+ 		}
+ 	}
++	for (l = 0; l < NLANES; l++)
++		for (k = 0; k < 8; k++)
++			csr_wr(0x70024u + (l << 8) + k, pg[l][k]);
++	csr_wr(0x7f060u, 0x85);
++	csr_wr(0x20022u + ps, 0);
++	csr_wr(0x20023u + ps, 0);
++	if (acsm_load_gen(ps, 0, 20, acsm_rdc_mrw_slot, cs) ||
++	    acsm_run_oneshot(ps, 0, 19, 0, shift, &polls))
++		rc = -1;
+ 	for (d = 0; d < 4; d++)
+ 		for (l = 0; l < NLANES; l++)
+ 			csr_wr(DB_CSR(pb, d, l, 0xb5), saved_b5[d][l]);
+@@ -349,7 +331,7 @@
+ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
+ 		    uint8_t shift, uint16_t rep)
+ {
+-	const int diagnostic = 1; /* Experiment 070: stop after both ranks. */
++	const int diagnostic = 1; /* Experiment 071: stop after both ranks. */
+ 	unsigned int r, d, l, pass, x;
+ 	uint32_t polls = 0;
+ 
+--- a/tests/test_acsm.c
++++ b/tests/test_acsm.c
+@@ -93,6 +93,16 @@
+ 		}
+ 	}
+ 
++	for (unsigned int cs = 1; cs <= 2; cs++) {
++		for (unsigned int e = 5; e <= 17; e += 4) {
++			acsm_rdc_zero_slot(e, cs, s);
++			CHECK(s[0] == (cs << 14) + 8);
++			acsm_rdc_ones_slot(e, cs, s);
++			CHECK(s[0] == (cs << 14) + (e <= 9 ? 0x3fc8 : 8));
++			CHECK(s[3] == (cs - 1) * 0x10);
++		}
++	}
++
+ 	/* 3. 2-unit inter-MRW NOP */
+ 	acsm_pack_nop(acsm_nop_count(17, 8), s);
+ 	CHECK(s[3] == 0x2b00u && s[7] == 0x0000u);

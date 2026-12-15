@@ -82,6 +82,12 @@ in `build/bench/` (not versioned).
 | 067 | [rdc-repeat](067-rdc-repeat/readme.md) | done | r119 measured 1024 per edge at repeat 0f and 512 at 07. |
 | 068 | [rdc-edge-delay](068-rdc-edge-delay/readme.md) | done | r120 per-edge delay sweep at fixed Vref, b7 = 469–777 of 1024. |
 | 069 | [rdc-edge-vref](069-rdc-edge-vref/readme.md) | done | r121 four Vrefs per edge and 16 delay offsets, no pass. |
+| 070 | [rdc-an2](070-rdc-an2/readme.md) | done | r122 rank-specific AN2, 2048 launches, no passing tap. |
+| 071 | [rdc-constant](071-rdc-constant/readme.md) | done | r123 invalid control, 64 of 72 PG words read nonzero on every shot. |
+| 072 | [rdc-direct](072-rdc-direct/readme.md) | done | r124 all PG words zero, no data lane followed the requested MR changes. |
+| 073 | [rdc-pg-flip](073-rdc-pg-flip/readme.md) | done | r125 PG inversion nearly exchanged counters, gates 3/3/0/0 throughout. |
+| 074 | [rdc-reverse](074-rdc-reverse/readme.md) | done | r126 reversed constant MRW order, all 768 data-lane pairs identical to r125. |
+| 075 | [rdc-preamble](075-rdc-preamble/readme.md) | done | r127 changed RDC preamble, all 768 main-lane pairs unchanged. |
 
 Scope: only DDR PMU firmware work and U-Boot patches for the free DDR
 firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in

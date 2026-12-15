@@ -154,6 +154,39 @@ static inline void acsm_pack_wrlvl_sync(unsigned int cs, uint16_t out[ACSM_WRLVL
 	out[8][3] = s3;
 }
 
+/* AN2, K3 ratio 4: five rank-specific MRWs, each followed by r=2.
+ * Channel enables are independent of the two-bit descriptor CS. */
+static inline void acsm_rdc_mrw_slot(unsigned int e, unsigned int cs, uint16_t o[4])
+{
+	static const uint8_t ma[] = { 20, 33, 34, 31, 32 };
+	static const uint8_t op[] = { 2, 0x36, 0xa5, 0xaa, 0xaa };
+	unsigned int i = e / 4;
+
+	o[0] = o[1] = o[2] = o[3] = 0;
+	if (e & 2u) {
+		if (!(e & 1u))
+			o[3] = acsm_nop_hw3(2);
+		return;
+	}
+	o[0] = (e & 1u) ? acsm_mrw2(cs, op[i]) : acsm_mrw1(cs, ma[i]);
+	o[3] = (cs & 2u) ? 0x10u : 0;
+}
+
+/* AN2 reception control: preserve MR20 and spacing, disable inversion. */
+static inline void acsm_rdc_zero_slot(unsigned int e, unsigned int cs, uint16_t o[4])
+{
+	acsm_rdc_mrw_slot(e, cs, o);
+	if (e >= 4 && e % 4 == 1)
+		o[0] = acsm_mrw2(cs, 0);
+}
+
+static inline void acsm_rdc_ones_slot(unsigned int e, unsigned int cs, uint16_t o[4])
+{
+	acsm_rdc_zero_slot(e, cs, o);
+	if (e == 5 || e == 9)
+		o[0] = acsm_mrw2(cs, 0xff);
+}
+
 /* 1D RDC, slots 200..217, docsClean 5abb35f. Offset 10 is RDC. */
 static inline void acsm_rdc_slot(unsigned int e, unsigned int cs, uint16_t o[4])
 {

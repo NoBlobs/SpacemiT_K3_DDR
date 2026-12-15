@@ -1,0 +1,29 @@
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -195,7 +195,7 @@
+ 		mb_wr8(vr_off[r], mv);
+ }
+ 
+-/* Experiment 073: AN2 constant-pattern reception control. */
++/* Experiment 074: AN2 constant-pattern reception control. */
+ static void commit_inner(void)
+ {
+ 	csr_wr(0x20028u, 1);
+@@ -271,7 +271,7 @@
+ 		if (x % 4 == 0) {
+ 			csr_wr(0x20022u + ps, 0);
+ 			csr_wr(0x20023u + ps, 0);
+-			if (acsm_load_gen(ps, 0, 20, x == 4 ? acsm_rdc_ones_slot :
++			if (acsm_load_gen(ps, 0, 20, x != 4 ? acsm_rdc_ones_slot :
+ 					  acsm_rdc_zero_slot, cs) ||
+ 			    acsm_run_oneshot(ps, 0, 19, 0, shift, &polls)) {
+ 				rc = -1;
+@@ -348,7 +348,7 @@
+ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
+ 		    uint8_t shift, uint16_t rep)
+ {
+-	const int diagnostic = 1; /* Experiment 073: stop after both ranks. */
++	const int diagnostic = 1; /* Experiment 074: stop after both ranks. */
+ 	unsigned int r, d, l, pass, x;
+ 	uint32_t polls = 0;
+ 
