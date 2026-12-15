@@ -4,9 +4,9 @@
 # Plano — Treinamento Independente de LPDDR5 (SpacemiT K3)
 
 > **Público-alvo:** agente de IA executor. Siga as fases **na ordem**, sem pular
-> gates, respeitando 100 % da Seção 1. docsClean em `4a10326`. Leia `docsClean/`
-> sob demanda (cada fase diz o quê). Revisado em 2026-12-14 após o
-> [experimento 075](logsRefs/075-rdc-preamble/readme.md). **Próximo teste: `r128` (fase C).**
+> gates, respeitando 100 % da Seção 1. docsClean em `266c656`. Leia `docsClean/`
+> sob demanda (cada fase diz o quê). Revisado em 2026-12-15 após o
+> [experimento 086](logsRefs/086-rxen-an5/readme.md). **Próximo teste: `r139` (fase C).**
 
 ---
 
@@ -68,7 +68,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
    Compare `lpddr5_{imem,dmem}.bin` do U-Boot com `build/train/train.{imem,dmem}.bin`
    **da mesma árvore de fontes**. Confira que o SPL contém ambas as imagens.
    Em variantes, guarde o diff relativo à base, o fragmento e os hashes do SPL,
-   IMEM e DMEM. Última execução confirmada: **`r127`**. Transferência de `r92` sem confirmação.
+   IMEM e DMEM. Última execução confirmada: **`r138`**. Transferência de `r92` sem confirmação.
 
 ### 1.3 CPU ARCv2/EM (RF16)
 1. `make check && make test` antes de todo build de SPL.
@@ -80,7 +80,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
 
 ### 1.4 Registro
 - Todo run relevante: `build/bench/<ts>-rNN/` → `logsRefs/NNN-<nome>/`
-  (próximo número livre: **`076`**) com `readme.md`, `inputs.sha256` e linha em
+  (próximo número livre: **`087`**) com `readme.md`, `inputs.sha256` e linha em
   `logsRefs/README.md`. Só logs do firmware de DDR em `logsRefs/`; outros logs
   do U-Boot em `U-Boot/logs/`.
 - Perguntas para a docsClean em `docs/questions.md`: só as abertas; as
@@ -269,8 +269,40 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    lanes de dados idênticos aos de r125. Preâmbulo 36/a5 comum.
    **r127 (075)**. Preâmbulo RDC ff/ff e 00/00. Os 768 pares das
    lanes de dados repetiram r126 exatamente. RxEn inalterado.
-   **r128 (076)**. Manter r127 e ler b7/b8 antes e depois de limpar
-   bb e após RDC. Comparar com r127 para detectar efeito das leituras.
+   **r128 (076)**. AN3 c39a1bf. Broadcast 070f24..2b confirmado.
+   bb zerou os 768 pares antes do RDC. Após disparo, iguais a r127.
+   CSRs MRW conformes. Investigar captura do dbyte 1 e MRW nos demais.
+   **r129 (077)**. Seis verificações de 152 palavras sem divergência.
+   As 768 medições das lanes 0–7 repetiram r128. Lane 8 variou em 2 e 3.
+   **r130 (078)**. 48 leituras estáveis, 20/21 = 0421/04e1/045f/0421.
+   As 768 medições das lanes 0–7 repetiram r129.
+   **r131 (079)**. Dbyte 1 RxEn 04e1 → 04a1 → 04e1 nos dois ranks.
+   Os 768 pares das lanes de dados repetiram r130.
+   **AN4 (cf99c71)**. A referência usa NOP 7b00/0400 (r=15)
+   após cada MRW nos slots 0–19. O gerador e o teste de r129 ainda
+   concordavam com a especificação antiga (2b00/0000). A releitura da
+   SRAM valida a gravação, não o intervalo. Não substituir outros NOPs
+   indiscriminadamente. Em r130, 20/21 = 0421/04e1/045f/0421 em ambos
+   os ranks. Dispersão 0xc0 contra 0x24–0x2c na PMU0. A conversão de
+   aa segue docsClean/07. Investigar o rastreamento anterior ao commit.
+   **r132 (080)**. AN4 aplicada aos cinco MRWs de preparação RDC.
+   Seis verificações da SRAM passaram. Os 768 pares repetiram r130.
+   **r133 (081)**. Dbyte 1 em ambos os ranks. aa = 001f após 97
+   bursts, 0400 na entrada da fase 2, 4800 no passo 18, 5421 na fase 3.
+   R1 dbyte 0 mudou para 045d. Os 768 pares RDC repetiram r132.
+   **r134 (082)**. Todos iniciam em 0800. Dbyte 1 nos dois ranks
+   passa a 001f durante os 97 bursts, depois 003f e 0400.
+   **r135 (083)**. 1 + 96 bursts. Dbytes 1 e 2 em 043f após 1,
+   depois 001f e 0c1d nos dois ranks. Os 768 pares RDC repetiram r134.
+   **r136 (084)**. 32 + 65. D1/D2 em 0420/081e após 32 nos dois
+   ranks, separados por 62 passos finos. Os 768 pares RDC repetiram r135.
+   **r137 (085)**. 2 + 95. D1/D2 em 043e/0800 após 2 nos dois
+   ranks. Os 768 pares RDC repetiram r136.
+   **r138 (086)**. AN5 com CS 3, 97 bursts contínuos. D1 entrou na
+   fase 2 com 0400, 18 passes nos dois ranks. RDC idêntico a r134.
+   **r139 (087)**. Controle experimental enquanto AN6 está aberta.
+   Aplicar os dois blocos AN5 a cada rank ativo separadamente antes
+   do laço de treino. Comparar com r138, incluindo o efeito do tempo extra.
    Não validar treino com padrões constantes.
    Quando houver janela, preservar a subida treinada ao treinar a descida.
 3. Revisar 1D (`Pattern = 4`/`7`, externo `4e/4f`, interno

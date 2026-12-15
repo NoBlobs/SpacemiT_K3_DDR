@@ -1,0 +1,67 @@
+--- a/src/train/acsm.h
++++ b/src/train/acsm.h
+@@ -154,7 +154,7 @@
+ 	out[8][3] = s3;
+ }
+ 
+-/* AN2, K3 ratio 4: five rank-specific MRWs, each followed by r=2.
++/* AN4, K3 ratio 4: each RDC setup MRW needs 32 more DFI clocks.
+  * Channel enables are independent of the two-bit descriptor CS. */
+ static inline void acsm_rdc_mrw_slot(unsigned int e, unsigned int cs, uint16_t o[4])
+ {
+@@ -164,8 +164,7 @@
+ 
+ 	o[0] = o[1] = o[2] = o[3] = 0;
+ 	if (e & 2u) {
+-		if (!(e & 1u))
+-			o[3] = acsm_nop_hw3(2);
++		o[3] = (e & 1u) ? acsm_nop_hw7(15) : acsm_nop_hw3(15);
+ 		return;
+ 	}
+ 	o[0] = (e & 1u) ? acsm_mrw2(cs, op[i]) : acsm_mrw1(cs, ma[i]);
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -195,7 +195,7 @@
+ 		mb_wr8(vr_off[r], mv);
+ }
+ 
+-/* Experiment 078: AN2 constant-pattern reception control. */
++/* Experiment 080: AN2 constant-pattern reception control. */
+ static void commit_inner(void)
+ {
+ 	csr_wr(0x20028u, 1);
+@@ -415,7 +415,7 @@
+ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
+ 		    uint8_t shift, uint16_t rep)
+ {
+-	const int diagnostic = 1; /* Experiment 078: stop after both ranks. */
++	const int diagnostic = 1; /* Experiment 080: stop after both ranks. */
+ 	unsigned int r, d, l, pass, x;
+ 	uint32_t polls = 0;
+ 
+--- a/tests/test_acsm.c
++++ b/tests/test_acsm.c
+@@ -75,7 +75,7 @@
+ 	CHECK(s[0] == 0xc9d8u && s[1] == 0 && s[2] == 0 && s[3] == 0);
+ 	CHECK(s[4] == 0xc808u && s[5] == 0 && s[6] == 0 && s[7] == 0);
+ 
+-	/* AN2: check all 20 slots, including both R1 companion bits. */
++	/* AN4: check all 20 slots, including both R1 companion bits. */
+ 	for (unsigned int cs = 1; cs <= 2; cs++) {
+ 		static const uint16_t cmd[] = {
+ 			0x4a58, 0x4108, 0x50d8, 0x5b08, 0x5158,
+@@ -85,7 +85,13 @@
+ 			acsm_rdc_mrw_slot(e, cs, s);
+ 			CHECK(s[1] == 0 && s[2] == 0);
+ 			if (e & 2u) {
+-				CHECK(s[0] == 0 && s[3] == ((e & 1u) ? 0 : 0x2b00));
++				uint16_t nop = (e & 1u) ? 0x0400 : 0x7b00;
++
++				CHECK(s[0] == 0 && s[3] == nop);
++				acsm_rdc_zero_slot(e, cs, s);
++				CHECK(!s[0] && !s[1] && !s[2] && s[3] == nop);
++				acsm_rdc_ones_slot(e, cs, s);
++				CHECK(!s[0] && !s[1] && !s[2] && s[3] == nop);
+ 			} else {
+ 				CHECK(s[0] == cmd[e / 4 * 2 + e % 2] + (cs - 1) * 0x4000);
+ 				CHECK(s[3] == (cs - 1) * 0x10);

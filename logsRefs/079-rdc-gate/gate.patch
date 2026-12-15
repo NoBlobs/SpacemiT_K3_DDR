@@ -1,0 +1,51 @@
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -195,7 +195,7 @@
+ 		mb_wr8(vr_off[r], mv);
+ }
+ 
+-/* Experiment 078: AN2 constant-pattern reception control. */
++/* Experiment 079: AN2 constant-pattern reception control. */
+ static void commit_inner(void)
+ {
+ 	csr_wr(0x20028u, 1);
+@@ -326,7 +326,16 @@
+ 	for (d = 0; d < 4; d++)
+ 		for (l = 0; l < NLANES; l++)
+ 			saved_b5[d][l] = csr_rd(DB_CSR(pb, d, l, 0xb5));
+-	for (x = 0; x < 12; x++) {
++	/* Diagnostic only: one coarse step earlier on dbyte 1, active rank. */
++	uint32_t gate = DB_CSR(pb, 1, 0, 0x20u + rank);
++	uint16_t original = csr_rd(gate);
++	uint16_t earlier = original >= 0x40u ? original - 0x40u : original;
++
++	csr_wr(gate, earlier);
++	commit_inner();
++	if (earlier == original || csr_rd(gate) != earlier)
++		rc = -1;
++	for (x = 0; !rc && x < 12; x++) {
+ 		unsigned int bad = 0, lane_mask = 0;
+ 		uint16_t expected = (x & 2u) ? 0xffffu : 0;
+ 
+@@ -408,14 +417,20 @@
+ 			}
+ 		}
+ 	timer_delay_us(1);
++	csr_wr(gate, original);
+ 	commit_inner();
++	uint16_t restored = csr_rd(gate);
++
++	log_words(0, LOG_ID_ASSERT, 4, 0x3a4u + rank, original, earlier, restored);
++	if (restored != original)
++		rc = -1;
+ 	return rc;
+ }
+ 
+ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
+ 		    uint8_t shift, uint16_t rep)
+ {
+-	const int diagnostic = 1; /* Experiment 078: stop after both ranks. */
++	const int diagnostic = 1; /* Experiment 079: stop after both ranks. */
+ 	unsigned int r, d, l, pass, x;
+ 	uint32_t polls = 0;
+ 

@@ -1,0 +1,90 @@
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -195,7 +195,7 @@
+ 		mb_wr8(vr_off[r], mv);
+ }
+ 
+-/* Experiment 075: AN2 constant-pattern reception control. */
++/* Experiment 076: AN2 constant-pattern reception control. */
+ static void commit_inner(void)
+ {
+ 	csr_wr(0x20028u, 1);
+@@ -203,6 +203,19 @@
+ 	csr_wr(0x2f077u, 0);
+ }
+ 
++static void log_rdc_counts(uint32_t pb, unsigned int tag, unsigned int shot)
++{
++	for (unsigned int d = 0; d < 4; d++) {
++		uint32_t b[NLANES];
++
++		for (unsigned int l = 0; l < NLANES; l++)
++			b[l] = ((uint32_t)csr_rd(DB_CSR(pb, d, l, 0xb7)) << 16) |
++			       csr_rd(DB_CSR(pb, d, l, 0xb8));
++		log_words(0, LOG_ID_ASSERT, 11, tag, (shot << 16) | d,
++			  b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8]);
++	}
++}
++
+ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
+ 		     uint16_t stop, unsigned int rank)
+ {
+@@ -277,15 +290,21 @@
+ 				rc = -1;
+ 				break;
+ 			}
++			/* AN3: sample the MRW configuration before switching to RDC. */
++			log_words(0, LOG_ID_ASSERT, 11, 0x35cu + rank, x,
++				  csr_rd(0x20022u + ps), csr_rd(0x20023u + ps), csr_rd(0x20027u),
++				  csr_rd(0x20041u + ps), csr_rd(0x20042u), csr_rd(0x20044u),
++				  csr_rd(0x2003du + ps), csr_rd(0x2003eu + ps), csr_rd(0x2003fu + ps));
+ 		}
+ 		/* Switch the comparator reference halfway through each MRW block. */
+ 		if (x % 2 == 0) {
+-			for (l = 0; l < NLANES; l++)
+-				for (k = 0; k < 8; k++)
+-					csr_wr(0x70024u + (l << 8) + k, expected);
++			csr_wr(0x7f065u, 0);
++			for (k = 0; k < 8; k++)
++				csr_wr(0x70f24u + k, expected);
++			csr_wr(0x7f065u, 0x1ff);
++			csr_wr(0x7f060u, 0x85);
+ 		}
+ 		if (x % 4 == 0) {
+-			csr_wr(0x7f060u, 0x85);
+ 			pulse_2f0a0(shift);
+ 			for (d = 0; d < 4; d++)
+ 				csr_wr(DB_CSR(pb, d, 0xf, 0xb5), 1);
+@@ -305,20 +324,14 @@
+ 			rc = -1;
+ 			break;
+ 		}
++		log_rdc_counts(pb, 0x358u + rank, x);
+ 		sticky_clear(pb);
++		log_rdc_counts(pb, 0x35au + rank, x);
+ 		rc = acsm_run_oneshot(ps, 200, stop, rep, shift, &polls);
+ 		log_words(0, LOG_ID_ASSERT, 5, 0x350u + rank, x, bad, polls, rep);
+ 		if (rc)
+ 			break;
+-		for (d = 0; d < 4; d++) {
+-			uint32_t b[NLANES];
+-
+-			for (l = 0; l < NLANES; l++)
+-				b[l] = ((uint32_t)csr_rd(DB_CSR(pb, d, l, 0xb7)) << 16) |
+-				       csr_rd(DB_CSR(pb, d, l, 0xb8));
+-			log_words(0, LOG_ID_ASSERT, 11, 0x352u + rank, (x << 16) | d,
+-				  b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8]);
+-		}
++		log_rdc_counts(pb, 0x352u + rank, x);
+ 	}
+ 	for (l = 0; l < NLANES; l++)
+ 		for (k = 0; k < 8; k++)
+@@ -348,7 +361,7 @@
+ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
+ 		    uint8_t shift, uint16_t rep)
+ {
+-	const int diagnostic = 1; /* Experiment 075: stop after both ranks. */
++	const int diagnostic = 1; /* Experiment 076: stop after both ranks. */
+ 	unsigned int r, d, l, pass, x;
+ 	uint32_t polls = 0;
+ 

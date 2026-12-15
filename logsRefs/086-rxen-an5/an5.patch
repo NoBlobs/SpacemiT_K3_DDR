@@ -1,0 +1,96 @@
+--- a/src/train/acsm.h
++++ b/src/train/acsm.h
+@@ -154,6 +154,23 @@
+ 	out[8][3] = s3;
+ }
+ 
++/* AN5 temporary MRWs, ratio 4. CS=3 selects both ranks. */
++static inline void acsm_rxen_tmp_slot(unsigned int e, uint8_t mr10, uint8_t mr18,
++				      uint16_t o[4])
++{
++	static const uint8_t ma[] = { 10, 18, 46 };
++	unsigned int i = e / 4;
++	unsigned int op = i == 0 ? mr10 | 0x59u : i == 1 ? mr18 | 0x10u : 0;
++
++	o[0] = o[1] = o[2] = 0;
++	if (e & 2u) {
++		o[3] = (e & 1u) ? acsm_nop_hw7(16) : acsm_nop_hw3(16);
++		return;
++	}
++	o[0] = (e & 1u) ? acsm_mrw2(3, op) : acsm_mrw1(3, ma[i]);
++	o[3] = 0x10u;
++}
++
+ /* AN4, K3 ratio 4: each RDC setup MRW needs 32 more DFI clocks.
+  * Channel enables are independent of the two-bit descriptor CS. */
+ static inline void acsm_rdc_mrw_slot(unsigned int e, unsigned int cs, uint16_t o[4])
+--- a/src/train/rxen.c
++++ b/src/train/rxen.c
+@@ -62,6 +62,11 @@
+ 		csr_wr(DB_CSR(pb, d, 0, 0xaa), aa_fine_step(csr_rd(DB_CSR(pb, d, 0, 0xaa))));
+ }
+ 
++static void rxen_tmp_slot(unsigned int e, unsigned int shadows, uint16_t o[4])
++{
++	acsm_rxen_tmp_slot(e, shadows & 0xffu, shadows >> 8, o);
++}
++
+ /*
+  * RxEn mode 0 (MR20_A0[1:0] != 0, the K3 path), docsClean/07 e56f1e7
+  * "complete register sequence", with the slot-0 bursts of phases 1 and 2.
+@@ -90,14 +95,23 @@
+ 			csr_wr(0x70000u | (l << 8) | s, 0);
+ 
+ 	/* 3. temporary MRs, then the pattern MRs */
+-	if (acsm_mrw_burst(ps, shift, 3, tmp_ma, tmp_op, 3, &polls) ||
++	if (MB_GET(DfiFreqRatio) == 4) {
++		unsigned int shadows = mb_rd8(MB_MR10_A0) |
++				       ((unsigned int)mb_rd8(MB_MR18_A0) << 8);
++
++		if (acsm_load_gen(ps, 0, 12, rxen_tmp_slot, shadows) ||
++		    acsm_run_oneshot(ps, 0, 11, 0, shift, &polls) ||
++		    acsm_load_gen(ps, 0, 20, acsm_rdc_zero_slot, 3) ||
++		    acsm_run_oneshot(ps, 0, 19, 0, shift, &polls))
++			goto acsm_fail;
++	} else if (acsm_mrw_burst(ps, shift, 3, tmp_ma, tmp_op, 3, &polls) ||
+ 	    acsm_mrw_burst(ps, shift, 3, pat_ma, pat_op, 4, &polls)) {
+ 		log_words(0, LOG_ID_ASSERT, 3, __LINE__, polls, csr_rd(0x20021u));
+ 		return TRAIN_FAIL;
+ 	}
+ 
+ 	for (r = 0; r < 2; r++) {
+-		/* Experiment 082: defer UART output until after the RxEn commit. */
++		/* Experiment 086: defer UART output until after the RxEn commit. */
+ 		static uint16_t sync_aa[4][4];
+ 		static uint16_t trace[40][4][3];
+ 		static uint8_t locked_at[40];
+--- a/tests/test_acsm.c
++++ b/tests/test_acsm.c
+@@ -75,6 +75,27 @@
+ 	CHECK(s[0] == 0xc9d8u && s[1] == 0 && s[2] == 0 && s[3] == 0);
+ 	CHECK(s[4] == 0xc808u && s[5] == 0 && s[6] == 0 && s[7] == 0);
+ 
++	/* AN5: preserve shadow bits and check both halves of every NOP. */
++	for (unsigned int e = 0; e < 12; e++) {
++		static const uint16_t cmd[] = { 0xc558, 0xecc8, 0xc958, 0xc888, 0xd758, 0xc008 };
++
++		acsm_rxen_tmp_slot(e, 0x80, 1, s);
++		CHECK(s[1] == 0 && s[2] == 0);
++		CHECK(s[0] == ((e & 2u) ? 0 : cmd[e / 4 * 2 + e % 2]));
++		CHECK(s[3] == ((e & 2u) ? ((e & 1u) ? 0x0800 : 0x0b00) : 0x10));
++	}
++	for (unsigned int e = 0; e < 20; e++) {
++		static const uint16_t cmd[] = {
++			0xca58, 0xc108, 0xd0d8, 0xc008, 0xd158,
++			0xc008, 0xcfd8, 0xc008, 0xd058, 0xc008
++		};
++
++		acsm_rdc_zero_slot(e, 3, s);
++		CHECK(s[1] == 0 && s[2] == 0);
++		CHECK(s[0] == ((e & 2u) ? 0 : cmd[e / 4 * 2 + e % 2]));
++		CHECK(s[3] == ((e & 2u) ? ((e & 1u) ? 0x0400 : 0x7b00) : 0x10));
++	}
++
+ 	/* AN4: check all 20 slots, including both R1 companion bits. */
+ 	for (unsigned int cs = 1; cs <= 2; cs++) {
+ 		static const uint16_t cmd[] = {

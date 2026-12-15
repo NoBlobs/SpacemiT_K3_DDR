@@ -88,6 +88,17 @@ in `build/bench/` (not versioned).
 | 073 | [rdc-pg-flip](073-rdc-pg-flip/readme.md) | done | r125 PG inversion nearly exchanged counters, gates 3/3/0/0 throughout. |
 | 074 | [rdc-reverse](074-rdc-reverse/readme.md) | done | r126 reversed constant MRW order, all 768 data-lane pairs identical to r125. |
 | 075 | [rdc-preamble](075-rdc-preamble/readme.md) | done | r127 changed RDC preamble, all 768 main-lane pairs unchanged. |
+| 076 | [rdc-an3](076-rdc-an3/readme.md) | done | r128 corrected broadcast and confirmed bb clears all data-lane counters before RDC. |
+| 077 | [rdc-sram](077-rdc-sram/readme.md) | done | r129 both SRAM ranges matched in all six checks. |
+| 078 | [rdc-rxen](078-rdc-rxen/readme.md) | done | r130 RxEn readbacks matched both ranks before and after RDC. |
+| 079 | [rdc-gate](079-rdc-gate/readme.md) | done | r131 dbyte 1 RxEn minus 0x40, all main-lane pairs unchanged. |
+| 080 | [rdc-tmrw](080-rdc-tmrw/readme.md) | done | r132 AN4 RDC MRW timing, all main-lane pairs matched r130. |
+| 081 | [rxen-trace](081-rxen-trace/readme.md) | done | r133 dbyte 1 aa = 001f after 97 bursts, last to lock on both ranks. |
+| 082 | [rxen-sync](082-rxen-sync/readme.md) | done | r134 all aa began at 0800, dbyte 1 reached 001f during the 97 bursts. |
+| 083 | [rxen-first](083-rxen-first/readme.md) | done | r135 dbytes 1 and 2 both reached 043f after one burst, then diverged. |
+| 084 | [rxen-32](084-rxen-32/readme.md) | done | r136 D1 and D2 separated by 62 fine steps after 32 bursts. |
+| 085 | [rxen-two](085-rxen-two/readme.md) | done | r137 D1 and D2 differed by two fine steps after two bursts. |
+| 086 | [rxen-an5](086-rxen-an5/readme.md) | done | r138 AN5 timing with CS 3, 18 passes on both ranks and unchanged RDC. |
 
 Scope: only DDR PMU firmware work and U-Boot patches for the free DDR
 firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in

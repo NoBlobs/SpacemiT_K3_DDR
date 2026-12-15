@@ -1,0 +1,57 @@
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -195,7 +195,7 @@
+ 		mb_wr8(vr_off[r], mv);
+ }
+ 
+-/* Experiment 077: AN2 constant-pattern reception control. */
++/* Experiment 078: AN2 constant-pattern reception control. */
+ static void commit_inner(void)
+ {
+ 	csr_wr(0x20028u, 1);
+@@ -253,6 +253,18 @@
+ 	return bad;
+ }
+ 
++static void log_rxen_boundary(uint32_t pb, unsigned int tag, unsigned int shot)
++{
++	for (unsigned int d = 0; d < 4; d++) {
++		uint32_t db = DB_CSR(pb, d, 0, 0);
++
++		log_words(0, LOG_ID_ASSERT, 11, tag, (shot << 16) | d,
++			  csr_rd(db + 0x20), csr_rd(db + 0x21), csr_rd(db + 0xaa),
++			  csr_rd(db + 0x56), csr_rd(db + 0xa7), csr_rd(db + 0xb0),
++			  csr_rd(db + 0xb1), csr_rd(db + 0xb3), csr_rd(db + 0xb4));
++	}
++}
++
+ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
+ 		     uint16_t stop, unsigned int rank)
+ {
+@@ -362,6 +374,8 @@
+ 			rc = -1;
+ 			break;
+ 		}
++		if (x % 4 == 0)
++			log_rxen_boundary(pb, 0x3a0u + rank, x);
+ 		log_rdc_counts(pb, 0x358u + rank, x);
+ 		sticky_clear(pb);
+ 		log_rdc_counts(pb, 0x35au + rank, x);
+@@ -370,6 +384,8 @@
+ 		if (rc)
+ 			break;
+ 		log_rdc_counts(pb, 0x352u + rank, x);
++		if (x % 4 == 0)
++			log_rxen_boundary(pb, 0x3a2u + rank, x);
+ 	}
+ 	for (l = 0; l < NLANES; l++)
+ 		for (k = 0; k < 8; k++)
+@@ -399,7 +415,7 @@
+ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
+ 		    uint8_t shift, uint16_t rep)
+ {
+-	const int diagnostic = 1; /* Experiment 077: stop after both ranks. */
++	const int diagnostic = 1; /* Experiment 078: stop after both ranks. */
+ 	unsigned int r, d, l, pass, x;
+ 	uint32_t polls = 0;
+ 

@@ -154,7 +154,24 @@ static inline void acsm_pack_wrlvl_sync(unsigned int cs, uint16_t out[ACSM_WRLVL
 	out[8][3] = s3;
 }
 
-/* AN2, K3 ratio 4: five rank-specific MRWs, each followed by r=2.
+/* AN5 temporary MRWs, ratio 4. */
+static inline void acsm_rxen_tmp_slot(unsigned int e, unsigned int cs, uint8_t mr10, uint8_t mr18,
+				      uint16_t o[4])
+{
+	static const uint8_t ma[] = { 10, 18, 46 };
+	unsigned int i = e / 4;
+	unsigned int op = i == 0 ? mr10 | 0x59u : i == 1 ? mr18 | 0x10u : 0;
+
+	o[0] = o[1] = o[2] = 0;
+	if (e & 2u) {
+		o[3] = (e & 1u) ? acsm_nop_hw7(16) : acsm_nop_hw3(16);
+		return;
+	}
+	o[0] = (e & 1u) ? acsm_mrw2(cs, op) : acsm_mrw1(cs, ma[i]);
+	o[3] = (cs & 2u) ? 0x10u : 0;
+}
+
+/* AN4, K3 ratio 4: each RDC setup MRW needs 32 more DFI clocks.
  * Channel enables are independent of the two-bit descriptor CS. */
 static inline void acsm_rdc_mrw_slot(unsigned int e, unsigned int cs, uint16_t o[4])
 {
@@ -164,8 +181,7 @@ static inline void acsm_rdc_mrw_slot(unsigned int e, unsigned int cs, uint16_t o
 
 	o[0] = o[1] = o[2] = o[3] = 0;
 	if (e & 2u) {
-		if (!(e & 1u))
-			o[3] = acsm_nop_hw3(2);
+		o[3] = (e & 1u) ? acsm_nop_hw7(15) : acsm_nop_hw3(15);
 		return;
 	}
 	o[0] = (e & 1u) ? acsm_mrw2(cs, op[i]) : acsm_mrw1(cs, ma[i]);

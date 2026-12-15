@@ -1,0 +1,36 @@
+--- a/src/train/rxen.c
++++ b/src/train/rxen.c
+@@ -97,8 +97,8 @@
+ 	}
+ 
+ 	for (r = 0; r < 2; r++) {
+-		/* Experiment 082: defer UART output until after the RxEn commit. */
+-		static uint16_t sync_aa[4][4];
++		/* Experiment 083: defer UART output until after the RxEn commit. */
++		static uint16_t sync_aa[5][4];
+ 		static uint16_t trace[40][4][3];
+ 		static uint8_t locked_at[40];
+ 		uint16_t aa[4], p1[4], p2[4], p3[4], cm[4];
+@@ -141,7 +141,12 @@
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0xba), 1);
+ 		for (d = 0; d < 4; d++)
+ 			sync_aa[1][d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
+-		if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0x0060, shift, &polls))
++		/* Diagnostic split: 1 + 96 bursts, no intermediate clear or fine step. */
++		if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0, shift, &polls))
++			goto acsm_fail;
++		for (d = 0; d < 4; d++)
++			sync_aa[4][d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
++		if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0x005f, shift, &polls))
+ 			goto acsm_fail;
+ 		for (d = 0; d < 4; d++)
+ 			p1[d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
+@@ -220,7 +225,7 @@
+ 				csr_wr(DB_CSR(pb, d, 0, 0x20u + r), cm[d]);
+ 		}
+ 		rxen_commit_triad();
+-		for (unsigned int n = 0; n < 4; n++)
++		for (unsigned int n = 0; n < 5; n++)
+ 			log_words(0, LOG_ID_ASSERT, 6, 0x3c2u + r, n,
+ 				  sync_aa[n][0], sync_aa[n][1], sync_aa[n][2], sync_aa[n][3]);
+ 		for (unsigned int n = 0; n < pass; n++) {

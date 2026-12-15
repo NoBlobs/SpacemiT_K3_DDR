@@ -195,7 +195,7 @@ static void rddqs_set_margin(unsigned int r, uint8_t mh, uint8_t mv)
 		mb_wr8(vr_off[r], mv);
 }
 
-/* Experiment 076: AN2 constant-pattern reception control. */
+/* Experiment 080: AN2 constant-pattern reception control. */
 static void commit_inner(void)
 {
 	csr_wr(0x20028u, 1);
@@ -213,6 +213,55 @@ static void log_rdc_counts(uint32_t pb, unsigned int tag, unsigned int shot)
 			       csr_rd(DB_CSR(pb, d, l, 0xb8));
 		log_words(0, LOG_ID_ASSERT, 11, tag, (shot << 16) | d,
 			  b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8]);
+	}
+}
+
+/* AN3: verify both complete SRAM ranges after the last write. */
+static unsigned int check_rdc_sram(uint8_t ps, unsigned int rank, unsigned int shot)
+{
+	uint16_t s37 = csr_rd(0x20037u), s41 = csr_rd(0x20041u + ps);
+	uint16_t s2a = csr_rd(0x2002au);
+	unsigned int i, k, bad = 0, first = 0, pair = 0;
+
+	csr_wr(0x20041u + ps, 0);
+	csr_wr(0x2002au, 0);
+	csr_wr(0x20037u, s37 | 0x40u);
+	for (i = 0; i < 38; i++) {
+		uint16_t words[4];
+		unsigned int slot = i < 20 ? i : 200 + i - 20;
+
+		if (i >= 20)
+			acsm_rdc_slot(i - 20, 1u << rank, words);
+		else if (shot == 4)
+			acsm_rdc_zero_slot(i, 1u << rank, words);
+		else
+			acsm_rdc_ones_slot(i, 1u << rank, words);
+		for (k = 0; k < 4; k++) {
+			unsigned int idx = 4 * slot + k;
+			uint16_t got = rd16(ACSM_SRAM_ARC + 2 * idx);
+
+			if (got != words[k] && bad++ == 0) {
+				first = 0x41000u + idx;
+				pair = ((uint32_t)words[k] << 16) | got;
+			}
+		}
+	}
+	csr_wr(0x20037u, s37);
+	csr_wr(0x2002au, s2a);
+	csr_wr(0x20041u + ps, s41);
+	log_words(0, LOG_ID_ASSERT, 5, 0x35eu + rank, shot, bad, first, pair);
+	return bad;
+}
+
+static void log_rxen_boundary(uint32_t pb, unsigned int tag, unsigned int shot)
+{
+	for (unsigned int d = 0; d < 4; d++) {
+		uint32_t db = DB_CSR(pb, d, 0, 0);
+
+		log_words(0, LOG_ID_ASSERT, 11, tag, (shot << 16) | d,
+			  csr_rd(db + 0x20), csr_rd(db + 0x21), csr_rd(db + 0xaa),
+			  csr_rd(db + 0x56), csr_rd(db + 0xa7), csr_rd(db + 0xb0),
+			  csr_rd(db + 0xb1), csr_rd(db + 0xb3), csr_rd(db + 0xb4));
 	}
 }
 
@@ -286,19 +335,26 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 			csr_wr(0x20023u + ps, 0);
 			if (acsm_load_gen(ps, 0, 20, x != 4 ? acsm_rdc_ones_slot :
 					  acsm_rdc_zero_slot, cs) ||
+			    check_rdc_sram(ps, rank, x) ||
 			    acsm_run_oneshot(ps, 0, 19, 0, shift, &polls)) {
 				rc = -1;
 				break;
 			}
+			/* AN3: sample the MRW configuration before switching to RDC. */
+			log_words(0, LOG_ID_ASSERT, 11, 0x35cu + rank, x,
+				  csr_rd(0x20022u + ps), csr_rd(0x20023u + ps), csr_rd(0x20027u),
+				  csr_rd(0x20041u + ps), csr_rd(0x20042u), csr_rd(0x20044u),
+				  csr_rd(0x2003du + ps), csr_rd(0x2003eu + ps), csr_rd(0x2003fu + ps));
 		}
 		/* Switch the comparator reference halfway through each MRW block. */
 		if (x % 2 == 0) {
-			for (l = 0; l < NLANES; l++)
-				for (k = 0; k < 8; k++)
-					csr_wr(0x70024u + (l << 8) + k, expected);
+			csr_wr(0x7f065u, 0);
+			for (k = 0; k < 8; k++)
+				csr_wr(0x70f24u + k, expected);
+			csr_wr(0x7f065u, 0x1ff);
+			csr_wr(0x7f060u, 0x85);
 		}
 		if (x % 4 == 0) {
-			csr_wr(0x7f060u, 0x85);
 			pulse_2f0a0(shift);
 			for (d = 0; d < 4; d++)
 				csr_wr(DB_CSR(pb, d, 0xf, 0xb5), 1);
@@ -318,6 +374,8 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 			rc = -1;
 			break;
 		}
+		if (x % 4 == 0)
+			log_rxen_boundary(pb, 0x3a0u + rank, x);
 		log_rdc_counts(pb, 0x358u + rank, x);
 		sticky_clear(pb);
 		log_rdc_counts(pb, 0x35au + rank, x);
@@ -326,6 +384,8 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 		if (rc)
 			break;
 		log_rdc_counts(pb, 0x352u + rank, x);
+		if (x % 4 == 0)
+			log_rxen_boundary(pb, 0x3a2u + rank, x);
 	}
 	for (l = 0; l < NLANES; l++)
 		for (k = 0; k < 8; k++)
@@ -355,7 +415,7 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 		    uint8_t shift, uint16_t rep)
 {
-	const int diagnostic = 1; /* Experiment 076: stop after both ranks. */
+	const int diagnostic = 1; /* Experiment 080: stop after both ranks. */
 	unsigned int r, d, l, pass, x;
 	uint32_t polls = 0;
 

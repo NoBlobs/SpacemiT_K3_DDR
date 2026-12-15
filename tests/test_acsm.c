@@ -75,7 +75,36 @@ int main(void)
 	CHECK(s[0] == 0xc9d8u && s[1] == 0 && s[2] == 0 && s[3] == 0);
 	CHECK(s[4] == 0xc808u && s[5] == 0 && s[6] == 0 && s[7] == 0);
 
-	/* AN2: check all 20 slots, including both R1 companion bits. */
+	/* AN5: preserve shadow bits and check both halves of every NOP. */
+	for (unsigned int e = 0; e < 12; e++) {
+		static const uint16_t cmd[] = { 0xc558, 0xecc8, 0xc958, 0xc888, 0xd758, 0xc008 };
+
+		acsm_rxen_tmp_slot(e, 3, 0x80, 1, s);
+		CHECK(s[1] == 0 && s[2] == 0);
+		CHECK(s[0] == ((e & 2u) ? 0 : cmd[e / 4 * 2 + e % 2]));
+		CHECK(s[3] == ((e & 2u) ? ((e & 1u) ? 0x0800 : 0x0b00) : 0x10));
+		for (unsigned int cs = 1; cs <= 2; cs++) {
+			uint16_t got[4];
+
+			acsm_rxen_tmp_slot(e, cs, 0x80, 1, got);
+			CHECK(got[0] == ((e & 2u) ? 0 : ((s[0] & 0x3fffu) | (cs << 14))));
+			CHECK(!got[1] && !got[2]);
+			CHECK(got[3] == ((e & 2u) ? s[3] : (cs - 1) * 0x10));
+		}
+	}
+	for (unsigned int e = 0; e < 20; e++) {
+		static const uint16_t cmd[] = {
+			0xca58, 0xc108, 0xd0d8, 0xc008, 0xd158,
+			0xc008, 0xcfd8, 0xc008, 0xd058, 0xc008
+		};
+
+		acsm_rdc_zero_slot(e, 3, s);
+		CHECK(s[1] == 0 && s[2] == 0);
+		CHECK(s[0] == ((e & 2u) ? 0 : cmd[e / 4 * 2 + e % 2]));
+		CHECK(s[3] == ((e & 2u) ? ((e & 1u) ? 0x0400 : 0x7b00) : 0x10));
+	}
+
+	/* AN4: check all 20 slots, including both R1 companion bits. */
 	for (unsigned int cs = 1; cs <= 2; cs++) {
 		static const uint16_t cmd[] = {
 			0x4a58, 0x4108, 0x50d8, 0x5b08, 0x5158,
@@ -85,7 +114,13 @@ int main(void)
 			acsm_rdc_mrw_slot(e, cs, s);
 			CHECK(s[1] == 0 && s[2] == 0);
 			if (e & 2u) {
-				CHECK(s[0] == 0 && s[3] == ((e & 1u) ? 0 : 0x2b00));
+				uint16_t nop = (e & 1u) ? 0x0400 : 0x7b00;
+
+				CHECK(s[0] == 0 && s[3] == nop);
+				acsm_rdc_zero_slot(e, cs, s);
+				CHECK(!s[0] && !s[1] && !s[2] && s[3] == nop);
+				acsm_rdc_ones_slot(e, cs, s);
+				CHECK(!s[0] && !s[1] && !s[2] && s[3] == nop);
 			} else {
 				CHECK(s[0] == cmd[e / 4 * 2 + e % 2] + (cs - 1) * 0x4000);
 				CHECK(s[3] == (cs - 1) * 0x10);

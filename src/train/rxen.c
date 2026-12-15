@@ -62,6 +62,11 @@ static void aa_step_all(uint32_t pb)
 		csr_wr(DB_CSR(pb, d, 0, 0xaa), aa_fine_step(csr_rd(DB_CSR(pb, d, 0, 0xaa))));
 }
 
+static void rxen_tmp_slot(unsigned int e, unsigned int shadows, uint16_t o[4])
+{
+	acsm_rxen_tmp_slot(e, shadows >> 16, shadows & 0xffu, (shadows >> 8) & 0xffu, o);
+}
+
 /*
  * RxEn mode 0 (MR20_A0[1:0] != 0, the K3 path), docsClean/07 e56f1e7
  * "complete register sequence", with the slot-0 bursts of phases 1 and 2.
@@ -90,13 +95,33 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 			csr_wr(0x70000u | (l << 8) | s, 0);
 
 	/* 3. temporary MRs, then the pattern MRs */
-	if (acsm_mrw_burst(ps, shift, 3, tmp_ma, tmp_op, 3, &polls) ||
+	if (MB_GET(DfiFreqRatio) == 4) {
+		unsigned int shadows = mb_rd8(MB_MR10_A0) |
+				       ((unsigned int)mb_rd8(MB_MR18_A0) << 8);
+
+		/* AN6 control: same timing, address each active rank separately. */
+		for (r = 0; r < 2; r++) {
+			unsigned int cs = 1u << r;
+
+			if (!rxen_required(c, r))
+				continue;
+			if (acsm_load_gen(ps, 0, 12, rxen_tmp_slot, shadows | (cs << 16)) ||
+			    acsm_run_oneshot(ps, 0, 11, 0, shift, &polls) ||
+			    acsm_load_gen(ps, 0, 20, acsm_rdc_zero_slot, cs) ||
+			    acsm_run_oneshot(ps, 0, 19, 0, shift, &polls))
+				goto acsm_fail;
+		}
+	} else if (acsm_mrw_burst(ps, shift, 3, tmp_ma, tmp_op, 3, &polls) ||
 	    acsm_mrw_burst(ps, shift, 3, pat_ma, pat_op, 4, &polls)) {
 		log_words(0, LOG_ID_ASSERT, 3, __LINE__, polls, csr_rd(0x20021u));
 		return TRAIN_FAIL;
 	}
 
 	for (r = 0; r < 2; r++) {
+		/* Experiment 087: defer UART output until after the RxEn commit. */
+		static uint16_t sync_aa[4][4];
+		static uint16_t trace[40][4][3];
+		static uint8_t locked_at[40];
 		uint16_t aa[4], p1[4], p2[4], p3[4], cm[4];
 		uint32_t b7b8 = 0, b7b8_1 = 0;
 		uint8_t hist[4] = { 0xff, 0xff, 0xff, 0xff };
@@ -117,6 +142,8 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 		csr_wr(0x7ff27u, 0);
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 0x0182);
 		csr_wr(DB_CSR(pb, 0xf, 0xf, 0xaa), 0x0800);
+		for (d = 0; d < 4; d++)
+			sync_aa[0][d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
 		csr_wr(DB_CSR(pb, 0xf, 0xf, 0xbe), 0);
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xbe), 1);
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xa7), 0x0200);
@@ -133,13 +160,19 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 		}
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb9), 1);
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xba), 1);
+		for (d = 0; d < 4; d++)
+			sync_aa[1][d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
 		if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0x0060, shift, &polls))
 			goto acsm_fail;
 		for (d = 0; d < 4; d++)
 			p1[d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
 		aa_step_all(pb);
+		for (d = 0; d < 4; d++)
+			sync_aa[2][d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
 		if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0, shift, &polls))
 			goto acsm_fail;
+		for (d = 0; d < 4; d++)
+			sync_aa[3][d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
 		rxen_sticky_clear(pb);
 
 		/* 5. phase 2: coarse gate search, 3 consecutive b7 == 0; slots 0..35 */
@@ -155,6 +188,11 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 		for (pass = 0; pass < 40 && done != required; pass++) {
 			if (acsm_run_oneshot(ps, 0, (uint16_t)(n2 - 1u), 0, shift, &polls))
 				goto acsm_fail;
+			for (d = 0; d < 4; d++) {
+				trace[pass][d][0] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
+				trace[pass][d][1] = csr_rd(DB_CSR(pb, d, 0, 0xb7));
+				trace[pass][d][2] = csr_rd(DB_CSR(pb, d, 0, 0xb8));
+			}
 			if (pass < 16) {
 				b7b8 |= (uint32_t)(csr_rd(DB_CSR(pb, 0, 0, 0xb7)) != 0) << pass |
 					(uint32_t)(csr_rd(DB_CSR(pb, 0, 0, 0xb8)) != 0) << (16 + pass);
@@ -172,6 +210,7 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 				else
 					done |= 1u << d;
 			}
+			locked_at[pass] = done;
 			rxen_sticky_clear(pb);
 		}
 		locked[r] = done;
@@ -202,6 +241,19 @@ static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps
 				csr_wr(DB_CSR(pb, d, 0, 0x20u + r), cm[d]);
 		}
 		rxen_commit_triad();
+		for (unsigned int n = 0; n < 4; n++)
+			log_words(0, LOG_ID_ASSERT, 6, 0x3c2u + r, n,
+				  sync_aa[n][0], sync_aa[n][1], sync_aa[n][2], sync_aa[n][3]);
+		for (unsigned int n = 0; n < pass; n++) {
+			uint32_t counts[4];
+
+			for (d = 0; d < 4; d++)
+				counts[d] = ((uint32_t)trace[n][d][1] << 16) | trace[n][d][2];
+			log_words(0, LOG_ID_ASSERT, 10, 0x3c0u + r,
+				  (n << 16) | locked_at[n], trace[n][0][0], trace[n][1][0],
+				  trace[n][2][0], trace[n][3][0],
+				  counts[0], counts[1], counts[2], counts[3]);
+		}
 		/*
 		 * tag 0x380 | rank: passes, b7 history, per dbyte phase 2/3 aa and
 		 * the commit; tag 0x390 | rank: dbyte 0 phase-1 aa, b7/b8 != 0 per

@@ -1,0 +1,49 @@
+--- a/src/train/rxen.c
++++ b/src/train/rxen.c
+@@ -97,6 +97,9 @@
+ 	}
+ 
+ 	for (r = 0; r < 2; r++) {
++		/* Experiment 081: defer UART output until after the RxEn commit. */
++		static uint16_t trace[40][4][3];
++		static uint8_t locked_at[40];
+ 		uint16_t aa[4], p1[4], p2[4], p3[4], cm[4];
+ 		uint32_t b7b8 = 0, b7b8_1 = 0;
+ 		uint8_t hist[4] = { 0xff, 0xff, 0xff, 0xff };
+@@ -155,6 +158,11 @@
+ 		for (pass = 0; pass < 40 && done != required; pass++) {
+ 			if (acsm_run_oneshot(ps, 0, (uint16_t)(n2 - 1u), 0, shift, &polls))
+ 				goto acsm_fail;
++			for (d = 0; d < 4; d++) {
++				trace[pass][d][0] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
++				trace[pass][d][1] = csr_rd(DB_CSR(pb, d, 0, 0xb7));
++				trace[pass][d][2] = csr_rd(DB_CSR(pb, d, 0, 0xb8));
++			}
+ 			if (pass < 16) {
+ 				b7b8 |= (uint32_t)(csr_rd(DB_CSR(pb, 0, 0, 0xb7)) != 0) << pass |
+ 					(uint32_t)(csr_rd(DB_CSR(pb, 0, 0, 0xb8)) != 0) << (16 + pass);
+@@ -172,6 +180,7 @@
+ 				else
+ 					done |= 1u << d;
+ 			}
++			locked_at[pass] = done;
+ 			rxen_sticky_clear(pb);
+ 		}
+ 		locked[r] = done;
+@@ -202,6 +211,16 @@
+ 				csr_wr(DB_CSR(pb, d, 0, 0x20u + r), cm[d]);
+ 		}
+ 		rxen_commit_triad();
++		for (unsigned int n = 0; n < pass; n++) {
++			uint32_t counts[4];
++
++			for (d = 0; d < 4; d++)
++				counts[d] = ((uint32_t)trace[n][d][1] << 16) | trace[n][d][2];
++			log_words(0, LOG_ID_ASSERT, 10, 0x3b0u + r,
++				  (n << 16) | locked_at[n], trace[n][0][0], trace[n][1][0],
++				  trace[n][2][0], trace[n][3][0],
++				  counts[0], counts[1], counts[2], counts[3]);
++		}
+ 		/*
+ 		 * tag 0x380 | rank: passes, b7 history, per dbyte phase 2/3 aa and
+ 		 * the commit; tag 0x390 | rank: dbyte 0 phase-1 aa, b7/b8 != 0 per
