@@ -107,7 +107,15 @@ in `build/bench/` (not versioned).
 | 092 | [rxen-quiet](092-rxen-quiet/readme.md) | done | r144 deferred logging, unchanged RxEn and RDC. |
 | 093 | [rxen-seed](093-rxen-seed/readme.md) | done | r145 seed 0820 increased RxEn spread, unchanged RDC. |
 | 094 | [rxen-counts](094-rxen-counts/readme.md) | done | r146 D1 phase 1 counts 0/776 then 8/776 on both ranks. |
+| 095 | [rxen-track](095-rxen-track/readme.md) | done | r147 D1 and D2 separated between samples 2 and 8, early R1 D2 lock. |
+| 096 | [rxen-lock](096-rxen-lock/readme.md) | done | r148 continuous 97 bursts, phase 2 completed in 14/18/15/14 passes on both ranks. |
+| 097 | [rxen-65](097-rxen-65/readme.md) | done | r149 D1 reached 003f after 65 uninterrupted bursts on both ranks. |
+| 098 | [rxen-an9](098-rxen-an9/readme.md) | done | r150 closing MRWs completed, receiver registers differ from AN9. |
+| 099 | [rx-stage](099-rx-stage/readme.md) | done | r151 DevInit changes a3 and 0f, while 00 and 57 already differ at entry. |
 
 Scope: only DDR PMU firmware work and U-Boot patches for the free DDR
 firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in
 `U-Boot/logs/`; numbers 028, 030, 031, 032 and 033 moved there and are not reused.
+| 100 | [rxen-a3](100-rxen-a3/readme.md) | done | r152 Entry a3 during RxEn left commits and RDC unchanged. |
+| 101 | [rxen-0f](101-rxen-0f/readme.md) | done | r153 Entry 0f during RxEn left commits and RDC unchanged. |
+| 102 | [rxen-both](102-rxen-both/readme.md) | done | r154 Entry a3 and 0f together during RxEn matched r151–r153. |

@@ -1,0 +1,48 @@
+--- a/src/train/rxen.c
++++ b/src/train/rxen.c
+@@ -142,7 +142,7 @@
+ 	for (unsigned int unit = 0; unit < (per_unit ? 4u : 2u); unit++) {
+ 		unsigned int ch = per_unit ? unit & 1u : 0;
+ 		r = per_unit ? unit / 2 : unit;
+-		/* Experiment 094: defer UART output until after the RxEn commit. */
++		/* Experiment 095: defer UART output until after the RxEn commit. */
+ 		static uint16_t detector[4][4], route[3], gates[4];
+ 		static uint32_t sync_counts[2][4];
+ 		static uint16_t sync_aa[4][4];
+@@ -218,10 +218,22 @@
+ 			detector[d][2] = csr_rd(DB_CSR(pb, d, 0, 0xb9));
+ 			detector[d][3] = csr_rd(DB_CSR(pb, d, 0, 0xba));
+ 		}
+-		if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0x0060, shift, &polls))
+-			goto acsm_fail;
+-		for (d = 0; d < 4; d++)
+-			p1[d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
++		/* AN8: keep PG zero. Read the tracker without clearing between launches. */
++		static const uint8_t totals[] = { 1, 2, 8, 16, 32, 64, 97 };
++		static uint16_t samples[sizeof(totals)][4];
++		unsigned int prev = 0;
++
++		for (unsigned int n = 0; n < sizeof(totals); n++) {
++			unsigned int repeat = totals[n] - prev - 1u;
++
++			if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), repeat, shift, &polls))
++				goto acsm_fail;
++			for (d = 0; d < 4; d++) {
++				p1[d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));
++				samples[n][d] = p1[d];
++			}
++			prev = totals[n];
++		}
+ 		for (d = 0; d < 4; d++)
+ 			sync_counts[0][d] = ((uint32_t)csr_rd(DB_CSR(pb, d, 0, 0xb7)) << 16) |
+ 					      csr_rd(DB_CSR(pb, d, 0, 0xb8));
+@@ -303,6 +315,9 @@
+ 				csr_wr(DB_CSR(pb, d, 0, 0x20u + r), cm[d]);
+ 		}
+ 		rxen_commit_triad();
++		for (unsigned int n = 0; n < sizeof(totals); n++)
++			log_words(0, LOG_ID_ASSERT, 7, 0x3e3u, unit, totals[n],
++				  samples[n][0], samples[n][1], samples[n][2], samples[n][3]);
+ 		if (per_unit)
+ 			log_words(0, LOG_ID_ASSERT, 7, 0x3d0u, unit, required,
+ 				  gates[0], gates[1], gates[2], gates[3]);

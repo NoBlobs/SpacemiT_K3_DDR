@@ -12,48 +12,37 @@ This file keeps **only the questions still open**. Answered questions
 AB1–AB4, AC1–AC6, AD1–AD4, AE1, AE2, AF1–AF5, AG1–AG4, AH1, AH2, AI1, AI2, AJ1, R1 with the 4800 MT/s envelope) are in
 `docsClean/` and in the git history of this file (last full version:
 `git show 983586a:docs/questions.md`). docsClean was last read at
-`d24f7f6` (2026-12-15).
+`c30f0a0` (2026-12-15).
 
 Notation: PHY CSR indices are host DPHY word indices (ARC address
 `0x90000000 + 2*index`); `0x01<d><l><off>` is dbyte `d`, lane `l`, offset
 `off` of group `0x01`. "DevInit" is `SequenceCtrl[0]`. Experiments are
 `logsRefs/NNN-*/readme.md`.
 
-## AN8 — PMU-side ACSM SRAM access during RxEn
+## AN10 — Closing MRW SRAM access
 
-AN7 addresses the host gate 0d0000 and states that 2002a stays 1.
-Our ARC firmware temporarily sets 20041/2002a to 0 and 20037[6] to 1
-for verified SRAM writes, then restores the routing before launch.
-[020](../logsRefs/020-acsm-sram-write-gate/readme.md) tested entry 200.
-[088](../logsRefs/088-rxen-routing/readme.md) confirmed the expected
-pre-launch values but did not establish equivalence during loading.
+AN9 clears 20041 before the closing three MRWs. AN8 describes direct
+SRAM access with 20041 and 2002a both high. What is the reference
+PMU SRAM access sequence for the closing block with 20041 low?
 
-For slot 0, what ARC address and PMU-side access sequence does the
-reference use to load the temporary MRWs, pattern MRWs and phases 1
-and 2 while keeping 2002a high? Is direct readback valid in that state?
-Does temporarily toggling 20041/2002a and 20037[6] affect tracking
-even after restoration?
+[098/r150](../logsRefs/098-rxen-an9/readme.md) completed all four
+closing bursts without SRAM mismatches. At phase 1 entry a3 was
+0000/000c/0000/000c and 0f/00/57 were 1006/0006/0000. Chapter 07
+describes 1089/0001 for 0f/57 as host writes after PMU halt. Were
+AN9 values sampled live before the first 97 bursts or after training?
+When exactly should the PMU restore a3 and change 0f, 00 and 57?
 
-[090/r142](../logsRefs/090-rxen-direct/readme.md) verified all 136
-halfwords after direct phase 1 writes on each of A0/B0/A1/B1 without
-fallback. MRW and phase 2 still switched the gate. RDC matched 089.
+[099/r151](../logsRefs/099-rx-stage/readme.md) observed a3 = 0b33/0b3f
+and 0f = 1086 before DevInit, then 0000/000c and 1006 at all subsequent
+stage boundaries through RdDQS. 00/57 were 0006/0000 throughout.
+Does the reference temporarily restore a3 specifically for RxEn?
 
-[091/r143](../logsRefs/091-rxen-direct-all/readme.md) verified all
-1632 halfwords across the 16 direct loads without fallback. Both MRW
-blocks and phases 1 and 2 now use direct writes. All 768 main-lane
-RDC pairs still matched 090. Are there timing limits between loading
-the blocks and launching the bursts?
+[100/r152](../logsRefs/100-rxen-a3/readme.md) restored entry a3 only
+during RxEn. Both ranks retained the same commits and all 768 RDC
+pairs matched r151.
 
-[092/r144](../logsRefs/092-rxen-quiet/readme.md) deferred gate logging
-and suppressed successful load messages. Both ranks still took 18
-passes on A and 15 on B. All 768 main-lane RDC pairs matched 091.
+[101/r153](../logsRefs/101-rxen-0f/readme.md) independently restored
+0f to 1086 during RxEn with the same result as r152.
 
-[093/r145](../logsRefs/093-rxen-seed/readme.md) shifted the initial
-aa by +32 fine steps. Both ranks committed 03ff/04ff/047d/03ff but
-all 768 main-lane RDC pairs matched 092. Are b7/b8 meaningful while
-b1 = 0182, and what values are expected after the first 97 bursts?
-
-[094/r146](../logsRefs/094-rxen-counts/readme.md) measured D1 lane 0
-b7/b8 = 0/776 on both ranks after 97 bursts and 8/776 after the
-single burst. Does the phase detector use the PG comparison result
-or sample RDQS independently of the expected words?
+[102/r154](../logsRefs/102-rxen-both/readme.md) combined both changes
+during RxEn. All four runs had identical RxEn results and RDC pairs.

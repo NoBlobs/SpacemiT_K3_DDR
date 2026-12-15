@@ -101,6 +101,9 @@ static int validate(struct train_ctx *c)
 int main(void)
 {
 	struct train_ctx ctx = { 0 };
+	uint16_t initial_0f[4], saved_0f[4];
+	uint16_t initial_a3[4], saved_a3[4];
+	int have_initial = 0;
 	uint32_t boot[3] = { FW_ID_TRAIN, TRAIN_VERSION, 0 };
 	unsigned int i;
 	uint32_t incomplete = 0;
@@ -134,7 +137,52 @@ int main(void)
 		if (!(ctx.seq & (1u << stages[i].bit)))
 			continue;
 		mbox_major(MAJOR_STAGE_BASE + stages[i].bit);
+		/* Experiment 100: receiver state before each early stage. */
+		if (stages[i].bit <= 3 || stages[i].bit == 12) {
+			for (unsigned int d = 0; d < 4; d++) {
+				uint32_t db = 0x10000u | (d << 12);
+
+				log_words(0, LOG_ID_ASSERT, 7, 0x410u, stages[i].bit, d,
+					  csr_rd(db + 0xa3), csr_rd(db + 0x0f),
+					  csr_rd(db), csr_rd(db + 0x57));
+			}
+		}
+		/* Diagnostic only: reuse the entry values of CSRs a3 and 0f during RdDQS. */
+		if (stages[i].bit == 0) {
+			for (unsigned int d = 0; d < 4; d++) {
+				initial_0f[d] = csr_rd(0x1000fu + (d << 12));
+				initial_a3[d] = csr_rd(0x100a3u + (d << 12));
+			}
+			have_initial = 1;
+		}
+		int probe = have_initial && stages[i].bit == 3 && !MB_GET(Quickboot);
+		if (probe) {
+			for (unsigned int d = 0; d < 4; d++) {
+				uint32_t addr = 0x1000fu + (d << 12);
+
+				saved_0f[d] = csr_rd(addr);
+				csr_wr(addr, initial_0f[d]);
+				addr = 0x100a3u + (d << 12);
+				saved_a3[d] = csr_rd(addr);
+				csr_wr(addr, initial_a3[d]);
+				log_words(0, LOG_ID_ASSERT, 4, 0x411u, d,
+					  csr_rd(addr), csr_rd(0x1000fu + (d << 12)));
+			}
+		}
 		st = stages[i].run(&ctx);
+		if (probe) {
+			for (unsigned int d = 0; d < 4; d++) {
+				uint32_t addr = 0x1000fu + (d << 12);
+
+				csr_wr(addr, saved_0f[d]);
+				if (csr_rd(addr) != saved_0f[d])
+					st = TRAIN_FAIL;
+				addr = 0x100a3u + (d << 12);
+				csr_wr(addr, saved_a3[d]);
+				if (csr_rd(addr) != saved_a3[d])
+					st = TRAIN_FAIL;
+			}
+		}
 		log_words(0, LOG_ID_STAGE, 2, stages[i].bit, st);
 		if (st == TRAIN_FAIL)
 			fw_fatal();

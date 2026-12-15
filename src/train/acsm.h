@@ -154,13 +154,13 @@ static inline void acsm_pack_wrlvl_sync(unsigned int cs, uint16_t out[ACSM_WRLVL
 	out[8][3] = s3;
 }
 
-/* AN5 temporary MRWs, ratio 4. */
-static inline void acsm_rxen_tmp_slot(unsigned int e, unsigned int cs, uint8_t mr10, uint8_t mr18,
+/* AN9 opening and closing MRWs, ratio 4. MR46 is zero on K3. */
+static inline void acsm_rxen_mr_slot(unsigned int e, unsigned int cs, uint8_t mr10, uint8_t mr18,
 				      uint16_t o[4])
 {
 	static const uint8_t ma[] = { 10, 18, 46 };
 	unsigned int i = e / 4;
-	unsigned int op = i == 0 ? mr10 | 0x59u : i == 1 ? mr18 | 0x10u : 0;
+	unsigned int op = i == 0 ? mr10 : i == 1 ? mr18 : 0;
 
 	o[0] = o[1] = o[2] = 0;
 	if (e & 2u) {

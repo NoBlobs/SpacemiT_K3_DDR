@@ -20,5 +20,12 @@ int main(void)
 	c.cs_b = 3;
 	done[1] = 12;
 	CHECK(rxen_status(&c, done) == TRAIN_OK);
+	uint8_t hist = 0xff;
+	for (int i = 0; i < 2; i++) {
+		CHECK(!rxen_match(&hist, 0));
+		CHECK(!rxen_match(&hist, 0));
+		CHECK(rxen_match(&hist, 0));
+		CHECK(!rxen_match(&hist, 8));
+	}
 	CHECK_DONE("test_rxen");
 }

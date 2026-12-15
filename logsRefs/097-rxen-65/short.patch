@@ -1,0 +1,21 @@
+--- a/src/train/rxen.c
++++ b/src/train/rxen.c
+@@ -142,7 +142,7 @@
+ 	for (unsigned int unit = 0; unit < (per_unit ? 4u : 2u); unit++) {
+ 		unsigned int ch = per_unit ? unit & 1u : 0;
+ 		r = per_unit ? unit / 2 : unit;
+-		/* Experiment 096: defer UART output until after the RxEn commit. */
++		/* Experiment 097: defer UART output until after the RxEn commit. */
+ 		static uint16_t detector[4][4], route[3], gates[4];
+ 		static uint32_t sync_counts[2][4];
+ 		static uint16_t sync_aa[4][4];
+@@ -218,7 +218,8 @@
+ 			detector[d][2] = csr_rd(DB_CSR(pb, d, 0, 0xb9));
+ 			detector[d][3] = csr_rd(DB_CSR(pb, d, 0, 0xba));
+ 		}
+-		if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0x0060, shift, &polls))
++		/* Diagnostic: observe the phase 1 tracker after 65 uninterrupted bursts. */
++		if (acsm_run_oneshot(ps, 0, (uint16_t)(n1 - 1u), 0x0040, shift, &polls))
+ 			goto acsm_fail;
+ 		for (d = 0; d < 4; d++)
+ 			p1[d] = csr_rd(DB_CSR(pb, d, 0, 0xaa));

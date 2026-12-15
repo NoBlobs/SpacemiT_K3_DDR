@@ -1,0 +1,271 @@
+--- a/src/train/rxen.c
++++ b/src/train/rxen.c
+@@ -64,7 +64,7 @@
+ 
+ static void rxen_tmp_slot(unsigned int e, unsigned int shadows, uint16_t o[4])
+ {
+-	acsm_rxen_tmp_slot(e, shadows >> 16, shadows & 0xffu, (shadows >> 8) & 0xffu, o);
++	acsm_rxen_mr_slot(e, shadows >> 16, shadows & 0xffu, (shadows >> 8) & 0xffu, o);
+ }
+ 
+ /* RxEn only: verify the entire MRW block before allowing a launch. */
+@@ -103,6 +103,31 @@
+ 	csr_wr(0x2f0a0u, 0);
+ }
+ 
++static void rxen_route(uint32_t pb, uint8_t ps)
++{
++	/* 1. routing and pattern generator */
++	csr_wr(0x3f084u, 0);
++	csr_wr(DB_CSR(pb, 0xf, 0, 0x0a), 0);
++	csr_wr(0x2002au + ps, 1);
++	csr_wr(0x20041u + ps, 1);
++}
++
++static void rxen_teardown(uint32_t pb, uint8_t ps, uint8_t shift)
++{
++	/* teardown */
++	csr_wr(DB_CSR(pb, 0xf, 0, 0xa7), 0);
++	csr_wr(DB_CSR(pb, 0xf, 0, 0xa2), 0x0020);
++	csr_wr(DB_CSR(pb, 0xf, 0, 0xa2), 0);
++	csr_wr(0x2f059u, 0);
++	csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 0);
++	csr_wr(0x3f084u, 1);
++	csr_wr(DB_CSR(pb, 0xf, 0, 0x0a), 1);
++	csr_wr(0x20041u + ps, 0);
++	csr_wr(0x2f0a0u, 1);
++	acsm_delay_dfi_clks(32, shift);
++	csr_wr(0x2f0a0u, 0);
++}
++
+ /*
+  * RxEn mode 0 (MR20_A0[1:0] != 0, the K3 path), docsClean/07 e56f1e7
+  * "complete register sequence", with the slot-0 bursts of phases 1 and 2.
+@@ -119,19 +144,15 @@
+ 	unsigned int r, d, l, s, pass, n1, n2;
+ 	uint8_t locked[2] = { 0 };
+ 
+-	/* 1. routing and pattern generator */
+-	csr_wr(0x3f084u, 0);
+-	csr_wr(DB_CSR(pb, 0xf, 0, 0x0a), 0);
+-	csr_wr(0x2002au + ps, 1);
+-	csr_wr(0x20041u + ps, 1);
++	const int per_unit = MB_GET(DfiFreqRatio) == 4;
++	if (!per_unit)
++		rxen_route(pb, ps);
+ 	for (s = 0x61; s <= 0x64; s++)
+ 		csr_wr(0x70000u | s, 0);
+ 	for (l = 0; l < NLANES; l++)
+ 		for (s = 0x24; s <= 0x2b; s++)
+ 			csr_wr(0x70000u | (l << 8) | s, 0);
+ 
+-	const int per_unit = MB_GET(DfiFreqRatio) == 4;
+-
+ 	if (!per_unit && (acsm_mrw_burst(ps, shift, 3, tmp_ma, tmp_op, 3, &polls) ||
+ 			  acsm_mrw_burst(ps, shift, 3, pat_ma, pat_op, 4, &polls))) {
+ 		log_words(0, LOG_ID_ASSERT, 3, __LINE__, polls, csr_rd(0x20021u));
+@@ -142,7 +163,9 @@
+ 	for (unsigned int unit = 0; unit < (per_unit ? 4u : 2u); unit++) {
+ 		unsigned int ch = per_unit ? unit & 1u : 0;
+ 		r = per_unit ? unit / 2 : unit;
+-		/* Experiment 096: defer UART output until after the RxEn commit. */
++		/* Experiment 098: defer UART output until after the RxEn commit. */
++		static const uint8_t rxoff[] = { 0xa3, 0xf, 0, 0xa, 5, 0xb, 0x57, 0xa2, 0xb5 };
++		static uint16_t rx[4][9];
+ 		static uint16_t detector[4][4], route[3], gates[4];
+ 		static uint32_t sync_counts[2][4];
+ 		static uint16_t sync_aa[4][4];
+@@ -160,6 +183,9 @@
+ 		if (per_unit)
+ 			rxen_channels(ch ? 0 : c->cs_a, ch ? c->cs_b : 0,
+ 				      ch ? 0x0f : 0xf0, shift);
++		unsigned int idx = 2 * ch + r, cs = 1u << r;
++		if (per_unit)
++			rxen_route(pb, ps);
+ 		/* 2. the 16-entry setup table */
+ 		csr_wr(0x2f059u, 0x0003);
+ 		csr_wr(DB_CSR(pb, 0xf, 0xf, 0xb5), 0);
+@@ -179,13 +205,15 @@
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0xbe), 1);
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0xa7), 0x0200);
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0xa2), 0x0002);
++		for (d = 0; d < 4; d++)
++			if (!(required & (1u << d)))
++				csr_wr(DB_CSR(pb, d, 0xf, 0xb5), 0);
+ 		rxen_sticky_clear_init(pb);
+ 		csr_wr(0x20079u, 1);
+ 		csr_wr(0x20079u, 0);
+ 
+ 		if (per_unit) {
+-			unsigned int idx = 2 * ch + r, cs = 1u << r;
+-			unsigned int shadows = mb_rd8(MB_MR10_A0 + idx) |
++			unsigned int shadows = 0x59u | 0x1000u |
+ 				((unsigned int)mb_rd8(MB_MR18_A0 + idx) << 8);
+ 
+ 			gates[0] = csr_rd(0x20072u);
+@@ -213,6 +241,8 @@
+ 		route[1] = csr_rd(0x20037u);
+ 		route[2] = csr_rd(0x20041u + ps);
+ 		for (d = 0; d < 4; d++) {
++			for (unsigned int k = 0; k < sizeof(rxoff); k++)
++				rx[d][k] = csr_rd(DB_CSR(pb, d, 0, rxoff[k]));
+ 			detector[d][0] = csr_rd(DB_CSR(pb, d, 0, 0xa7));
+ 			detector[d][1] = csr_rd(DB_CSR(pb, d, 0, 0xb1));
+ 			detector[d][2] = csr_rd(DB_CSR(pb, d, 0, 0xb9));
+@@ -261,12 +291,11 @@
+ 				b7b8_1 |= (uint32_t)(csr_rd(DB_CSR(pb, 1, 0, 0xb7)) != 0) << pass |
+ 					  (uint32_t)(csr_rd(DB_CSR(pb, 1, 0, 0xb8)) != 0) << (16 + pass);
+ 			}
++			done = 0;
+ 			for (d = 0; d < 4; d++) {
+-				if (!(required & (1u << d)) || (done & (1u << d)))
++				if (!(required & (1u << d)))
+ 					continue;
+-				hist[d] = (uint8_t)((hist[d] << 1) |
+-						    (csr_rd(DB_CSR(pb, d, 0, 0xb7)) != 0));
+-				if (hist[d] & 0x07u)
++				if (!rxen_match(&hist[d], trace[pass][d][1]))
+ 					csr_wr(DB_CSR(pb, d, 0, 0xaa),
+ 					       (uint16_t)(csr_rd(DB_CSR(pb, d, 0, 0xaa)) + 0x400u));
+ 				else
+@@ -288,7 +317,7 @@
+ 		aa_step_all(pb);
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb5), 0);
+ 		for (d = 0; d < 4; d++)
+-			csr_wr(DB_CSR(pb, d, 0, 0xb5), 1);
++			csr_wr(DB_CSR(pb, d, 0, 0xb5), (required >> d) & 1u);
+ 		csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 0x0081);
+ 		if (acsm_run_oneshot(ps, 0, (uint16_t)(n2 - 1u), 0x0040, shift, &polls))
+ 			goto acsm_fail;
+@@ -303,6 +332,20 @@
+ 				csr_wr(DB_CSR(pb, d, 0, 0x20u + r), cm[d]);
+ 		}
+ 		rxen_commit_triad();
++		if (per_unit) {
++			unsigned int restore = mb_rd8(MB_MR10_A0 + idx) |
++				((unsigned int)mb_rd8(MB_MR18_A0 + idx) << 8) | (cs << 16);
++
++			rxen_teardown(pb, ps, shift);
++			if (rxen_load_mrw(ps, 12, rxen_tmp_slot, restore) ||
++			    acsm_run_oneshot(ps, 0, 11, 0, shift, &polls))
++				goto acsm_fail;
++			log_words(0, LOG_ID_ASSERT, 4, 0x3e5u, unit, restore, polls);
++		}
++		for (d = 0; d < 4; d++)
++			log_words(0, LOG_ID_ASSERT, 11, 0x3e6u, (unit << 16) | d,
++				  rx[d][0], rx[d][1], rx[d][2], rx[d][3], rx[d][4],
++				  rx[d][5], rx[d][6], rx[d][7], rx[d][8]);
+ 		/* One-based first completion pass, zero if never completed. */
+ 		for (d = 0; d < 4; d++) {
+ 			unsigned int first = 0, incomplete = 0;
+@@ -361,17 +404,8 @@
+ 	if (per_unit)
+ 		rxen_channels(c->cs_a, c->cs_b, 0, shift);
+ 
+-	/* teardown */
+-	csr_wr(DB_CSR(pb, 0xf, 0, 0xa7), 0);
+-	csr_wr(DB_CSR(pb, 0xf, 0, 0xa2), 0x0020);
+-	csr_wr(DB_CSR(pb, 0xf, 0, 0xa2), 0);
+-	csr_wr(0x2f059u, 0);
+-	csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 0);
+-	csr_wr(0x3f084u, 1);
+-	csr_wr(DB_CSR(pb, 0xf, 0, 0x0a), 1);
+-	csr_wr(0x20041u + ps, 0);
+-	csr_wr(0x2f0a0u, 1);
+-	csr_wr(0x2f0a0u, 0);
++	if (!per_unit)
++		rxen_teardown(pb, ps, shift);
+ 	return rxen_status(c, locked);
+ 
+ acsm_fail:
+--- a/src/train/rxen.h
++++ b/src/train/rxen.h
+@@ -4,6 +4,13 @@
+ 
+ #include "train/train.h"
+ 
++/* AN9: a later mismatch revokes a provisional three-pass lock. */
++static inline int rxen_match(uint8_t *history, uint16_t errors)
++{
++	*history = (uint8_t)((*history << 1) | (errors != 0));
++	return (*history & 7u) == 0;
++}
++
+ /* Each populated channel contributes two dbytes for this rank. */
+ static inline unsigned int rxen_required(const struct train_ctx *c, unsigned int rank)
+ {
+--- a/src/train/acsm.h
++++ b/src/train/acsm.h
+@@ -154,13 +154,13 @@
+ 	out[8][3] = s3;
+ }
+ 
+-/* AN5 temporary MRWs, ratio 4. */
+-static inline void acsm_rxen_tmp_slot(unsigned int e, unsigned int cs, uint8_t mr10, uint8_t mr18,
++/* AN9 opening and closing MRWs, ratio 4. MR46 is zero on K3. */
++static inline void acsm_rxen_mr_slot(unsigned int e, unsigned int cs, uint8_t mr10, uint8_t mr18,
+ 				      uint16_t o[4])
+ {
+ 	static const uint8_t ma[] = { 10, 18, 46 };
+ 	unsigned int i = e / 4;
+-	unsigned int op = i == 0 ? mr10 | 0x59u : i == 1 ? mr18 | 0x10u : 0;
++	unsigned int op = i == 0 ? mr10 : i == 1 ? mr18 : 0;
+ 
+ 	o[0] = o[1] = o[2] = 0;
+ 	if (e & 2u) {
+--- a/tests/test_acsm.c
++++ b/tests/test_acsm.c
+@@ -75,18 +75,18 @@
+ 	CHECK(s[0] == 0xc9d8u && s[1] == 0 && s[2] == 0 && s[3] == 0);
+ 	CHECK(s[4] == 0xc808u && s[5] == 0 && s[6] == 0 && s[7] == 0);
+ 
+-	/* AN5: preserve shadow bits and check both halves of every NOP. */
++	/* AN9: exact opening values and check both halves of every NOP. */
+ 	for (unsigned int e = 0; e < 12; e++) {
+-		static const uint16_t cmd[] = { 0xc558, 0xecc8, 0xc958, 0xc888, 0xd758, 0xc008 };
++		static const uint16_t cmd[] = { 0xc558, 0xec88, 0xc958, 0xc888, 0xd758, 0xc008 };
+ 
+-		acsm_rxen_tmp_slot(e, 3, 0x80, 1, s);
++		acsm_rxen_mr_slot(e, 3, 0x59, 0x11, s);
+ 		CHECK(s[1] == 0 && s[2] == 0);
+ 		CHECK(s[0] == ((e & 2u) ? 0 : cmd[e / 4 * 2 + e % 2]));
+ 		CHECK(s[3] == ((e & 2u) ? ((e & 1u) ? 0x0800 : 0x0b00) : 0x10));
+ 		for (unsigned int cs = 1; cs <= 2; cs++) {
+ 			uint16_t got[4];
+ 
+-			acsm_rxen_tmp_slot(e, cs, 0x80, 1, got);
++			acsm_rxen_mr_slot(e, cs, 0x59, 0x11, got);
+ 			CHECK(got[0] == ((e & 2u) ? 0 : ((s[0] & 0x3fffu) | (cs << 14))));
+ 			CHECK(!got[1] && !got[2]);
+ 			CHECK(got[3] == ((e & 2u) ? s[3] : (cs - 1) * 0x10));
+@@ -104,6 +104,15 @@
+ 		CHECK(s[3] == ((e & 2u) ? ((e & 1u) ? 0x0400 : 0x7b00) : 0x10));
+ 	}
+ 
++	for (unsigned int cs = 1; cs <= 2; cs++) {
++		acsm_rxen_mr_slot(1, cs, 0x58, 0x0d, s);
++		CHECK(s[0] == (cs << 14) + 0x2c08);
++		acsm_rxen_mr_slot(5, cs, 0x58, 0x0d, s);
++		CHECK(s[0] == (cs << 14) + 0x0688);
++		acsm_rxen_mr_slot(9, cs, 0x58, 0x0d, s);
++		CHECK(s[0] == (cs << 14) + 8);
++	}
++
+ 	/* AN4: check all 20 slots, including both R1 companion bits. */
+ 	for (unsigned int cs = 1; cs <= 2; cs++) {
+ 		static const uint16_t cmd[] = {
+--- a/tests/test_rxen.c
++++ b/tests/test_rxen.c
+@@ -20,5 +20,12 @@
+ 	c.cs_b = 3;
+ 	done[1] = 12;
+ 	CHECK(rxen_status(&c, done) == TRAIN_OK);
++	uint8_t hist = 0xff;
++	for (int i = 0; i < 2; i++) {
++		CHECK(!rxen_match(&hist, 0));
++		CHECK(!rxen_match(&hist, 0));
++		CHECK(rxen_match(&hist, 0));
++		CHECK(!rxen_match(&hist, 8));
++	}
+ 	CHECK_DONE("test_rxen");
+ }

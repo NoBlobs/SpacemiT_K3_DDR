@@ -4,9 +4,9 @@
 # Plano — Treinamento Independente de LPDDR5 (SpacemiT K3)
 
 > **Público-alvo:** agente de IA executor. Siga as fases **na ordem**, sem pular
-> gates, respeitando 100 % da Seção 1. docsClean em `d24f7f6`. Leia `docsClean/`
+> gates, respeitando 100 % da Seção 1. docsClean em `c30f0a0`. Leia `docsClean/`
 > sob demanda (cada fase diz o quê). Revisado em 2026-12-15 após o
-> [experimento 094](logsRefs/094-rxen-counts/readme.md). **Próximo teste: `r147` (fase C).**
+> [experimento 102](logsRefs/102-rxen-both/readme.md). **Próximo teste: `r155` (fase C).**
 
 ---
 
@@ -68,7 +68,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
    Compare `lpddr5_{imem,dmem}.bin` do U-Boot com `build/train/train.{imem,dmem}.bin`
    **da mesma árvore de fontes**. Confira que o SPL contém ambas as imagens.
    Em variantes, guarde o diff relativo à base, o fragmento e os hashes do SPL,
-   IMEM e DMEM. Última execução confirmada: **`r146`**. Transferência de `r92` sem confirmação.
+   IMEM e DMEM. Última execução confirmada: **`r154`**. Transferência de `r92` sem confirmação.
 
 ### 1.3 CPU ARCv2/EM (RF16)
 1. `make check && make test` antes de todo build de SPL.
@@ -80,7 +80,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
 
 ### 1.4 Registro
 - Todo run relevante: `build/bench/<ts>-rNN/` → `logsRefs/NNN-<nome>/`
-  (próximo número livre: **`095`**) com `readme.md`, `inputs.sha256` e linha em
+  (próximo número livre: **`103`**) com `readme.md`, `inputs.sha256` e linha em
   `logsRefs/README.md`. Só logs do firmware de DDR em `logsRefs/`; outros logs
   do U-Boot em `U-Boot/logs/`.
 - Perguntas para a docsClean em `docs/questions.md`: só as abertas; as
@@ -322,8 +322,27 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    256 passos nos dois ranks. Os 768 pares RDC repetiram r144.
    **r146 (094)**. D1 lane 0 b7/b8 = 0/776 e depois 8/776 nos
    dois ranks. RDC repetiu r144.
-   **r147 (095)**. Inverter PG da lane 0 somente na fase 1. Conferir
-   a escrita, restaurar antes da fase 2 e comparar aa e contadores.
+   **AN8 (7a4211e)**. Acesso direto confirmado. Sem prazo máximo entre
+   carga e disparo. Manter o mínimo de 6 clocks DFI após 20027. Na fase
+   1, aa segue RDQS_t diretamente. b7/b8 não alimentam o detector.
+   **r147 (095)**. D1/D2 iguais após 2, distintos após 8. A divisão
+   mudou o resultado final. D2 R1 travou no índice 8 e gravou 02d5.
+   **r148 (096)**. 97 contínuos, conclusão em 14/18/15/14 nos dois
+   ranks sem contagens incompletas. D2 R1 não repetiu o passo 9.
+   **r149 (097)**. 65 bursts contínuos. D1 em 003f com b7/b8 = 0/520
+   nos dois ranks. Os 768 pares RDC repetiram r148.
+   **r150 (098)**. AN9 aplicada. Quatro fechamentos em 3 polls,
+   RDC igual a r148. a3, 0f, 00 e 57 diferem da AN9. Ver AN10.
+   **r151 (099)**. DevInit altera a3 de 0b33/0b3f para 0000/000c
+   e 0f de 1086 para 1006. 00/57 já entram em 0006/0000. RDC igual a r150.
+   **r152 (100)**. a3 original apenas durante RxEn, confirmado em 3e6.
+   Mesmos commits e 768 pares RDC de r151. Sem janela.
+   **r153 (101)**. 0f de entrada (1086) somente durante RxEn. Retorno
+   a 1006 antes do RdDQS. Commits e 768 pares RDC iguais a r151.
+   **r154 (102)**. a3 e 0f de entrada juntos durante RxEn. Registros
+   380/381 e 768 pares RDC iguais em r151–r154. AN10 pendente.
+   **r155 (103)**. Aplicar ambos apenas ao entrar em RdDQS. Conferir
+   411 após escrita e comparar RDC com r151.
    Não validar treino com padrões constantes.
    Quando houver janela, preservar a subida treinada ao treinar a descida.
 3. Revisar 1D (`Pattern = 4`/`7`, externo `4e/4f`, interno

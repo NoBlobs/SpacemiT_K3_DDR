@@ -1,0 +1,33 @@
+--- a/src/train/rxen.c
++++ b/src/train/rxen.c
+@@ -142,7 +142,7 @@
+ 	for (unsigned int unit = 0; unit < (per_unit ? 4u : 2u); unit++) {
+ 		unsigned int ch = per_unit ? unit & 1u : 0;
+ 		r = per_unit ? unit / 2 : unit;
+-		/* Experiment 094: defer UART output until after the RxEn commit. */
++		/* Experiment 096: defer UART output until after the RxEn commit. */
+ 		static uint16_t detector[4][4], route[3], gates[4];
+ 		static uint32_t sync_counts[2][4];
+ 		static uint16_t sync_aa[4][4];
+@@ -303,6 +303,21 @@
+ 				csr_wr(DB_CSR(pb, d, 0, 0x20u + r), cm[d]);
+ 		}
+ 		rxen_commit_triad();
++		/* One-based first completion pass, zero if never completed. */
++		for (d = 0; d < 4; d++) {
++			unsigned int first = 0, incomplete = 0;
++
++			if (!(required & (1u << d)))
++				continue;
++			for (unsigned int n = 0; n < pass; n++) {
++				incomplete += trace[n][d][1] + trace[n][d][2] != 8;
++				if (locked_at[n] & (1u << d)) {
++					first = n + 1;
++					break;
++				}
++			}
++			log_words(0, LOG_ID_ASSERT, 6, 0x3e4u, unit, d, first, incomplete, cm[d]);
++		}
+ 		if (per_unit)
+ 			log_words(0, LOG_ID_ASSERT, 7, 0x3d0u, unit, required,
+ 				  gates[0], gates[1], gates[2], gates[3]);
