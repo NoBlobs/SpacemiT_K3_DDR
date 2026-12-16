@@ -150,3 +150,4 @@ firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in
 | 131 | [mrr-fifo](131-mrr-fifo/readme.md) | done | r190 All primary FIFO samples zero, all post-freeze pointers 63. |
 | 132 | [mrr-banks](132-mrr-banks/readme.md) | done | r191 Both banks read fc00/0000 before MRR, after done and after freeze. |
 | 133 | [an24-capture](133-an24-capture/readme.md) | done | r192 FIFO pointers move. MRR data does not distinguish addresses. |
+| 134 | [fifo-grid](134-fifo-grid/readme.md) | done | r193 No MR33/34 polarity response across 64 positions in either bank. |

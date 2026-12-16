@@ -6,7 +6,7 @@
 > **Público-alvo:** agente de IA executor. Siga as fases **na ordem**, sem pular
 > gates, respeitando 100 % da Seção 1. docsClean em `ce85224`. Leia `docsClean/`
 > sob demanda (cada fase diz o quê). Revisado em 2026-12-16 após o
-> [experimento 133](logsRefs/133-an24-capture/readme.md). **Fase C em RdDQS 1D.**
+> [experimento 134](logsRefs/134-fifo-grid/readme.md). **Fase C em RdDQS 1D.**
 
 ---
 
@@ -68,7 +68,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
    Compare `lpddr5_{imem,dmem}.bin` do U-Boot com `build/train/train.{imem,dmem}.bin`
    **da mesma árvore de fontes**. Confira que o SPL contém ambas as imagens.
    Em variantes, guarde o diff relativo à base, o fragmento e os hashes do SPL,
-   IMEM e DMEM. Última execução confirmada: **`r192`**. Transferência de `r92` sem confirmação.
+   IMEM e DMEM. Última execução confirmada: **`r193`**. Transferência de `r92` sem confirmação.
 
 ### 1.3 CPU ARCv2/EM (RF16)
 1. `make check && make test` antes de todo build de SPL.
@@ -402,6 +402,7 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    **r190 (131)**. FIFO primária zerada inclusive MR5 e MR8. Ponteiros 63 após congelamento.
    **r191 (132)**. Ambos os bancos com 70/71=fc00 e 73/74=0000 antes do MRR, após done e após congelamento. Ver AN24.
    **r192 (133)**. AN24 habilitou a captura nos dois bancos. Ponteiros 63→12 no MRR e 12→4 no RDC. Dados invariantes por MR. Ver AN25.
+   **r193 (134)**. Nenhuma das 64 posições dos dois bancos respondeu à inversão de MR33 ou MR34. Decodificação pendente em AN25.
    Manter bordas separadas (AN2) e parada após 1D até validar as janelas.
    Não validar treino com padrões constantes.
    Quando houver janela, preservar a subida treinada ao treinar a descida.

@@ -853,7 +853,9 @@ static void fifo_sample(uint32_t pb, unsigned int active, unsigned int phase)
 }
 
 /**
- * Sample eight beats in each bank. Tags 0x4b0 and 0x4b1 carry bytes.
+ * Sample all 64 absolute FIFO positions in both banks. Tags 0x4b8
+ * and 0x4b9 carry the key, starting position and eight words of four
+ * consecutive bytes each, lowest position in the low byte.
  * Tags 0x4b2 through 0x4b7 carry raw pointer and data halfwords,
  * ordered by phase then bank.
  *
@@ -864,7 +866,7 @@ static void fifo_sample(uint32_t pb, unsigned int active, unsigned int phase)
  */
 static void mrr_fifo(uint32_t pb, unsigned int active, uint32_t key)
 {
-	uint8_t data[4][2][8] = { 0 };
+	uint32_t data[4][2][16] = { 0 };
 
 	for (unsigned int d = 0; d < 4; d++)
 		if (active & (1u << d))
@@ -875,27 +877,29 @@ static void mrr_fifo(uint32_t pb, unsigned int active, uint32_t key)
 
 		if (!(active & (1u << d)))
 			continue;
-		for (unsigned int bank = 0; bank < 2; bank++)
+		for (unsigned int b = 0; b < 64; b++) {
+			csr_wr(a + 0x72, 0xc0u | b);
+			settle_vref();
 			for (unsigned int l = 0; l < 8; l++) {
-				unsigned int bit = csr_rd(a + 0x80 + l) & 7u;
-				unsigned int ptr = fifo_state[2][d][bank][l] >> 26;
+				unsigned int bit = (csr_rd(a + 0x80 + l) & 7u) + 8 * (b % 4);
 
-				for (unsigned int b = 0; b < 8; b++) {
-					csr_wr(a + 0x72, 0xc0u | ((ptr + b - 8u) & 63u));
-					settle_vref();
-					data[d][bank][b] |= (csr_rd(a + (l << 8) + 0x73 + bank) & 1u) << bit;
-				}
+				for (unsigned int bank = 0; bank < 2; bank++)
+					data[d][bank][b / 4] |=
+						(csr_rd(a + (l << 8) + 0x73 + bank) & 1u) << bit;
 			}
+		}
 		csr_wr(a + 0x72, 0);
 	}
 	for (unsigned int d = 0; d < 4; d++) {
 		if (!(active & (1u << d)))
 			continue;
 		for (unsigned int bank = 0; bank < 2; bank++) {
-			uint8_t *v = data[d][bank];
+			for (unsigned int half = 0; half < 2; half++) {
+				uint32_t *v = &data[d][bank][half * 8];
 
-			log_words(0, LOG_ID_ASSERT, 10, 0x4b0u + bank, key | d,
-				  v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+				log_words(0, LOG_ID_ASSERT, 11, 0x4b8u + bank, key | d, half * 32,
+					  v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+			}
 			for (unsigned int phase = 0; phase < 3; phase++) {
 				uint32_t *w = fifo_state[phase][d][bank];
 

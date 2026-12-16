@@ -28,3 +28,8 @@ same eight bytes per rank, bank and dbyte. Which pointer and beat range
 contain the valid response? Are 73/74 single bits or packed samples?
 Please provide a working MR5/MR8 trace with raw 70–74 values, read
 latency, capture reset order and expected byte for each bank.
+
+[134/r193](../logsRefs/134-fifo-grid/readme.md) covered all 64 absolute
+positions in both banks. Neither MR33 nor MR34 changed with polarity.
+Only primary R1 D1 positions 0–1 distinguished MR5 (aa 55) from the
+other MRRs (00 00). Are these positions valid after the 63→12 transition?
