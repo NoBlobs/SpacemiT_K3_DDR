@@ -152,3 +152,7 @@ firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in
 | 133 | [an24-capture](133-an24-capture/readme.md) | done | r192 FIFO pointers move. MRR data does not distinguish addresses. |
 | 134 | [fifo-grid](134-fifo-grid/readme.md) | done | r193 No MR33/34 polarity response across 64 positions in either bank. |
 | 135 | [mrr-wck](135-mrr-wck/readme.md) | done | r194 MRR ends at 28. Primary varies, secondary invariant. No nominal polarity flip. |
+| 136 | [mrr-order](136-mrr-order/readme.md) | done | r195 Primary D0/D2 track current MA at 32 and previous MA at 16. |
+| 137 | [mrr-repeat](137-mrr-repeat/readme.md) | done | r196 Residual ff disappears on repeat. ID position 32 varies on R1 D0. |
+| 138 | [rdc-reset](138-rdc-reset/readme.md) | done | r197 ID control responds, primary RDC all zero after independent resets. |
+| 139 | [rdc-pulse](139-rdc-pulse/readme.md) | done | r198 No polarity response with or without reset. Pattern 4 gives aa at D1 position 7 without reset. |

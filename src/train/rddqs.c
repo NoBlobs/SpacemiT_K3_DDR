@@ -911,8 +911,11 @@ static void mrr_fifo(uint32_t pb, unsigned int active, uint32_t key)
 }
 
 /**
- * Read MR5 and MR8, then MR33 and MR34 after zero and one pattern writes.
- * Restore Pattern 4 before moving to the other rank.
+ * Read MR8, MR8, MR5, MR5, MR8, MR5 (tags 4–9) as an ID control.
+ * Capture two consecutive RDC bursts after each write (00, ff, 00,
+ * Pattern 4). Tags 12–19 follow launch order with a zero MA field.
+ * Reset before even RDC tags only. Keep the same 32-clock wait and
+ * 1f00a gating for the second capture of each pair.
  *
  * Args:
  *     pb: Pstate bank offset.
@@ -936,29 +939,34 @@ static int mrr_sequence(uint32_t pb, uint8_t ps, uint8_t shift, unsigned int ran
 		acsm_rdc_slot(slot, cs, w + 4 * slot);
 	w[9 * 4 + 2] = 0x00d0;
 	w[10 * 4 + 1] = 3;
-	for (unsigned int phase = 0; phase < 4; phase++) {
+	for (unsigned int phase = 0; phase < 5; phase++) {
 		if (phase) {
-			if (acsm_load_gen(ps, 0, 20, phase == 1 ? acsm_rdc_zero_slot :
-					  phase == 2 ? acsm_rdc_ones_slot : acsm_rdc_mrw_slot, cs) ||
+			if (acsm_load_gen(ps, 0, 20, phase == 4 ? acsm_rdc_mrw_slot :
+					  phase == 2 ? acsm_rdc_ones_slot : acsm_rdc_zero_slot, cs) ||
 			    acsm_run_oneshot(ps, 0, 19, 0, shift, &polls))
 				return -1;
-			if (phase == 3)
-				break;
 		}
-		for (unsigned int i = 0; i < 2; i++) {
-			unsigned int ma = phase ? 33 + i : 5 + 3 * i;
-			uint32_t key = (rank << 24) | (phase << 16) | (ma << 8);
+		for (unsigned int i = 0; i < (phase ? 2u : 6u); i++) {
+			static const uint8_t ids[] = { 8, 8, 5, 5, 8, 5 };
+			unsigned int ma = phase ? 0 : ids[i];
+			unsigned int tag = phase ? 12 + 2 * (phase - 1) + i : 4 + i;
+			unsigned int start = phase ? 200 : 0;
+			uint32_t key = (rank << 24) | (tag << 16) | (ma << 8);
 			int rc;
 
 			w[10 * 4] = (cs << 14) | (ma << 7) | 0x18;
 			csr_wr(pb | 0x1f00au, 0);
-			pulse_2f0a0(shift);
+			if (!phase || !i)
+				pulse_2f0a0(shift);
+			else
+				acsm_delay_dfi_clks(32, shift);
 			csr_wr(0x20022u + ps, 0);
 			csr_wr(0x20023u + ps, 0);
-			rc = acsm_load_slots(ps, 0, w, 18);
+			rc = phase ? acsm_load_gen(ps, start, 18, acsm_rdc_slot, cs) :
+				     acsm_load_slots(ps, start, w, 18);
 			if (!rc) {
 				fifo_sample(pb, active, 0);
-				rc = acsm_run_oneshot(ps, 0, 17, 0, shift, &polls);
+				rc = acsm_run_oneshot(ps, start, start + 17, 0, shift, &polls);
 				fifo_sample(pb, active, 1);
 			}
 			csr_wr(pb | 0x1f00au, 1);
@@ -967,14 +975,6 @@ static int mrr_sequence(uint32_t pb, uint8_t ps, uint8_t shift, unsigned int ran
 			mrr_fifo(pb, active, key);
 		}
 	}
-	/* Control after restoring Pattern 4. Phase 3, MR byte zero. */
-	if (acsm_load_gen(ps, 200, 18, acsm_rdc_slot, cs))
-		return -1;
-	fifo_sample(pb, active, 0);
-	if (acsm_run_oneshot(ps, 200, 217, 0, shift, &polls))
-		return -1;
-	fifo_sample(pb, active, 1);
-	mrr_fifo(pb, active, (rank << 24) | (3u << 16));
 	return 0;
 }
 

@@ -6,7 +6,7 @@
 > **Público-alvo:** agente de IA executor. Siga as fases **na ordem**, sem pular
 > gates, respeitando 100 % da Seção 1. docsClean em `400b2ff`. Leia `docsClean/`
 > sob demanda (cada fase diz o quê). Revisado em 2026-12-16 após o
-> [experimento 135](logsRefs/135-mrr-wck/readme.md). **Fase C em RdDQS 1D.**
+> [experimento 139](logsRefs/139-rdc-pulse/readme.md). **Fase C em RdDQS 1D.**
 
 ---
 
@@ -68,7 +68,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
    Compare `lpddr5_{imem,dmem}.bin` do U-Boot com `build/train/train.{imem,dmem}.bin`
    **da mesma árvore de fontes**. Confira que o SPL contém ambas as imagens.
    Em variantes, guarde o diff relativo à base, o fragmento e os hashes do SPL,
-   IMEM e DMEM. Última execução confirmada: **`r194`**. Transferência de `r92` sem confirmação.
+   IMEM e DMEM. Última execução confirmada: **`r198`**. Transferência de `r92` sem confirmação.
 
 ### 1.3 CPU ARCv2/EM (RF16)
 1. `make check && make test` antes de todo build de SPL.
@@ -404,6 +404,10 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    **r192 (133)**. AN24 habilitou a captura nos dois bancos. Ponteiros 63→12 no MRR e 12→4 no RDC. Dados invariantes por MR. Ver AN25.
    **r193 (134)**. Nenhuma das 64 posições dos dois bancos respondeu à inversão de MR33 ou MR34. Decodificação pendente em AN25.
    **r194 (135)**. AN25 com WCK e MRR no slot 10. Ponteiro 28. Banco primário varia, secundário invariável. Repetir e inverter a ordem de MR5 e MR8 para verificar dados residuais.
+   **r195 (136)**. D0/D2 primários nos dois ranks seguem o MR atual em 32 e o anterior em 16. Repetir MR33 e MR34 após cada escrita e comparar 16/24/32.
+   **r196 (137)**. Repetições de MR33/34 zeradas no primário. Posição 32 instável em R1 D0. AN1 e AN23 divergem sobre leitura. Comparar RDC direto após cada polaridade.
+   **r197 (138)**. RDC com reset por lançamento, primário zerado nos quatro padrões testados (00, ff, 00, Pattern 4). Comparar com e sem pulso mantendo 1f00a constante.
+   **r198 (139)**. Sem pulso, ponteiro 28→20 e sem resposta à polaridade. Pattern 4 deu aa apenas em D1 posição 7 nos dois ranks. Comparar 1f00a baixo e alto durante RDC com reset idêntico.
    Manter bordas separadas (AN2) e parada após 1D até validar as janelas.
    Não validar treino com padrões constantes.
    Quando houver janela, preservar a subida treinada ao treinar a descida.

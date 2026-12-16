@@ -1,0 +1,62 @@
+diff --git a/src/train/rddqs.c b/src/train/rddqs.c
+index 5562201..09230b9 100644
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -71,6 +71,9 @@ static int delay_base[4];
+  */
+ #define NMAIN	8u
+ /** Select 0 for training, 1 for the constant-pattern probe, 2 for the gate probe, 3 for AN23 MRR. */
++#ifdef __arc__
++#define RDC_DIAGNOSTIC 3
++#endif
+ #ifndef RDC_DIAGNOSTIC
+ #define RDC_DIAGNOSTIC 0
+ #endif
+@@ -911,7 +914,9 @@ static void mrr_fifo(uint32_t pb, unsigned int active, uint32_t key)
+ }
+ 
+ /**
+- * Read MR5 and MR8, then MR33 and MR34 after zero and one pattern writes.
++ * Read MR8, MR8, MR5, MR5, MR8, MR5 (log phases 4–9) to distinguish
++ * current and previous responses. Read MR33 and MR34 twice each after each write.
++ * Tags 1 and 2 mark first reads, 10 and 11 mark repeats.
+  * Restore Pattern 4 before moving to the other rank.
+  *
+  * Args:
+@@ -945,9 +950,11 @@ static int mrr_sequence(uint32_t pb, uint8_t ps, uint8_t shift, unsigned int ran
+ 			if (phase == 3)
+ 				break;
+ 		}
+-		for (unsigned int i = 0; i < 2; i++) {
+-			unsigned int ma = phase ? 33 + i : 5 + 3 * i;
+-			uint32_t key = (rank << 24) | (phase << 16) | (ma << 8);
++		for (unsigned int i = 0; i < (phase ? 4u : 6u); i++) {
++			static const uint8_t ids[] = { 8, 8, 5, 5, 8, 5 };
++			unsigned int ma = phase ? 33 + i / 2 : ids[i];
++			unsigned int tag = phase ? phase + 9 * (i & 1u) : 4 + i;
++			uint32_t key = (rank << 24) | (tag << 16) | (ma << 8);
+ 			int rc;
+ 
+ 			w[10 * 4] = (cs << 14) | (ma << 7) | 0x18;
+diff --git a/tests/test_training.c b/tests/test_training.c
+index b1bdf36..603da3e 100644
+--- a/tests/test_training.c
++++ b/tests/test_training.c
+@@ -372,14 +372,14 @@ int main(void)
+ 	regs[0x20007] = 0x42;
+ 	regs[0x20041] = 0;
+ 	CHECK(!mrr_probe(0, 0, 1, 1, 12));
+-	CHECK(starts == before + 10 && !regs[0x12072] && !regs[0x13072]);
++	CHECK(starts == before + 18 && !regs[0x12072] && !regs[0x13072]);
+ 	CHECK(regs[0x1f00a] == 1);
+ 	regs[0x20021] = 0;
+ 	CHECK(mrr_probe(0, 0, 1, 0, 3) == -1 && regs[0x1f00a] == 1);
+ 	CHECK(sram[3] == 0x80 && sram[36] == 0x402c && sram[37] == 0xd00 && sram[38] == 0xd0);
+-	CHECK(sram[40] == 0x4298 && sram[41] == 3 && sram[43] == 0x7f00);
++	CHECK(sram[40] == 0x4418 && sram[41] == 3 && sram[43] == 0x7f00);
+ 	CHECK(regs[0x20007] == 0x42 && !regs[0x20041]);
+ 	CHECK(mrr_probe(0, 0, 1, 1, 12) == -1);
+-	CHECK(sram[36] == 0x802c && sram[39] == 0x10 && sram[40] == 0x8298 && sram[43] == 0x7f10);
++	CHECK(sram[36] == 0x802c && sram[39] == 0x10 && sram[40] == 0x8418 && sram[43] == 0x7f10);
+ 	CHECK_DONE("test_training");
+ }

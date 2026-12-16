@@ -371,15 +371,19 @@ int main(void)
 	unsigned int before = starts;
 	regs[0x20007] = 0x42;
 	regs[0x20041] = 0;
+	unsigned int pulses_before_mrr = pulses;
 	CHECK(!mrr_probe(0, 0, 1, 1, 12));
-	CHECK(starts == before + 10 && !regs[0x12072] && !regs[0x13072]);
+	CHECK(pulses == pulses_before_mrr + 10); /* Six MRR and four RDC resets. */
+	CHECK(starts == before + 18 && !regs[0x12072] && !regs[0x13072]);
+	CHECK(sram[840] == 0x8050 && sram[841] == 0x0803 && sram[843] == 0x7f10);
+	CHECK(sram[20] == acsm_mrw2(2, 0x36) && sram[36] == acsm_mrw2(2, 0xa5));
 	CHECK(regs[0x1f00a] == 1);
 	regs[0x20021] = 0;
 	CHECK(mrr_probe(0, 0, 1, 0, 3) == -1 && regs[0x1f00a] == 1);
 	CHECK(sram[3] == 0x80 && sram[36] == 0x402c && sram[37] == 0xd00 && sram[38] == 0xd0);
-	CHECK(sram[40] == 0x4298 && sram[41] == 3 && sram[43] == 0x7f00);
+	CHECK(sram[40] == 0x4418 && sram[41] == 3 && sram[43] == 0x7f00);
 	CHECK(regs[0x20007] == 0x42 && !regs[0x20041]);
 	CHECK(mrr_probe(0, 0, 1, 1, 12) == -1);
-	CHECK(sram[36] == 0x802c && sram[39] == 0x10 && sram[40] == 0x8298 && sram[43] == 0x7f10);
+	CHECK(sram[36] == 0x802c && sram[39] == 0x10 && sram[40] == 0x8418 && sram[43] == 0x7f10);
 	CHECK_DONE("test_training");
 }
