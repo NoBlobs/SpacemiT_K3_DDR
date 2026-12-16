@@ -1053,6 +1053,10 @@ static void devinit_phase6_3(struct devinit *d)
 				epi.swz[db][i] = csr_rd(RANK_CSR(db, 0x080 + i));
 				csr_wr(RANK_CSR(db, 0x080 + i), (uint16_t)i);
 			}
+		for (db = 0; db < d->ndbytes; db++)
+			log_words(0, LOG_ID_ASSERT, 10, 0x4a6u, db, epi.swz[db][0], epi.swz[db][1],
+				  epi.swz[db][2], epi.swz[db][3], epi.swz[db][4], epi.swz[db][5],
+				  epi.swz[db][6], epi.swz[db][7]);
 		epi.pending = 1;
 		epi.ps = d->ps;
 		epi.cal_ctrl = d->cal_ctrl;

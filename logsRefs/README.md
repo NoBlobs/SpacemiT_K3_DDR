@@ -144,3 +144,5 @@ firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in
 | 125 | [cold-an16](125-cold-an16/readme.md) | done | r183 All 24 cold launches completed. Pattern 4 minima matched r180. |
 | 126 | [cold-an17](126-cold-an17/readme.md) | done | r185 RxEn passed. No R0 rising eye after AN17. |
 | 127 | [an20-regression](127-an20-regression/readme.md) | done | r186 reproduced the R0 rising RdDQS failure of r185. |
+| 128 | [an21-snapshot](128-an21-snapshot/readme.md) | done | r187 read 020015=0. PG and DQ map matched. |
+| 129 | [fsp-inputs](129-fsp-inputs/readme.md) | done | r188 MR1=b0, MR10=58, MR20=02. 020015 calculated and read as zero at both checkpoints. |

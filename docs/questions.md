@@ -9,22 +9,25 @@ and cites them.
 
 This file keeps **only the questions still open**. Answered questions
 (Q1–Q7, F, G, H, J, K, L, M, N, O, P, R, S, T, U, V, W, X, Y, Z, AA1,
-AB1–AB4, AC1–AC6, AD1–AD4, AE1, AE2, AF1–AF5, AG1–AG4, AH1, AH2, AI1, AI2, AJ1, AN1–AN20, R1 with the 4800 MT/s envelope) are in
+AB1–AB4, AC1–AC6, AD1–AD4, AE1, AE2, AF1–AF5, AG1–AG4, AH1, AH2, AI1, AI2, AJ1, AN1–AN21, R1 with the 4800 MT/s envelope) are in
 `docsClean/` and in the git history of this file (last full version:
 `git show 983586a:docs/questions.md`). docsClean was last read at
-`59204c3` (2026-12-16).
+`96e2ec1` (2026-12-16).
 
 Notation: PHY CSR indices are host DPHY word indices (ARC address
 `0x90000000 + 2*index`); `0x01<d><l><off>` is dbyte `d`, lane `l`, offset
 `off` of group `0x01`. "DevInit" is `SequenceCtrl[0]`. Experiments are
 `logsRefs/NNN-*/readme.md`.
 
-## AN21 — First Pattern 4 comparison after AN17
+## AN22 — MR1 versus MR10 in the cold FSP switch
 
-[126/r185](../logsRefs/126-cold-an17/readme.md) completed both FSP
-launches and all RxEn units. R0 rising minima remained 510/512/510/510
-over four Vref rows with valid beat counts. What are the expected
-readbacks of 0x020015, 0x01&lt;d&gt;00b, 0x01&lt;d&gt;005, the data routing and the
-pattern generator immediately before the first slot-200 launch? Which
-values or transitions distinguish a working RDC data path from a valid
-beat count with no pattern response?
+[128/r187](../logsRefs/128-an21-snapshot/readme.md) read 020015=0
+immediately before Pattern 4. Chapter 07 gives MR1=b0 (offset 5a),
+MR10=58 (66), MR20=02. AN17/21 assume MR1=58. Which offset and bit
+feed 020015[0]? Please confirm the actual MR1 operand and 020015
+readbacks after FSP switching and before the first RDC on the same boot.
+
+[129/r188](../logsRefs/129-fsp-inputs/readme.md) confirmed the message-block
+inputs b0/58/02 on PMU0. The calculated value and the post-switch and
+pre-RDC readbacks were all zero. Is the expected value of 1 specific to
+a different memory profile?

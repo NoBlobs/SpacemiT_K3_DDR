@@ -578,6 +578,50 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 }
 
 /**
+ * Capture the AN21 P0 state before the first rising Pattern 4 launch.
+ * Tags 0x4a0 through 0x4a5 carry master, generator and dbyte controls.
+ * Check every pattern word and lane select against the expected value.
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ */
+static void rdc_snapshot(uint32_t pb)
+{
+	unsigned int bad = 0;
+
+	log_words(0, LOG_ID_ASSERT, 9, 0x4a0u, csr_rd(0x20015), csr_rd(0x20022),
+		  csr_rd(0x20023), csr_rd(0x2002a), csr_rd(0x20041), csr_rd(0x20042),
+		  csr_rd(0x20044), csr_rd(0x2006e));
+	log_words(0, LOG_ID_ASSERT, 9, 0x4a1u, csr_rd(0x20072), csr_rd(0x20073),
+		  csr_rd(0x2007a), csr_rd(0x2007e), csr_rd(0x20079), csr_rd(0x200c0),
+		  csr_rd(0x200c1), csr_rd(0x30084));
+	for (unsigned int l = 0; l < 9; l++)
+		for (unsigned int k = 0x24; k <= 0x2b; k++)
+			bad += csr_rd(0x70000u | (l << 8) | k) != (l & 1 ? 0x5ac9 : 0xa536);
+	log_words(0, LOG_ID_ASSERT, 11, 0x4a2u, csr_rd(0x70011), csr_rd(0x70060),
+		  csr_rd(0x70061), csr_rd(0x70062), csr_rd(0x70063), csr_rd(0x70064),
+		  csr_rd(0x70065), csr_rd(0x700d6), csr_rd(0x700d7), bad);
+	for (unsigned int d = 0; d < 4; d++) {
+		uint32_t a = DB_CSR(pb, d, 0, 0);
+		unsigned int mismatch = 0;
+
+		for (unsigned int l = 0; l < 9; l++) {
+			mismatch += csr_rd(a | (l << 8) | 0xbe) != (l == 0);
+			mismatch += csr_rd(a | (l << 8) | 0xb5) != 0x2801;
+		}
+		log_words(0, LOG_ID_ASSERT, 10, 0x4a3u, d, csr_rd(a | 1), csr_rd(a | 5),
+			  csr_rd(a | 9), csr_rd(a | 10), csr_rd(a | 11), csr_rd(a | 0x56),
+			  csr_rd(a | 0x20), csr_rd(a | 0x21));
+		log_words(0, LOG_ID_ASSERT, 10, 0x4a4u, d, csr_rd(a | 0x80), csr_rd(a | 0x81),
+			  csr_rd(a | 0x82), csr_rd(a | 0x83), csr_rd(a | 0x84), csr_rd(a | 0x85),
+			  csr_rd(a | 0x86), csr_rd(a | 0x87));
+		log_words(0, LOG_ID_ASSERT, 10, 0x4a5u, d, csr_rd(a | 0xa7), csr_rd(a | 0xb0),
+			  csr_rd(a | 0xb1), csr_rd(a | 0xb3), csr_rd(a | 0xb4), csr_rd(a | 0xb9),
+			  csr_rd(a | 0xba), mismatch);
+	}
+}
+
+/**
  * Scan one beat edge of active dbytes in parallel with VrefDAC offsets
  * 0, -8, 8 and 16 from the seed (clamped to 0..127), delay over the 128-point RDC
  * window, and keep the widest error-free window per lane (answer AN2: a
@@ -645,6 +689,11 @@ static int scan_edge(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 				for (l = 0; l < NMAIN; l++)
 					bad_t += csr_rd(DB_CSR(pb, d, l, tr)) !=
 						 rdc_pack_delay(delay_base[d] + x);
+			if (!ps && !pb && !rank && !pass && !v && !x) {
+				csr_wr(0x20022u, 200);
+				csr_wr(0x20023u, 217);
+				rdc_snapshot(pb);
+			}
 			if (acsm_run_oneshot(ps, 200, 217, rep, shift, &polls))
 				return -1;
 			if (x + 1 < EYE_MAX_DELAY)

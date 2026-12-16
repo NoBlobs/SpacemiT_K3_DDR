@@ -276,6 +276,9 @@ int cold_ca_batches(const struct train_ctx *c, uint8_t ps, uint8_t shift, int po
 				csr_wr(0x1f005u + ps, (mr20 & 3u) ? 0 : 1);
 				acsm_delay_dfi_clks(ps_or_clks(200000, 8, c->freq, 4, mult, 1), shift);
 				rc = cold_launch(ps, shift, POST_SWITCH, u);
+				log_words(0, LOG_ID_ASSERT, 6, 0x4a7u, mr1, MB_GET(MR10_A0),
+					  mr20, (mr20 & 12u) | ((mr1 >> 3) & 1u),
+					  csr_rd(0x20015u + ps));
 			}
 			if (!rc && b == SETUP)
 				rc = cold_launch(ps, shift, ZQ, u);
