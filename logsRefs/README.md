@@ -147,3 +147,5 @@ firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in
 | 128 | [an21-snapshot](128-an21-snapshot/readme.md) | done | r187 read 020015=0. PG and DQ map matched. |
 | 129 | [fsp-inputs](129-fsp-inputs/readme.md) | done | r188 MR1=b0, MR10=58, MR20=02. 020015 calculated and read as zero at both checkpoints. |
 | 130 | [rdc-polarity](130-rdc-polarity/readme.md) | done | r189 All 768 pairs match r177. No repeatable DRAM polarity response. |
+| 131 | [mrr-fifo](131-mrr-fifo/readme.md) | done | r190 All primary FIFO samples zero, all post-freeze pointers 63. |
+| 132 | [mrr-banks](132-mrr-banks/readme.md) | done | r191 Both banks read fc00/0000 before MRR, after done and after freeze. |

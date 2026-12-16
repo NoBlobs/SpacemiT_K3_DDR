@@ -366,5 +366,14 @@ int main(void)
 	regs[0x20021] = 0;
 	CHECK(stage_phy_rddca(&c) == TRAIN_FAIL && regs[0x10062] == 0x0393);
 	CHECK(regs[0x10010] == 48 && regs[0x10080] == 0x11);
+	duty_mode = 0;
+	regs[0x20021] = 1;
+	unsigned int before = starts;
+	CHECK(!mrr_probe(0, 0, 1, 1, 12));
+	CHECK(starts == before + 9 && !regs[0x12072] && !regs[0x13072]);
+	CHECK(regs[0x1f00a] == 1);
+	regs[0x20021] = 0;
+	CHECK(mrr_probe(0, 0, 1, 0, 3) == -1 && regs[0x1f00a] == 1);
+	CHECK(sram[0] == 0x402c && sram[4] == 0x4298 && sram[11] == 0x7b00 && sram[15] == 0x400);
 	CHECK_DONE("test_training");
 }

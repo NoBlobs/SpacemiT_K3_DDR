@@ -70,7 +70,7 @@ static int delay_base[4];
  * Lanes of the main sweep; lane 8 (DBI) needs the ``MR46 = 0x04`` pass, not run here.
  */
 #define NMAIN	8u
-/** Select 0 for training, 1 for the constant-pattern probe, 2 for the gate probe. */
+/** Select 0 for training, 1 for the constant-pattern probe, 2 for the gate probe, 3 for AN23 MRR. */
 #ifndef RDC_DIAGNOSTIC
 #define RDC_DIAGNOSTIC 0
 #endif
@@ -825,6 +825,146 @@ static int gate_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 	return rc;
 }
 
+/** Raw lane words before launch, after done and after freeze, both banks. */
+static uint32_t fifo_state[3][4][2][8];
+
+/**
+ * Capture both banks without mailbox traffic during the MRR.
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     active: Dbyte mask.
+ *     phase: 0 before launch, 1 after done, 2 after freeze.
+ */
+static void fifo_sample(uint32_t pb, unsigned int active, unsigned int phase)
+{
+	for (unsigned int d = 0; d < 4; d++) {
+		if (!(active & (1u << d)))
+			continue;
+		for (unsigned int bank = 0; bank < 2; bank++)
+			for (unsigned int l = 0; l < 8; l++) {
+				uint32_t a = DB_CSR(pb, d, l, 0);
+				uint32_t ptr = csr_rd(a + 0x70 + bank);
+
+				fifo_state[phase][d][bank][l] = (ptr << 16) |
+					csr_rd(a + 0x73 + bank);
+			}
+	}
+}
+
+/**
+ * Sample eight beats in each bank. Tags 0x4b0 and 0x4b1 carry bytes.
+ * Tags 0x4b2 through 0x4b7 carry raw pointer and data halfwords,
+ * ordered by phase then bank.
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     active: Dbyte mask.
+ *     key: Rank, pattern phase and MR index in the high three bytes.
+ */
+static void mrr_fifo(uint32_t pb, unsigned int active, uint32_t key)
+{
+	uint8_t data[4][2][8] = { 0 };
+
+	for (unsigned int d = 0; d < 4; d++)
+		if (active & (1u << d))
+			csr_wr(DB_CSR(pb, d, 0, 0x72), 0x300);
+	fifo_sample(pb, active, 2);
+	for (unsigned int d = 0; d < 4; d++) {
+		uint32_t a = DB_CSR(pb, d, 0, 0);
+
+		if (!(active & (1u << d)))
+			continue;
+		for (unsigned int bank = 0; bank < 2; bank++)
+			for (unsigned int l = 0; l < 8; l++) {
+				unsigned int bit = csr_rd(a + 0x80 + l) & 7u;
+				unsigned int ptr = fifo_state[2][d][bank][l] >> 26;
+
+				for (unsigned int b = 0; b < 8; b++) {
+					csr_wr(a + 0x72, 0xc0u | ((ptr + b - 8u) & 63u));
+					settle_vref();
+					data[d][bank][b] |= (csr_rd(a + (l << 8) + 0x73 + bank) & 1u) << bit;
+				}
+			}
+		csr_wr(a + 0x72, 0);
+	}
+	for (unsigned int d = 0; d < 4; d++) {
+		if (!(active & (1u << d)))
+			continue;
+		for (unsigned int bank = 0; bank < 2; bank++) {
+			uint8_t *v = data[d][bank];
+
+			log_words(0, LOG_ID_ASSERT, 10, 0x4b0u + bank, key | d,
+				  v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
+			for (unsigned int phase = 0; phase < 3; phase++) {
+				uint32_t *w = fifo_state[phase][d][bank];
+
+				log_words(0, LOG_ID_ASSERT, 10, 0x4b2u + 2 * phase + bank, key | d,
+					  w[0], w[1], w[2], w[3], w[4], w[5], w[6], w[7]);
+			}
+		}
+	}
+}
+
+/**
+ * Read MR5 and MR8, then MR33 and MR34 after zero and one pattern writes.
+ * Restore Pattern 4 before moving to the other rank.
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     ps: Pstate offset.
+ *     shift: DFI delay shift.
+ *     rank: Rank index.
+ *     active: Populated dbyte mask for this rank.
+ *
+ * Returns:
+ *     Zero after all captures, -1 on SRAM mismatch or timeout.
+ */
+static int mrr_probe(uint32_t pb, uint8_t ps, uint8_t shift, unsigned int rank,
+		     unsigned int active)
+{
+	unsigned int cs = 1u << rank;
+	uint16_t w[16] = { 0 };
+	uint32_t polls;
+
+	w[0] = (cs << 14) | 0x2c;
+	w[1] = 0x0d00;
+	w[3] = w[7] = acsm_cs_hw3(cs);
+	acsm_pack_nop(15, w + 8);
+	for (unsigned int phase = 0; phase < 4; phase++) {
+		if (phase) {
+			if (acsm_load_gen(ps, 0, 20, phase == 1 ? acsm_rdc_zero_slot :
+					  phase == 2 ? acsm_rdc_ones_slot : acsm_rdc_mrw_slot, cs) ||
+			    acsm_run_oneshot(ps, 0, 19, 0, shift, &polls))
+				return -1;
+			if (phase == 3)
+				break;
+		}
+		for (unsigned int i = 0; i < 2; i++) {
+			unsigned int ma = phase ? 33 + i : 5 + 3 * i;
+			uint32_t key = (rank << 24) | (phase << 16) | (ma << 8);
+			int rc;
+
+			w[4] = (cs << 14) | (ma << 7) | 0x18;
+			csr_wr(pb | 0x1f00au, 0);
+			pulse_2f0a0(shift);
+			csr_wr(0x20022u + ps, 0);
+			csr_wr(0x20023u + ps, 0);
+			rc = acsm_load_slots(ps, 0, w, 4);
+			if (!rc) {
+				fifo_sample(pb, active, 0);
+				rc = acsm_run_oneshot(ps, 0, 3, 0, shift, &polls);
+				fifo_sample(pb, active, 1);
+			}
+			csr_wr(pb | 0x1f00au, 1);
+			if (rc)
+				return -1;
+			mrr_fifo(pb, active, key);
+		}
+	}
+	return 0;
+}
+
 /**
  * Run the RDC pattern setup and both edge sweeps for each rank.
  *
@@ -850,6 +990,12 @@ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 
 		if (!active)
 			continue;
+		if (diagnostic == 3) {
+			if (MB_GET(DfiFreqRatio) != 4 || (MB_GET(MR20_A0) & 3u) != 2 ||
+			    mrr_probe(pb, ps, shift, r, active))
+				return -1;
+			continue;
+		}
 		/* AN2: no leading NOP, no MR46, one launch per rank. */
 		csr_wr(0x20022u + ps, 0);
 		csr_wr(0x20023u + ps, 0);

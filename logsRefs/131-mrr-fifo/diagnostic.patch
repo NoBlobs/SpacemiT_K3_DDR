@@ -1,0 +1,126 @@
+diff --git a/src/train/rddqs.c b/src/train/rddqs.c
+index 9e98d5b..0a88b80 100644
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -70,7 +70,10 @@ static int delay_base[4];
+  * Lanes of the main sweep; lane 8 (DBI) needs the ``MR46 = 0x04`` pass, not run here.
+  */
+ #define NMAIN	8u
+-/** Select 0 for training, 1 for the constant-pattern probe, 2 for the gate probe. */
++/** Select 0 for training, 1 for the constant-pattern probe, 2 for the gate probe, 3 for AN23 MRR. */
++#ifdef __arc__
++#define RDC_DIAGNOSTIC 3
++#endif
+ #ifndef RDC_DIAGNOSTIC
+ #define RDC_DIAGNOSTIC 0
+ #endif
+@@ -825,6 +828,96 @@ static int gate_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
+ 	return rc;
+ }
+ 
++/**
++ * Sample eight beats from the primary RX FIFO (AN23). Tag 0x4b0
++ * carries the unswizzled bytes, tag 0x4b1 the per-lane write pointers.
++ *
++ * Args:
++ *     pb: Pstate bank offset.
++ *     d: Dbyte index.
++ *     key: Rank, phase, MR index and dbyte packed as four bytes.
++ */
++static void mrr_fifo(uint32_t pb, unsigned int d, uint32_t key)
++{
++	uint32_t a = DB_CSR(pb, d, 0, 0);
++	uint8_t ptr[8], data[8] = { 0 };
++
++	csr_wr(a | 0x72, 0x300);
++	for (unsigned int l = 0; l < 8; l++)
++		ptr[l] = csr_rd(a | (l << 8) | 0x70) >> 10;
++	for (unsigned int l = 0; l < 8; l++) {
++		unsigned int bit = csr_rd(a | (0x80 + l)) & 7u;
++
++		for (unsigned int b = 0; b < 8; b++) {
++			csr_wr(a | 0x72, 0xc0u | ((ptr[l] + b - 8u) & 63u));
++			settle_vref(); /* 300 ns at the measured RTC rate */
++			data[b] |= (csr_rd(a | (l << 8) | 0x73) & 1u) << bit;
++		}
++	}
++	csr_wr(a | 0x72, 0);
++	log_words(0, LOG_ID_ASSERT, 10, 0x4b0u, key, data[0], data[1], data[2],
++		  data[3], data[4], data[5], data[6], data[7]);
++	log_words(0, LOG_ID_ASSERT, 10, 0x4b1u, key, ptr[0], ptr[1], ptr[2],
++		  ptr[3], ptr[4], ptr[5], ptr[6], ptr[7]);
++}
++
++/**
++ * Read MR5 and MR8, then MR33 and MR34 after zero and one pattern writes.
++ * Restore Pattern 4 before moving to the other rank.
++ *
++ * Args:
++ *     pb: Pstate bank offset.
++ *     ps: Pstate offset.
++ *     shift: DFI delay shift.
++ *     rank: Rank index.
++ *     active: Populated dbyte mask for this rank.
++ *
++ * Returns:
++ *     Zero after all captures, -1 on SRAM mismatch or timeout.
++ */
++static int mrr_probe(uint32_t pb, uint8_t ps, uint8_t shift, unsigned int rank,
++		     unsigned int active)
++{
++	unsigned int cs = 1u << rank;
++	uint16_t w[16] = { 0 };
++	uint32_t polls;
++
++	w[0] = (cs << 14) | 0x2c;
++	w[1] = 0x0d00;
++	w[3] = w[7] = acsm_cs_hw3(cs);
++	acsm_pack_nop(15, w + 8);
++	for (unsigned int phase = 0; phase < 4; phase++) {
++		if (phase) {
++			if (acsm_load_gen(ps, 0, 20, phase == 1 ? acsm_rdc_zero_slot :
++					  phase == 2 ? acsm_rdc_ones_slot : acsm_rdc_mrw_slot, cs) ||
++			    acsm_run_oneshot(ps, 0, 19, 0, shift, &polls))
++				return -1;
++			if (phase == 3)
++				break;
++		}
++		for (unsigned int i = 0; i < 2; i++) {
++			unsigned int ma = phase ? 33 + i : 5 + 3 * i;
++			uint32_t key = (rank << 24) | (phase << 16) | (ma << 8);
++			int rc;
++
++			w[4] = (cs << 14) | (ma << 7) | 0x18;
++			csr_wr(pb | 0x1f00au, 0);
++			pulse_2f0a0(shift);
++			csr_wr(0x20022u + ps, 0);
++			csr_wr(0x20023u + ps, 0);
++			rc = acsm_load_slots(ps, 0, w, 4) ||
++			     acsm_run_oneshot(ps, 0, 3, 0, shift, &polls);
++			csr_wr(pb | 0x1f00au, 1);
++			if (rc)
++				return -1;
++			for (unsigned int d = 0; d < 4; d++)
++				if (active & (1u << d))
++					mrr_fifo(pb, d, key | d);
++		}
++	}
++	return 0;
++}
++
+ /**
+  * Run the RDC pattern setup and both edge sweeps for each rank.
+  *
+@@ -850,6 +943,12 @@ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
+ 
+ 		if (!active)
+ 			continue;
++		if (diagnostic == 3) {
++			if (MB_GET(DfiFreqRatio) != 4 || (MB_GET(MR20_A0) & 3u) != 2 ||
++			    mrr_probe(pb, ps, shift, r, active))
++				return -1;
++			continue;
++		}
+ 		/* AN2: no leading NOP, no MR46, one launch per rank. */
+ 		csr_wr(0x20022u + ps, 0);
+ 		csr_wr(0x20023u + ps, 0);
