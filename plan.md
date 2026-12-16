@@ -4,9 +4,9 @@
 # Plano — Treinamento Independente de LPDDR5 (SpacemiT K3)
 
 > **Público-alvo:** agente de IA executor. Siga as fases **na ordem**, sem pular
-> gates, respeitando 100 % da Seção 1. docsClean em `ce85224`. Leia `docsClean/`
+> gates, respeitando 100 % da Seção 1. docsClean em `400b2ff`. Leia `docsClean/`
 > sob demanda (cada fase diz o quê). Revisado em 2026-12-16 após o
-> [experimento 134](logsRefs/134-fifo-grid/readme.md). **Fase C em RdDQS 1D.**
+> [experimento 135](logsRefs/135-mrr-wck/readme.md). **Fase C em RdDQS 1D.**
 
 ---
 
@@ -68,7 +68,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
    Compare `lpddr5_{imem,dmem}.bin` do U-Boot com `build/train/train.{imem,dmem}.bin`
    **da mesma árvore de fontes**. Confira que o SPL contém ambas as imagens.
    Em variantes, guarde o diff relativo à base, o fragmento e os hashes do SPL,
-   IMEM e DMEM. Última execução confirmada: **`r193`**. Transferência de `r92` sem confirmação.
+   IMEM e DMEM. Última execução confirmada: **`r194`**. Transferência de `r92` sem confirmação.
 
 ### 1.3 CPU ARCv2/EM (RF16)
 1. `make check && make test` antes de todo build de SPL.
@@ -352,7 +352,7 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    **AN11 (9b95051)**. PMU0 tem 15 passos por unidade na referência.
    Inativos em 0800. Não impor a contagem à PMU1.
    **AN12 (9df7228)**. Conversão inicial e LPCA aplicadas. Ver AN13 abaixo.
-   **Bancada**. Consultar AN25 para a leitura FIFO,
+   **Bancada**. Consultar AN26 para a leitura FIFO,
    fontes e imagens em `build/rNNN-src/` e hashes próprios. Um FDL por teste.
    **r160 (107)**. WrLvl 0200/01d8/01ea/020a nos dois ranks. RxEn
    0421/04a1/0423/0421, A/B 17/14 passos. Sem janela nos 13 offsets.
@@ -403,6 +403,7 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    **r191 (132)**. Ambos os bancos com 70/71=fc00 e 73/74=0000 antes do MRR, após done e após congelamento. Ver AN24.
    **r192 (133)**. AN24 habilitou a captura nos dois bancos. Ponteiros 63→12 no MRR e 12→4 no RDC. Dados invariantes por MR. Ver AN25.
    **r193 (134)**. Nenhuma das 64 posições dos dois bancos respondeu à inversão de MR33 ou MR34. Decodificação pendente em AN25.
+   **r194 (135)**. AN25 com WCK e MRR no slot 10. Ponteiro 28. Banco primário varia, secundário invariável. Repetir e inverter a ordem de MR5 e MR8 para verificar dados residuais.
    Manter bordas separadas (AN2) e parada após 1D até validar as janelas.
    Não validar treino com padrões constantes.
    Quando houver janela, preservar a subida treinada ao treinar a descida.

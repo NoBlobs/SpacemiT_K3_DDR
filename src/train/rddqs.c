@@ -928,14 +928,14 @@ static int mrr_sequence(uint32_t pb, uint8_t ps, uint8_t shift, unsigned int ran
 		     unsigned int active)
 {
 	unsigned int cs = 1u << rank;
-	uint16_t w[16] = { 0 };
+	uint16_t w[18 * 4];
 	uint32_t polls;
 
-	w[0] = (cs << 14) | 0x2c;
-	w[1] = 0x0d00;
-	w[5] = 3; /* AN24: arm the MRR read capture. */
-	w[3] = w[7] = acsm_cs_hw3(cs);
-	acsm_pack_nop(15, w + 8);
+	/* AN25: synchronize WCK before MRR, preserving the RDC tail and rank flags. */
+	for (unsigned int slot = 0; slot < 18; slot++)
+		acsm_rdc_slot(slot, cs, w + 4 * slot);
+	w[9 * 4 + 2] = 0x00d0;
+	w[10 * 4 + 1] = 3;
 	for (unsigned int phase = 0; phase < 4; phase++) {
 		if (phase) {
 			if (acsm_load_gen(ps, 0, 20, phase == 1 ? acsm_rdc_zero_slot :
@@ -950,15 +950,15 @@ static int mrr_sequence(uint32_t pb, uint8_t ps, uint8_t shift, unsigned int ran
 			uint32_t key = (rank << 24) | (phase << 16) | (ma << 8);
 			int rc;
 
-			w[4] = (cs << 14) | (ma << 7) | 0x18;
+			w[10 * 4] = (cs << 14) | (ma << 7) | 0x18;
 			csr_wr(pb | 0x1f00au, 0);
 			pulse_2f0a0(shift);
 			csr_wr(0x20022u + ps, 0);
 			csr_wr(0x20023u + ps, 0);
-			rc = acsm_load_slots(ps, 0, w, 4);
+			rc = acsm_load_slots(ps, 0, w, 18);
 			if (!rc) {
 				fifo_sample(pb, active, 0);
-				rc = acsm_run_oneshot(ps, 0, 3, 0, shift, &polls);
+				rc = acsm_run_oneshot(ps, 0, 17, 0, shift, &polls);
 				fifo_sample(pb, active, 1);
 			}
 			csr_wr(pb | 0x1f00au, 1);

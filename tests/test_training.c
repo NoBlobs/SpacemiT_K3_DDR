@@ -376,7 +376,10 @@ int main(void)
 	CHECK(regs[0x1f00a] == 1);
 	regs[0x20021] = 0;
 	CHECK(mrr_probe(0, 0, 1, 0, 3) == -1 && regs[0x1f00a] == 1);
-	CHECK(sram[0] == 0x402c && sram[4] == 0x4298 && sram[11] == 0x7b00 && sram[15] == 0x400);
-	CHECK(sram[5] == 3 && regs[0x20007] == 0x42 && !regs[0x20041]);
+	CHECK(sram[3] == 0x80 && sram[36] == 0x402c && sram[37] == 0xd00 && sram[38] == 0xd0);
+	CHECK(sram[40] == 0x4298 && sram[41] == 3 && sram[43] == 0x7f00);
+	CHECK(regs[0x20007] == 0x42 && !regs[0x20041]);
+	CHECK(mrr_probe(0, 0, 1, 1, 12) == -1);
+	CHECK(sram[36] == 0x802c && sram[39] == 0x10 && sram[40] == 0x8298 && sram[43] == 0x7f10);
 	CHECK_DONE("test_training");
 }
