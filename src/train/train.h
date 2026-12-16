@@ -18,7 +18,6 @@ struct train_ctx {
 /* TRAIN_PARTIAL: the implemented part succeeded, the stage is not complete. */
 enum train_status { TRAIN_OK = 0, TRAIN_FAIL, TRAIN_NOT_IMPLEMENTED, TRAIN_PARTIAL };
 
-int slow_rdc_control(const struct train_ctx *c, uint8_t ps, uint8_t shift, unsigned int rank, int ones);
 int cold_ca_enabled(const struct train_ctx *c);
 int cold_ca_batches(const struct train_ctx *c, uint8_t ps, uint8_t shift, int post);
 enum train_status stage_devinit(struct train_ctx *c);

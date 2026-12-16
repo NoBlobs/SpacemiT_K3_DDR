@@ -4,9 +4,9 @@
 # Plano — Treinamento Independente de LPDDR5 (SpacemiT K3)
 
 > **Público-alvo:** agente de IA executor. Siga as fases **na ordem**, sem pular
-> gates, respeitando 100 % da Seção 1. docsClean em `4b7ad7e`. Leia `docsClean/`
+> gates, respeitando 100 % da Seção 1. docsClean em `77597b2`. Leia `docsClean/`
 > sob demanda (cada fase diz o quê). Revisado em 2026-12-15 após o
-> [experimento 124](logsRefs/124-rdc-b9-grid/readme.md). **Próximo teste: r181 (fase C).**
+> [experimento 124](logsRefs/124-rdc-b9-grid/readme.md). **Próximo teste: r182 (fase C).**
 
 ---
 
@@ -352,7 +352,7 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    **AN11 (9b95051)**. PMU0 tem 15 passos por unidade na referência.
    Inativos em 0800. Não impor a contagem à PMU1.
    **AN12 (9df7228)**. Conversão inicial e LPCA aplicadas. Ver AN13 abaixo.
-   **Bancada**. Usar build/r181.bin após verificar build/r181.sha256,
+   **Bancada**. Usar build/r182.bin após verificar build/r182.sha256,
    fontes e imagens em `build/rNNN-src/` e hashes próprios. Um FDL por teste.
    **r160 (107)**. WrLvl 0200/01d8/01ea/020a nos dois ranks. RxEn
    0421/04a1/0423/0421, A/B 17/14 passos. Sem janela nos 13 offsets.
@@ -388,10 +388,12 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    pares repetiram r177. Sem inversão por MR33/34.
    **r180 (124)**. b9/ba=1/1 nos quatro dbytes. 65536 pontos válidos sem
    janela. Mínimos 510/512/510/510 e 469/504/469/469 em todas as linhas.
-   **r181 (125)**. Controle de r179 mais repetição dos MRWs em baixa velocidade
-   por canal (r178). Conferir 488/489, 35c/35d e comparar 768 pares com r179.
+   **r181** preservado sem execução. **r182 (125)** base r180, AN14 parcial
+   e AN15. Primeira transferência FDL falhou sem execução confirmada.
+   Conferir 480–486 (14/14/12/22/14/148/16 slots), 490 e grade RDC.
+   AN16 aberta. Dois slots 2c/2d antes do MR3 substituídos por NOPs,
+   MR46 zero e cauda também em MR12 e MR16 final são hipóteses.
    Manter bordas separadas (AN2) e parada após 1D até validar as janelas.
-   Ordem da tabela e NOP inicial conforme hipótese em AN14.
    Não validar treino com padrões constantes.
    Quando houver janela, preservar a subida treinada ao treinar a descida.
 3. Revisar 1D (`Pattern = 4`/`7`, externo `4e/4f`, interno

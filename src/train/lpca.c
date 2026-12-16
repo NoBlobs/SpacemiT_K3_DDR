@@ -34,7 +34,7 @@ int cold_ca_enabled(const struct train_ctx *c)
 	       MB_GET(DfiFreqRatio) == 4 && MB_GET(MsgMisc) == 1 && !MB_GET(Quickboot);
 }
 
-enum batch { FLUSH, MR28, ZQ, SETUP, CA12, TABLE, SWITCH, RDC_ZERO = 8, RDC_ONES };
+enum batch { FLUSH, MR28, ZQ, SETUP, CA12, TABLE, SWITCH };
 
 static void slow_clock(const struct train_ctx *c, int on)
 {
@@ -67,15 +67,18 @@ static unsigned int emit(unsigned int *pos, const uint16_t *words, unsigned int 
 
 static int cold_launch(uint8_t ps, uint8_t shift, enum batch batch, unsigned int unit)
 {
-	/* Active table order from chapter 07, MR16 first. */
-	static const uint8_t table[][2] = {
-		{16, MB_MR16_A0}, {19, MB_MR19_A0}, {18, MB_MR18_A0},
-		{1, MB_MR1_A0}, {2, MB_MR2_A0}, {3, MB_MR3_A0},
-		{10, MB_MR10_A0}, {11, MB_MR11_A0}, {17, MB_MR17_A0},
-		{12, MB_MR12_A0}, {14, MB_MR14_A0}, {15, MB_MR15_A0},
-		{20, MB_MR20_A0}, {22, MB_MR22_A0}, {24, MB_MR24_A0},
-		{30, MB_MR30_A0}, {37, MB_MR37_A0}, {40, MB_MR40_A0}, {41, MB_MR41_A0}
+	/* AN14 cold table. MR46 is zero on the K3 main-lane path. */
+	static const uint8_t table[][3] = {
+		{16, MB_MR16_A0}, {18, MB_MR18_A0}, {1, MB_MR1_A0},
+		{2, MB_MR2_A0}, {3, MB_MR3_A0}, {20, MB_MR20_A0},
+		{10, MB_MR10_A0}, {28, MB_MR28_A0, 1}, {41, MB_MR41_A0},
+		{46, 0}, {17, MB_MR17_A0, 1}, {11, MB_MR11_A0},
+		{13, MB_MR13_A0}, {21, MB_MR21_A0}, {22, MB_MR22_A0},
+		{25, MB_MR25_A0}, {12, MB_MR12_A0, 1}, {14, MB_MR14_A0, 1},
+		{15, MB_MR15_A0, 1}, {24, MB_MR24_A0, 1}, {30, MB_MR30_A0, 1},
+		{19, MB_MR19_A0}
 	};
+	static const uint8_t flush[] = { 7, 9, 0, 149, 15, 0, 9 };
 	unsigned int cs = unit == 4 ? 3 : 1u << (unit >> 1);
 	unsigned int idx = unit == 4 ? 0 : 2 * (unit & 1u) + (unit >> 1);
 	unsigned int pos = 0, bad, count = batch == TABLE ? sizeof(table)/sizeof(table[0]) :
@@ -86,8 +89,11 @@ static int cold_launch(uint8_t ps, uint8_t shift, enum batch batch, unsigned int
 
 	for (int verify = 0; verify < 2; verify++) {
 		pos = 0;
-		acsm_pack_nop(4, buf);
-		bad = emit(&pos, buf, 8, verify);
+		bad = 0;
+		if (batch != FLUSH) {
+			acsm_pack_nop(4, buf);
+			bad = emit(&pos, buf, 8, verify);
+		}
 		if (batch == ZQ) {
 			uint16_t mpc[8] = { acsm_mpc25_hw0(cs, 0x86), 0, 0, acsm_cs_hw3(cs),
 					    acsm_mpc26_hw0(0, 0x86), 0, 0, 0 };
@@ -95,20 +101,9 @@ static int cold_launch(uint8_t ps, uint8_t shift, enum batch batch, unsigned int
 			bad += emit(&pos, mpc, 8, verify);
 			acsm_pack_nop(15, buf);
 			bad += emit(&pos, buf, 8, verify);
-		} else if (batch == RDC_ZERO || batch == RDC_ONES) {
-			static const uint8_t ma[] = { 20, 33, 34, 31, 32 };
-
-			for (unsigned int i = 0; i < sizeof(ma); i++) {
-				uint8_t op = i == 0 ? 2 : (i <= 2 && batch == RDC_ONES ? 0xff : 0);
-
-				acsm_slow_mrw(cs, ma[i], op, buf);
-				bad += emit(&pos, buf, 16, verify);
-				acsm_pack_nop(5, buf);
-				bad += emit(&pos, buf, 8, verify);
-			}
 		} else if (batch != FLUSH) {
 			for (unsigned int i = 0; i < count; i++) {
-				unsigned int row = batch == SETUP && i ? 3 : i;
+				unsigned int row = batch == SETUP && i ? 2 : i;
 				unsigned int ma = table[row][0], off = table[row][1];
 
 				if (batch == MR28) {
@@ -118,12 +113,18 @@ static int cold_launch(uint8_t ps, uint8_t shift, enum batch batch, unsigned int
 					ma = 12;
 					off = MB_MR12_A0;
 				}
-				int local = ma == 12 || ma == 14 || ma == 15 || ma == 17 ||
-					    ma == 24 || ma == 30;
-				uint8_t op = mb_rd8(off + (local ? idx : 0));
+				int local = batch == MR28 || batch == CA12 || table[row][2];
+				uint8_t op = ma == 46 ? 0 : mb_rd8(off + (local ? idx : 0));
 
 				if (ma == 16)
 					op = batch == SETUP ? 0x40 : (op & 0xfb) | (batch == SWITCH ? 0x45 : 0x41);
+				if (ma == 3) {
+					/* r182: reserve the undocumented 2c/2d pair with NOPs. */
+					for (unsigned int k = 0; k < 3; k++) {
+						acsm_pack_nop(k == 1 ? 0 : 5, buf);
+						bad += emit(&pos, buf, 8, verify);
+					}
+				}
 				acsm_slow_mrw(cs, ma, op, buf);
 				bad += emit(&pos, buf, 16, verify);
 				if (ma == 16) {
@@ -134,31 +135,14 @@ static int cold_launch(uint8_t ps, uint8_t shift, enum batch batch, unsigned int
 				bad += emit(&pos, buf, 8, verify);
 			}
 		}
+		for (unsigned int k = batch == FLUSH ? 0 : 4; k < sizeof(flush); k++) {
+			acsm_pack_nop(flush[k], buf);
+			bad += emit(&pos, buf, 8, verify);
+		}
 	}
 	rc = bad ? -1 : acsm_run_oneshot(ps, 0, pos / 4 - 1, 0, shift, &polls);
 	log_words(0, LOG_ID_ASSERT, 8, 0x480u + batch, unit, pos / 4, bad, polls,
 		  csr_rd(0x20041u + ps), csr_rd(0x2002au + ps), rc);
-	return rc;
-}
-
-/* r181 diagnostic: repeat the RDC MRWs with AN12 clocking. */
-int slow_rdc_control(const struct train_ctx *c, uint8_t ps, uint8_t shift,
-		     unsigned int rank, int ones)
-{
-	int rc = 0;
-
-	if (!cold_ca_enabled(c) || csr_rd(0x20042u) || csr_rd(0x20044u) ||
-	    csr_rd(0x20041u + ps) || csr_rd(0x2002au + ps) != 1)
-		return -1;
-	for (unsigned int ch = 0; ch < 2 && !rc; ch++) {
-		if (!((ch ? c->cs_b : c->cs_a) & (1u << rank)))
-			continue;
-		slow_clock(c, 1);
-		select_ca(ch ? 0 : c->cs_a, ch ? c->cs_b : 0, ch ? 0xf : 0xf0, shift);
-		rc = cold_launch(ps, shift, ones ? RDC_ONES : RDC_ZERO, 2 * rank + ch);
-		slow_clock(c, 0);
-	}
-	select_ca(c->cs_a, c->cs_b, 0, shift);
 	return rc;
 }
 
