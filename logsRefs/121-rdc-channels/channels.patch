@@ -1,0 +1,39 @@
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -596,12 +596,33 @@
+ 	for (r = 0; r < 2; r++) {
+ 		if (!(c->cs_a & (1u << r)) && !(c->cs_b & (1u << r)))
+ 			continue;
+-		/* AN2: no leading NOP, no MR46, one launch per rank. */
++		/* r172: isolate channel selection during the five-MRW block. */
+ 		csr_wr(0x20022u + ps, 0);
+ 		csr_wr(0x20023u + ps, 0);
+ 		if (rdc_load_direct(ps, 0, 20, diagnostic ? acsm_rdc_ones_slot :
+-				  acsm_rdc_mrw_slot, 1u << r) ||
+-		    acsm_run_oneshot(ps, 0, 19, 0, shift, &polls))
++				    acsm_rdc_mrw_slot, 1u << r))
++			return -1;
++		int rc = 0;
++
++		for (unsigned int ch = 0; ch < 2 && !rc; ch++) {
++			if (!((ch ? c->cs_b : c->cs_a) & (1u << r)))
++				continue;
++			csr_wr(0x20072u, ch ? 0 : c->cs_a);
++			csr_wr(0x20073u, ch ? c->cs_b : 0);
++			csr_wr(0x2007eu, 0);
++			csr_wr(0x2007au, ch ? 0x0f : 0xf0);
++			pulse_2f0a0(shift);
++			rc = acsm_run_oneshot(ps, 0, 19, 0, shift, &polls);
++			log_words(0, LOG_ID_ASSERT, 7, 0x473u + r, ch, polls, rc,
++				  csr_rd(0x20072u), csr_rd(0x20073u), csr_rd(0x2007au));
++		}
++		csr_wr(0x20072u, c->cs_a);
++		csr_wr(0x20073u, c->cs_b);
++		csr_wr(0x2007eu, 0);
++		csr_wr(0x2007au, 0);
++		pulse_2f0a0(shift);
++		if (rc || csr_rd(0x20072u) != c->cs_a || csr_rd(0x20073u) != c->cs_b ||
++		    csr_rd(0x2007au) || csr_rd(0x2007eu))
+ 			return -1;
+ 		if (rdc_load_direct(ps, 200, 18, acsm_rdc_slot, 1u << r))
+ 			return -1;

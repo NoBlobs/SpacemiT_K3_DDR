@@ -134,16 +134,6 @@ int main(void)
 		if (!(ctx.seq & (1u << stages[i].bit)))
 			continue;
 		mbox_major(MAJOR_STAGE_BASE + stages[i].bit);
-		/* Experiment 099: receiver state before each early stage. */
-		if (stages[i].bit <= 3 || stages[i].bit == 12) {
-			for (unsigned int d = 0; d < 4; d++) {
-				uint32_t db = 0x10000u | (d << 12);
-
-				log_words(0, LOG_ID_ASSERT, 7, 0x410u, stages[i].bit, d,
-					  csr_rd(db + 0xa3), csr_rd(db + 0x0f),
-					  csr_rd(db), csr_rd(db + 0x57));
-			}
-		}
 		st = stages[i].run(&ctx);
 		log_words(0, LOG_ID_STAGE, 2, stages[i].bit, st);
 		if (st == TRAIN_FAIL)

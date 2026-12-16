@@ -634,6 +634,11 @@ static int devinit_phase6_2(struct devinit *d)
 	csr_wr(0x3f084, 0);
 	csr_wr(BCAST_CSR(0x00a), 0);
 	csr_wr(0x2002a, 1);
+	if (cold_ca_enabled(d->c)) {
+		rc = cold_ca_batches(d->c, d->ps, d->shift, 0);
+		report_state(d, 0x62);
+		return rc;
+	}
 	csr_wr(CSR_ACSM_BURST + d->ps, 1);
 	acsm_reset_ptr(d, &cur);
 	acsm_nop(&cur, 0);			/* 1-unit NOP */
@@ -1132,7 +1137,11 @@ enum train_status stage_devinit(struct train_ctx *c)
 	if (st != TRAIN_OK)
 		return st;
 	flush_ok = !devinit_phase6_1(&d);
+	if (!flush_ok && cold_ca_enabled(c))
+		return TRAIN_FAIL;
 	mrw_ok = !devinit_phase6_2(&d);
+	if (!mrw_ok && cold_ca_enabled(c))
+		return TRAIN_FAIL;
 	devinit_phase6_3(&d);
 	log_words(0, LOG_ID_DEVINIT_END, 5, csr_rd(0xc0086), csr_rd(CSR_MEMRESETL),
 		  csr_rd(0x20011), csr_rd(0x2000a), csr_rd(0x20187));

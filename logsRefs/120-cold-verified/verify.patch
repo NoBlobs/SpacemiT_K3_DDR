@@ -1,0 +1,108 @@
+--- a/src/train/lpca.c
++++ b/src/train/lpca.c
+@@ -45,16 +45,22 @@
+ 	timer_delay_us(11);
+ }
+ 
+-/* Stream a pair of instructions and check every halfword. */
+-static unsigned int emit(unsigned int *pos, const uint16_t *words, unsigned int n)
++/* Regenerate the same stream for a separate read-only verification pass. */
++static unsigned int emit(unsigned int *pos, const uint16_t *words, unsigned int n, int verify)
+ {
+ 	unsigned int bad = 0;
+ 
+ 	for (unsigned int i = 0; i < n; i++) {
+ 		uint32_t addr = ACSM_SRAM_ARC + 2u * (*pos)++;
+ 
+-		wr16(addr, words[i]);
+-		bad += rd16(addr) != words[i];
++		if (!verify) {
++			wr16(addr, words[i]);
++		} else {
++			uint16_t got = rd16(addr);
++
++			if (got != words[i] && !bad++)
++				log_words(0, LOG_ID_ASSERT, 4, 0x487u, *pos - 1, words[i], got);
++		}
+ 	}
+ 	return bad;
+ }
+@@ -78,41 +84,44 @@
+ 	uint32_t polls = 0;
+ 	int rc;
+ 
+-	acsm_pack_nop(4, buf);
+-	bad = emit(&pos, buf, 8);
+-	if (batch == ZQ) {
+-		uint16_t mpc[8] = { acsm_mpc25_hw0(cs, 0x86), 0, 0, acsm_cs_hw3(cs),
+-				    acsm_mpc26_hw0(0, 0x86), 0, 0, 0 };
+-
+-		bad += emit(&pos, mpc, 8);
+-		acsm_pack_nop(15, buf);
+-		bad += emit(&pos, buf, 8);
+-	} else if (batch != FLUSH) {
+-		for (unsigned int i = 0; i < count; i++) {
+-			unsigned int row = batch == SETUP && i ? 3 : i;
+-			unsigned int ma = table[row][0], off = table[row][1];
+-
+-			if (batch == MR28) {
+-				ma = 28;
+-				off = MB_MR28_A0;
+-			} else if (batch == CA12) {
+-				ma = 12;
+-				off = MB_MR12_A0;
+-			}
+-			int local = ma == 12 || ma == 14 || ma == 15 || ma == 17 ||
+-				    ma == 24 || ma == 30;
+-			uint8_t op = mb_rd8(off + (local ? idx : 0));
+-
+-			if (ma == 16)
+-				op = batch == SETUP ? 0x40 : (op & 0xfb) | (batch == SWITCH ? 0x45 : 0x41);
+-			acsm_slow_mrw(cs, ma, op, buf);
+-			bad += emit(&pos, buf, 16);
+-			if (ma == 16) {
+-				acsm_pack_nop(23, buf);
+-				bad += emit(&pos, buf, 8);
++	for (int verify = 0; verify < 2; verify++) {
++		pos = 0;
++		acsm_pack_nop(4, buf);
++		bad = emit(&pos, buf, 8, verify);
++		if (batch == ZQ) {
++			uint16_t mpc[8] = { acsm_mpc25_hw0(cs, 0x86), 0, 0, acsm_cs_hw3(cs),
++					    acsm_mpc26_hw0(0, 0x86), 0, 0, 0 };
++
++			bad += emit(&pos, mpc, 8, verify);
++			acsm_pack_nop(15, buf);
++			bad += emit(&pos, buf, 8, verify);
++		} else if (batch != FLUSH) {
++			for (unsigned int i = 0; i < count; i++) {
++				unsigned int row = batch == SETUP && i ? 3 : i;
++				unsigned int ma = table[row][0], off = table[row][1];
++
++				if (batch == MR28) {
++					ma = 28;
++					off = MB_MR28_A0;
++				} else if (batch == CA12) {
++					ma = 12;
++					off = MB_MR12_A0;
++				}
++				int local = ma == 12 || ma == 14 || ma == 15 || ma == 17 ||
++					    ma == 24 || ma == 30;
++				uint8_t op = mb_rd8(off + (local ? idx : 0));
++
++				if (ma == 16)
++					op = batch == SETUP ? 0x40 : (op & 0xfb) | (batch == SWITCH ? 0x45 : 0x41);
++				acsm_slow_mrw(cs, ma, op, buf);
++				bad += emit(&pos, buf, 16, verify);
++				if (ma == 16) {
++					acsm_pack_nop(23, buf);
++					bad += emit(&pos, buf, 8, verify);
++				}
++				acsm_pack_nop(5, buf);
++				bad += emit(&pos, buf, 8, verify);
+ 			}
+-			acsm_pack_nop(5, buf);
+-			bad += emit(&pos, buf, 8);
+ 		}
+ 	}
+ 	rc = bad ? -1 : acsm_run_oneshot(ps, 0, pos / 4 - 1, 0, shift, &polls);

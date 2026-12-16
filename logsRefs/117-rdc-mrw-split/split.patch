@@ -1,0 +1,31 @@
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -591,18 +591,24 @@
+ {
+ 	const int diagnostic = 0; /* Set only for the constant-pattern control. */
+ 	unsigned int r;
+-	uint32_t polls = 0;
+ 
+ 	for (r = 0; r < 2; r++) {
+ 		if (!(c->cs_a & (1u << r)) && !(c->cs_b & (1u << r)))
+ 			continue;
+-		/* AN2: no leading NOP, no MR46, one launch per rank. */
++		/* r171: vary MRW launch spacing, retaining the AN2 payload. */
+ 		csr_wr(0x20022u + ps, 0);
+ 		csr_wr(0x20023u + ps, 0);
+ 		if (rdc_load_direct(ps, 0, 20, diagnostic ? acsm_rdc_ones_slot :
+-				  acsm_rdc_mrw_slot, 1u << r) ||
+-		    acsm_run_oneshot(ps, 0, 19, 0, shift, &polls))
++				    acsm_rdc_mrw_slot, 1u << r))
+ 			return -1;
++		uint32_t waits[5];
++
++		for (unsigned int i = 0; i < 5; i++) {
++			if (acsm_run_oneshot(ps, 4 * i, 4 * i + 3, 0, shift, &waits[i]))
++				return -1;
++		}
++		log_words(0, LOG_ID_ASSERT, 6, 0x471u + r, waits[0], waits[1],
++			  waits[2], waits[3], waits[4]);
+ 		if (rdc_load_direct(ps, 200, 18, acsm_rdc_slot, 1u << r))
+ 			return -1;
+ 		if (diagnostic) {

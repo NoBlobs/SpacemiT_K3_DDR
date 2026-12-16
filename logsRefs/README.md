@@ -133,3 +133,11 @@ firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in
 | 114 | [rdc-single](114-rdc-single/readme.md) | done | r168 Splitting RDC launches left all 768 pairs unchanged. |
 | 115 | [rdc-trained](115-rdc-trained/readme.md) | done | r169 All RxEn values in range. Pattern 4 minima matched r158. |
 | 116 | [rdc-direct](116-rdc-direct/readme.md) | done | r170 Four direct loads verified. No passing Pattern 4 sample. |
+| 117 | [rdc-mrw-split](117-rdc-mrw-split/readme.md) | done | r171 Ten separate MRWs completed. No passing Pattern 4 sample. |
+| 118 | [cold-an13](118-cold-an13/readme.md) | done | r173 Pre-reset flush failed before the AN13 batches. |
+| 119 | [cold-flush](119-cold-flush/readme.md) | done | r174 Both flushes completed. MR28 blocked by 18 SRAM mismatches. |
+| 120 | [cold-verified](120-cold-verified/readme.md) | done | r175 All 23 cold launches completed. No passing Pattern 4 sample. |
+| 121 | [rdc-channels](121-rdc-channels/readme.md) | done | r176 Per-channel MRW and restore verified. No passing Pattern 4 sample. |
+| 122 | [rdc-an13](122-rdc-an13/readme.md) | done | r177 All 768 pairs matched r168 after AN13. |
+| 123 | [rdc-b9](123-rdc-b9/readme.md) | done | r179 Verified b9=1 on four dbytes. All 768 pairs matched r177. |
+| 124 | [rdc-b9-grid](124-rdc-b9-grid/readme.md) | done | r180 No passing point with b9=1 and PG enable last. |

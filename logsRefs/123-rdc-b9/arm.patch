@@ -1,0 +1,40 @@
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -122,7 +122,7 @@
+ 	csr_wr(0x7f060u, ratio == 4 ? 0x008cu : 0x000cu);
+ 	csr_wr(0x7f065u, 0);
+ 	/* capture & routing enables */
+-	csr_wr(DB_CSR(pb, 0xf, 0, 0xb9), 0x00ff);
++	csr_wr(DB_CSR(pb, 0xf, 0, 0xb9), rdc ? 1u : 0x00ffu);
+ 	csr_wr(DB_CSR(pb, 0xf, 0, 0xba), 1);
+ 	csr_wr(0x2006eu, 1);
+ 	csr_wr(0x2002au, 1);
+@@ -160,7 +160,6 @@
+ 	if (rdc) {
+ 		/* Pattern != 0 (RDC, 1D) */
+ 		csr_wr(0x7f011u, 0x0010u);
+-		csr_wr(0x7f060u, 0x0085u);
+ 		sample_pg(0);
+ 		csr_wr(0x7f061u, 0xffffu);
+ 		csr_wr(0x7f063u, 0xffffu);
+@@ -168,6 +167,8 @@
+ 		csr_wr(0x7f064u, 0xffffu);
+ 		sample_pg(1);
+ 		csr_wr(0x7f065u, 0x01ffu);
++		/* AN3: enable Pattern 4 after the expected words and masks. */
++		csr_wr(0x7f060u, 0x0085u);
+ 	} else {
+ 		/* Pattern = 0 (WFF -> RFF, 2D pass 1) */
+ 		for (off = 0x61; off <= 0x64; off++)
+@@ -666,6 +667,11 @@
+ 	rddqs_arm(pb, ps, ratio, c->cs_a, c->cs_b, 1);
+ 	pulse_2f0a0(shift);
+ 	sample_pg(3);
++	/* Compare the live AB4 readback with the broadcast setup. */
++	for (d = 0; d < 4; d++)
++		log_words(0, LOG_ID_ASSERT, 6, 0x490u, d,
++			  csr_rd(DB_CSR(pb, d, 0, 0xb9)), csr_rd(DB_CSR(pb, d, 0, 0xba)),
++			  csr_rd(0x70060u), csr_rd(0x70065u));
+ 	for (unsigned int i = 0; i < 4; i++)
+ 		log_words(0, LOG_ID_ASSERT, 5, 0x368u + i, pg_samples[i][0],
+ 			  pg_samples[i][1], pg_samples[i][2], pg_samples[i][3]);

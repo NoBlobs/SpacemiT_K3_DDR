@@ -246,21 +246,26 @@ static inline uint16_t wrlvl_b_seed(uint16_t aa)
 	return wrlvl_delay(aa) + 0x20u;
 }
 
-/* AN12 low-speed MR12 including leading and trailing NOP pairs. */
-static inline void lpca_mr12(unsigned int cs, uint8_t op, uint16_t s[32])
+/* AN12 four-slot low-speed MRW, excluding NOPs. */
+static inline void acsm_slow_mrw(unsigned int cs, uint8_t ma, uint8_t op, uint16_t s[16])
 {
 	uint16_t hi = (cs & 3u) << 14;
 	uint16_t f = ((op >> 1) & 0x40u) | 8u;
 
-	for (unsigned int i = 0; i < 32; i++)
+	for (unsigned int i = 0; i < 16; i++)
 		s[i] = 0;
-	s[3] = 0x4b00;
-	s[8] = hi | 0x2c58;
-	s[11] = s[19] = (cs & 2u) ? 0x10 : 0;
-	s[12] = (12u << 7) | 12u;
-	s[16] = hi | (f << 7) | f;
-	s[20] = (op & 0x7fu) * 129u;
-	s[27] = 0x5b00;
+	s[0] = hi | 0x2c58;
+	s[3] = s[11] = acsm_cs_hw3(cs);
+	s[4] = (ma & 0x7fu) * 129u;
+	s[8] = hi | (f << 7) | f;
+	s[12] = (op & 0x7fu) * 129u;
+}
+
+static inline void lpca_mr12(unsigned int cs, uint8_t op, uint16_t s[32])
+{
+	acsm_pack_nop(4, s);
+	acsm_slow_mrw(cs, 12, op, s + 8);
+	acsm_pack_nop(5, s + 24);
 }
 
 static inline void acsm_wrlvl_a_slot(unsigned int e, unsigned int cs, uint16_t o[4])
