@@ -369,11 +369,14 @@ int main(void)
 	duty_mode = 0;
 	regs[0x20021] = 1;
 	unsigned int before = starts;
+	regs[0x20007] = 0x42;
+	regs[0x20041] = 0;
 	CHECK(!mrr_probe(0, 0, 1, 1, 12));
-	CHECK(starts == before + 9 && !regs[0x12072] && !regs[0x13072]);
+	CHECK(starts == before + 10 && !regs[0x12072] && !regs[0x13072]);
 	CHECK(regs[0x1f00a] == 1);
 	regs[0x20021] = 0;
 	CHECK(mrr_probe(0, 0, 1, 0, 3) == -1 && regs[0x1f00a] == 1);
 	CHECK(sram[0] == 0x402c && sram[4] == 0x4298 && sram[11] == 0x7b00 && sram[15] == 0x400);
+	CHECK(sram[5] == 3 && regs[0x20007] == 0x42 && !regs[0x20041]);
 	CHECK_DONE("test_training");
 }

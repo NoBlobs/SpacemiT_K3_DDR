@@ -1,0 +1,81 @@
+diff --git a/src/train/rddqs.c b/src/train/rddqs.c
+index dc06955..dfd017d 100644
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -71,6 +71,9 @@ static int delay_base[4];
+  */
+ #define NMAIN	8u
+ /** Select 0 for training, 1 for the constant-pattern probe, 2 for the gate probe, 3 for AN23 MRR. */
++#ifdef __arc__
++#define RDC_DIAGNOSTIC 3
++#endif
+ #ifndef RDC_DIAGNOSTIC
+ #define RDC_DIAGNOSTIC 0
+ #endif
+@@ -920,7 +923,7 @@ static void mrr_fifo(uint32_t pb, unsigned int active, uint32_t key)
+  * Returns:
+  *     Zero after all captures, -1 on SRAM mismatch or timeout.
+  */
+-static int mrr_probe(uint32_t pb, uint8_t ps, uint8_t shift, unsigned int rank,
++static int mrr_sequence(uint32_t pb, uint8_t ps, uint8_t shift, unsigned int rank,
+ 		     unsigned int active)
+ {
+ 	unsigned int cs = 1u << rank;
+@@ -929,6 +932,7 @@ static int mrr_probe(uint32_t pb, uint8_t ps, uint8_t shift, unsigned int rank,
+ 
+ 	w[0] = (cs << 14) | 0x2c;
+ 	w[1] = 0x0d00;
++	w[5] = 3; /* AN24: arm the MRR read capture. */
+ 	w[3] = w[7] = acsm_cs_hw3(cs);
+ 	acsm_pack_nop(15, w + 8);
+ 	for (unsigned int phase = 0; phase < 4; phase++) {
+@@ -962,9 +966,49 @@ static int mrr_probe(uint32_t pb, uint8_t ps, uint8_t shift, unsigned int rank,
+ 			mrr_fifo(pb, active, key);
+ 		}
+ 	}
++	/* Control after restoring Pattern 4. Phase 3, MR byte zero. */
++	if (acsm_load_gen(ps, 200, 18, acsm_rdc_slot, cs))
++		return -1;
++	fifo_sample(pb, active, 0);
++	if (acsm_run_oneshot(ps, 200, 217, 0, shift, &polls))
++		return -1;
++	fifo_sample(pb, active, 1);
++	mrr_fifo(pb, active, (rank << 24) | (3u << 16));
+ 	return 0;
+ }
+ 
++/**
++ * Enable AN24 capture for MRR and the independent RDC control.
++ * Clear the capture bit and restore the sequencer even on timeout.
++ *
++ * Args:
++ *     pb: Pstate bank offset.
++ *     ps: Pstate offset.
++ *     shift: DFI delay shift.
++ *     rank: Rank index.
++ *     active: Populated dbyte mask.
++ *
++ * Returns:
++ *     Zero on completion, -1 on a failed load or launch.
++ */
++static int mrr_probe(uint32_t pb, uint8_t ps, uint8_t shift, unsigned int rank,
++		     unsigned int active)
++{
++	uint16_t old41 = csr_rd(0x20041u + ps), old2a = csr_rd(0x2002au + ps);
++	uint32_t cap = 0x20007u + ps;
++	int rc;
++
++	csr_wr(0x2002au + ps, 1);
++	csr_wr(0x20041u + ps, 1);
++	csr_wr(cap, csr_rd(cap) | 0x100u);
++	rc = mrr_sequence(pb, ps, shift, rank, active);
++	csr_wr(cap, csr_rd(cap) & 0xfeffu);
++	acsm_delay_dfi_clks(20, shift);
++	csr_wr(0x20041u + ps, old41);
++	csr_wr(0x2002au + ps, old2a);
++	return rc;
++}
++
+ /**
+  * Run the RDC pattern setup and both edge sweeps for each rank.
+  *
