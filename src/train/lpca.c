@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* Copyright (C) 2026 Thalles Campagnani */
-/*
- * LPCA (SequenceCtrl[12]) — CA/CS group 0x03 setup & MR12 VREF-CA
- * propagation (docsClean/07).
+/**
+ * LPCA (``SequenceCtrl[12]``): CA/CS group ``0x03`` setup and the ``MR12``
+ * (VREF-CA) propagation (``docsClean/07``).
+ *
+ * At 6400 MT/s, ratio 4, outside quickboot, the mode registers are written
+ * with the low-speed (slow-clock) MRW of answers AN12-AN16, one channel and
+ * rank at a time. The cold path (:c:func:`cold_ca_enabled`) also sends the
+ * whole DRAM initialization table this way, in batches.
  */
+/**/
 #include <stdint.h>
 #include "common/msgblk.h"
 #include "common/log.h"
@@ -13,9 +19,28 @@
 #include "train/devinit_calc.h"
 #include "train/train.h"
 
+/**
+ * Index of a dbyte CSR (pstate bank, dbyte, lane, offset; ``0xf`` = broadcast).
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     d: Dbyte.
+ *     l: Lane.
+ *     xx: Offset.
+ */
 #define DB_CSR(pb, d, l, xx) \
 	(0x10000u | (pb) | ((uint32_t)(d) << 12) | ((uint32_t)(l) << 8) | (xx))
 
+/**
+ * Select the channels and ranks the next ACSM commands go to, and pulse the
+ * channel commit.
+ *
+ * Args:
+ *     a: ``CsPresentChA`` value for ``0x020072`` (0 = channel A off).
+ *     b: ``CsPresentChB`` value for ``0x020073`` (0 = channel B off).
+ *     mask: ``0x02007a`` channel-disable mask (``0xf0`` masks B, ``0x0f`` masks A).
+ *     shift: From :c:func:`delay_shift`.
+ */
 static void select_ca(unsigned int a, unsigned int b, unsigned int mask, uint8_t shift)
 {
 	csr_wr(0x20072u, a);
@@ -27,15 +52,36 @@ static void select_ca(unsigned int a, unsigned int b, unsigned int mask, uint8_t
 	csr_wr(0x2f0a0u, 0);
 }
 
-/* AN13 cold PMU path. Keep quickboot and other rates separate. */
+/**
+ * Whether the cold CA path of answer AN13 applies: 6400 MT/s, DevInit and
+ * LPCA both enabled, ratio 4, ``MsgMisc = 1``, not quickboot (quickboot and
+ * other rates are kept apart).
+ *
+ * Args:
+ *     c: Training context.
+ *
+ * Returns:
+ *     Non-zero when it applies.
+ */
 int cold_ca_enabled(const struct train_ctx *c)
 {
 	return c->freq == 6400 && (c->seq & 0x1001u) == 0x1001u &&
 	       MB_GET(DfiFreqRatio) == 4 && MB_GET(MsgMisc) == 1 && !MB_GET(Quickboot);
 }
 
-enum batch { FLUSH, MR28, ZQ, SETUP, CA12, TABLE, SWITCH };
+/**
+ * Batches of the cold CA path, in launch order. ``POST_SWITCH`` is the FSP
+ * settle after ``SWITCH``.
+ */
+enum batch { FLUSH, MR28, ZQ, SETUP, CA12, TABLE, SWITCH, POST_SWITCH = 8 };
 
+/**
+ * Switch the ACSM to the slow clock for low-speed MRWs, or back.
+ *
+ * Args:
+ *     c: Training context.
+ *     on: Non-zero to switch the slow clock on.
+ */
 static void slow_clock(const struct train_ctx *c, int on)
 {
 	csr_wr(0x2007eu, 0);
@@ -45,7 +91,19 @@ static void slow_clock(const struct train_ctx *c, int on)
 	timer_delay_us(11);
 }
 
-/* Regenerate the same stream for a separate read-only verification pass. */
+/**
+ * Write halfwords to the ACSM SRAM at a position, or, in the verification
+ * pass, compare them with the SRAM (the same stream is generated twice).
+ *
+ * Args:
+ *     pos: Position in halfwords; advanced by ``n``.
+ *     words: Halfwords.
+ *     n: Number of halfwords.
+ *     verify: 0 to write, non-zero to compare.
+ *
+ * Returns:
+ *     Number of mismatches (verification pass).
+ */
 static unsigned int emit(unsigned int *pos, const uint16_t *words, unsigned int n, int verify)
 {
 	unsigned int bad = 0;
@@ -65,17 +123,33 @@ static unsigned int emit(unsigned int *pos, const uint16_t *words, unsigned int 
 	return bad;
 }
 
+/**
+ * Build and run one batch of the cold CA path for one unit.
+ *
+ * The burst is written to slot 0 directly, then generated again and read
+ * back; a mismatch is logged (tag ``0x487``) and the batch is not run. Each
+ * launch is logged with tag ``0x480 + batch``.
+ *
+ * Args:
+ *     ps: Pstate offset.
+ *     shift: From :c:func:`delay_shift`.
+ *     batch: The batch.
+ *     unit: ``2 * rank + channel`` (0-3), or 4 for both channels and ranks.
+ *
+ * Returns:
+ *     0, or -1 on a write mismatch or a one-shot timeout.
+ */
 static int cold_launch(uint8_t ps, uint8_t shift, enum batch batch, unsigned int unit)
 {
 	/* AN14 cold table. MR46 is zero on the K3 main-lane path. */
-	static const uint8_t table[][3] = {
+	static const uint8_t table[][2] = {
 		{16, MB_MR16_A0}, {18, MB_MR18_A0}, {1, MB_MR1_A0},
 		{2, MB_MR2_A0}, {3, MB_MR3_A0}, {20, MB_MR20_A0},
-		{10, MB_MR10_A0}, {28, MB_MR28_A0, 1}, {41, MB_MR41_A0},
-		{46, 0}, {17, MB_MR17_A0, 1}, {11, MB_MR11_A0},
+		{10, MB_MR10_A0}, {28, MB_MR28_A0}, {41, MB_MR41_A0},
+		{46, 0}, {17, MB_MR17_A0}, {11, MB_MR11_A0},
 		{13, MB_MR13_A0}, {21, MB_MR21_A0}, {22, MB_MR22_A0},
-		{25, MB_MR25_A0}, {12, MB_MR12_A0, 1}, {14, MB_MR14_A0, 1},
-		{15, MB_MR15_A0, 1}, {24, MB_MR24_A0, 1}, {30, MB_MR30_A0, 1},
+		{25, MB_MR25_A0}, {12, MB_MR12_A0}, {14, MB_MR14_A0},
+		{15, MB_MR15_A0}, {24, MB_MR24_A0}, {30, MB_MR30_A0},
 		{19, MB_MR19_A0}
 	};
 	static const uint8_t flush[] = { 7, 9, 0, 149, 15, 0, 9 };
@@ -94,7 +168,12 @@ static int cold_launch(uint8_t ps, uint8_t shift, enum batch batch, unsigned int
 			acsm_pack_nop(4, buf);
 			bad = emit(&pos, buf, 8, verify);
 		}
-		if (batch == ZQ) {
+		if (batch == POST_SWITCH) {
+			acsm_pack_nop(23, buf);
+			bad += emit(&pos, buf, 8, verify);
+			acsm_pack_nop(5, buf);
+			bad += emit(&pos, buf, 8, verify);
+		} else if (batch == ZQ) {
 			uint16_t mpc[8] = { acsm_mpc25_hw0(cs, 0x86), 0, 0, acsm_cs_hw3(cs),
 					    acsm_mpc26_hw0(0, 0x86), 0, 0, 0 };
 
@@ -113,20 +192,23 @@ static int cold_launch(uint8_t ps, uint8_t shift, enum batch batch, unsigned int
 					ma = 12;
 					off = MB_MR12_A0;
 				}
-				int local = batch == MR28 || batch == CA12 || table[row][2];
-				uint8_t op = ma == 46 ? 0 : mb_rd8(off + (local ? idx : 0));
+				uint8_t op = ma == 46 ? 0 : mb_rd8(off + idx);
 
 				if (ma == 16)
 					op = batch == SETUP ? 0x40 : (op & 0xfb) | (batch == SWITCH ? 0x45 : 0x41);
 				if (ma == 3) {
-					/* r182: reserve the undocumented 2c/2d pair with NOPs. */
 					for (unsigned int k = 0; k < 3; k++) {
-						acsm_pack_nop(k == 1 ? 0 : 5, buf);
+						if (k == 1)
+							acsm_mr3_preamble(cs, buf);
+						else
+							acsm_pack_nop(5, buf);
 						bad += emit(&pos, buf, 8, verify);
 					}
 				}
 				acsm_slow_mrw(cs, ma, op, buf);
 				bad += emit(&pos, buf, 16, verify);
+				if (batch == SWITCH)
+					continue;
 				if (ma == 16) {
 					acsm_pack_nop(23, buf);
 					bad += emit(&pos, buf, 8, verify);
@@ -146,6 +228,21 @@ static int cold_launch(uint8_t ps, uint8_t shift, enum batch batch, unsigned int
 	return rc;
 }
 
+/**
+ * Run the cold CA batches: before LPCA (``post`` = 0) the flush, ``MR28``,
+ * ZQ and setup batches; after it (``post`` = 1) the ``MR12``, table and FSP
+ * switch batches. Per-unit batches run once per present channel and rank,
+ * the others once for both.
+ *
+ * Args:
+ *     c: Training context.
+ *     ps: Pstate offset.
+ *     shift: From :c:func:`delay_shift`.
+ *     post: 0 before LPCA, 1 after.
+ *
+ * Returns:
+ *     0, or the first failing launch's error.
+ */
 int cold_ca_batches(const struct train_ctx *c, uint8_t ps, uint8_t shift, int post)
 {
 	int rc = 0;
@@ -164,6 +261,11 @@ int cold_ca_batches(const struct train_ctx *c, uint8_t ps, uint8_t shift, int po
 			select_ca(both || !ch ? c->cs_a : 0, both || ch ? c->cs_b : 0,
 				  both ? 0 : ch ? 0xf : 0xf0, shift);
 			rc = cold_launch(ps, shift, b, u);
+			if (!rc && b == SWITCH) {
+				/* Provisional FSP settle from the quickboot path. */
+				timer_delay_us(4);
+				rc = cold_launch(ps, shift, POST_SWITCH, u);
+			}
 			if (!rc && b == SETUP)
 				rc = cold_launch(ps, shift, ZQ, u);
 			if (rc || b != ZQ)
@@ -174,6 +276,18 @@ int cold_ca_batches(const struct train_ctx *c, uint8_t ps, uint8_t shift, int po
 	return rc;
 }
 
+/**
+ * Write ``MR12`` of every present channel and rank with the low-speed MRW,
+ * then restore the routing and both channels.
+ *
+ * Args:
+ *     c: Training context.
+ *     ps: Pstate offset.
+ *     shift: From :c:func:`delay_shift`.
+ *
+ * Returns:
+ *     0, or -1 on a write mismatch or a one-shot timeout.
+ */
 static int slow_mr12(struct train_ctx *c, uint8_t ps, uint8_t shift)
 {
 	uint16_t words[32];
@@ -216,6 +330,18 @@ static int slow_mr12(struct train_ctx *c, uint8_t ps, uint8_t shift)
 	return rc;
 }
 
+/**
+ * Run LPCA: the group ``0x03`` CA/CS setup, the ``MR12`` writes (low-speed
+ * at 6400 MT/s, else a normal MRW to channel A unless ``MsgMisc[7]``), the
+ * ``TrainedVREFCA_*`` outputs, the clear of ``0x01<d><l>80`` and the commit
+ * triad.
+ *
+ * Args:
+ *     c: Training context.
+ *
+ * Returns:
+ *     ``TRAIN_FAIL`` if an MRW fails, else ``TRAIN_OK``.
+ */
 enum train_status stage_lpca(struct train_ctx *c)
 {
 	static const uint16_t vref_ca_off[4] = {

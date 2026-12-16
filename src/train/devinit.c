@@ -1,32 +1,36 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* Copyright (C) 2026 Thalles Campagnani */
-/*
- * DevInit (SequenceCtrl[0]) — docsClean/07 "Complete DevInit hardware
- * initialization sequence" (docsClean 19ab858).
+/**
+ * DevInit (``SequenceCtrl[0]``): ``docsClean/07`` "Complete DevInit hardware
+ * initialization sequence" (``19ab858``), quickboot (``docsClean/11``) and the
+ * global post-training epilogue.
  *
  * Implemented:
- *   phase 0  0x20090, byte[1] bit 0 branch, PHY version decode (0xc00ee),
- *            signature canary, delay multiplier (kept in struct devinit);
- *   phase 1  PHY block enable (reference clock), MemResetL pre-reset state;
- *   phase 2  delay shift from 0xc0080, commit strobe;
- *   phase 3  3.1 QBPll read-back and the 0x800004cc descriptors,
- *            3.2 0x2008b/0x20072/0x20073, 3.3 0x20011 and 0x01<r>0a3,
- *            3.4 DQ block reset, 3.5 DRAM reset / PLL sequencing,
- *            3.6 per-rank DQ calibration (0x01<r>0ad, 0x01<r>0af),
- *            3.7 period latch and frequency buckets;
- *   phase 6  6.1 ACSM dividers and one-shot NOP flush, block disable;
- *            6.2 MemResetL release and the one-shot MRW burst;
- *            6.3 lane state, channel commit, DQ swizzle saved and set to identity;
- *                0x2006e = 0 and the restore of 0x20011, 0x01<r>0a3,
- *                0x20072/73, 0x90808/13 run later, in devinit_epilogue(),
- *                after every training stage (docsClean 34dc559).
- *            6.2 also sends the ZQ calibration MPC burst (variant 1).
  *
- * Delays follow the two-tier model of docsClean/07: delay_dfi_clks(n) waits
- * (n + 1) >> shift RTC ticks (one dummy read below 16), delay_ps_or_clks()
- * converts picoseconds or a scaled minimum to DFI clocks.
+ * - phase 0: ``0x20090``, the ``MsgMisc[0]`` branch, the PHY version decode
+ *   (``0xc00ee``), the signature canary, the delay multiplier;
+ * - phase 1: PHY block enable on the reference clock, MemResetL pre-reset state;
+ * - phase 2: delay shift from ``0xc0080``, commit strobe;
+ * - phase 3: 3.1 QBPll read-back and the ``0x800004cc`` descriptors,
+ *   3.2 ``0x2008b``/``0x20072``/``0x20073``, 3.3 ``0x20011`` and
+ *   ``0x01<r>0a3``, 3.4 DQ block reset, 3.5 DRAM reset and PLL sequencing,
+ *   3.6 per-rank DQ calibration (``0x01<r>0ad``, ``0x01<r>0af``),
+ *   3.7 period latch and frequency buckets;
+ * - phase 6: 6.1 ACSM dividers, one-shot NOP flush, block disable;
+ *   6.2 MemResetL release, the one-shot MRW burst and the ZQ calibration MPC
+ *   burst (or the cold CA batches of ``train/lpca.c``); 6.3 lane state,
+ *   channel commit, the DQ swizzle saved and set to identity.
+ *
+ * ``0x2006e = 0`` and the restores of ``0x20011``, ``0x01<r>0a3``,
+ * ``0x20072/73`` and ``0x90808/13`` run later in :c:func:`devinit_epilogue`,
+ * after every training stage (``docsClean`` ``34dc559``).
+ *
+ * Delays follow the two-tier model of ``docsClean/07``: ``delay_dfi_clks(n)``
+ * waits ``(n + 1) >> shift`` RTC ticks (one dummy read below 16), and
+ * ``delay_ps_or_clks()`` converts picoseconds or a scaled minimum to DFI
+ * clocks.
  */
-#include <stdint.h>
+/**/#include <stdint.h>
 #include "common/log.h"
 #include "common/msgblk.h"
 #include "common/phypara.h"
@@ -35,63 +39,139 @@
 #include "train/devinit_calc.h"
 #include "train/train.h"
 
-#define CSR_PACE	0x20024u	/* delay_dfi_clks() dummy read */
+/** CSR read as the ``delay_dfi_clks()`` dummy read. */
+#define CSR_PACE	0x20024u
+/** Calibration control (``+ pstate``); bits 6:5 cleared in step 3.3. */
 #define CSR_CAL_CTRL	0x20011u
+/** Period-counter enable; the bit-10 falling edge latches the counters. */
 #define CSR_CNT_EN	0x200e3u
+/** Period-counter configuration. */
 #define CSR_CNT_CFG	0x200e5u
+/** CA clock-period counter. */
 #define CSR_TCA_CNT	0x300bfu
+/** DQ clock-period counter. */
 #define CSR_TDQ_CNT	0x100e0u
-#define CSR_TCA		0x2000au	/* + pstate */
-#define CSR_TDQ		0x20017u	/* + pstate */
-#define CSR_BUCKET	0x20012u	/* + pstate */
-#define CSR_BUCKET_A	0x20186u	/* + pstate */
-#define CSR_BUCKET_B	0x20187u	/* + pstate */
+/** Latched CA period (``+ pstate``). */
+#define CSR_TCA		0x2000au
+/** Latched DQ period (``+ pstate``). */
+#define CSR_TDQ		0x20017u
+/** Frequency buckets (``+ pstate``). */
+#define CSR_BUCKET	0x20012u
+/** Frequency bucket A (``+ pstate``). */
+#define CSR_BUCKET_A	0x20186u
+/** Frequency bucket B (``+ pstate``), copied from ``CSR_BUCKET_SRC``. */
+#define CSR_BUCKET_B	0x20187u
+/** Source of bucket B. */
 #define CSR_BUCKET_SRC	0x100d5u
-#define CSR_CLKSEL	0x200a2u	/* [1:0]: 0 gated, 1 reference, 2 PHY PLL */
-#define CSR_PLLRST	0x20078u	/* 1 assert, 2 release, 0 normal */
+/** Clock select, bits 1:0: 0 gated, 1 reference, 2 PHY PLL. */
+#define CSR_CLKSEL	0x200a2u
+/** PLL reset: 1 assert, 2 release, 0 normal. */
+#define CSR_PLLRST	0x20078u
+/** MemResetL: 2 held, 3 released. */
 #define CSR_MEMRESETL	0x20060u
+/** Clock configuration; bit 2 selects the delay shift. */
 #define CSR_UCCLK	0xc0080u
+/** Sticky status read in the state reports. */
 #define CSR_STICKY	0xc0086u
 
-/* ACSM sequencer (docsClean/07 "ACSM command sequencer") */
+/** ACSM run (``docsClean/07`` "ACSM command sequencer"). */
 #define CSR_ACSM_RUN	0x20020u
-#define CSR_ACSM_DONE	0x20021u	/* ACSM_DONE: 1 = done/idle, 0 = running */
-#define CSR_ACSM_START	0x20022u	/* + pstate */
-#define CSR_ACSM_STOP	0x20023u	/* + pstate */
+/** ACSM done: 1 = done or idle, 0 = running. */
+#define CSR_ACSM_DONE	0x20021u
+/** First instruction (``+ pstate``). */
+#define CSR_ACSM_START	0x20022u
+/** Last instruction (``+ pstate``). */
+#define CSR_ACSM_STOP	0x20023u
+/** Burst repeat count. */
 #define CSR_ACSM_MODE	0x20027u
-#define CSR_ACSM_BURST	0x20041u	/* + pstate */
+/** ACSM burst mode (``+ pstate``). */
+#define CSR_ACSM_BURST	0x20041u
+/** ARC address of the ACSM SRAM. */
 #define ACSM_SRAM_ARC	0x90082000u
+/** Most done polls of a one-shot. */
 #define ACSM_POLL_MAX	25000u
 
-/* group 0x01 rank r register xx, lane l, and the write-only all-rank alias */
+/**
+ * Group ``0x01`` CSR of block ``r`` (the ``0x01<r>`` nibble, a dbyte),
+ * offset ``xx``.
+ *
+ * Args:
+ *     r: Block (dbyte) ``0..3``, or ``0xf`` for the broadcast alias.
+ *     xx: Offset.
+ */
 #define RANK_CSR(r, xx)		(0x10000u | ((uint32_t)(r) << 12) | (xx))
+/**
+ * Group ``0x01`` CSR of block ``r``, lane ``l``, offset ``xx``.
+ *
+ * Args:
+ *     r: Block (dbyte).
+ *     l: Lane.
+ *     xx: Offset.
+ */
 #define LANE_CSR(r, l, xx)	(RANK_CSR(r, xx) | ((uint32_t)(l) << 8))
+/**
+ * Write-only broadcast alias of a group ``0x01`` offset (all blocks).
+ *
+ * Args:
+ *     xx: Offset.
+ */
 #define BCAST_CSR(xx)		RANK_CSR(0xf, xx)
 
+/** Most blocks handled by the per-"rank" loops. */
 #define MAX_RANKS	4
+/** Low half of the signature canary written in phase 0. */
 #define PHY_SIG_LO	0x6745u
+/** High half of the signature canary. */
 #define PHY_SIG_HI	0x00f2u
 
+/**
+ * DevInit state: what the reference keeps at fixed DMEM addresses is kept
+ * here (the comments give the reference location).
+ */
 struct devinit {
+	/** Training context. */
 	struct train_ctx *c;
-	uint8_t ps;		/* Pstate & 0x0f */
-	uint8_t pstate;		/* raw byte[0x80000004] */
+	/** ``Pstate & 0x0f``. */
+	uint8_t ps;
+	/** Raw ``Pstate`` byte (``byte[0x80000004]``). */
+	uint8_t pstate;
+	/** ``DfiFreqRatio``. */
 	uint8_t ratio;
-	uint8_t shift;		/* byte[0x80000404] */
-	uint8_t mult;		/* byte[0x80000b68] */
-	uint8_t mult_en;	/* byte[0x80000a80] */
-	uint8_t nranks;		/* word[0x8000040c] */
-	uint8_t ver;		/* byte[0x80000403], PHY IP version code */
-	int dram_init;		/* Quickboot == 0 && MsgMisc[7] == 0 */
-	uint16_t a3[MAX_RANKS];	/* DMEM 0x80000430 + 2r in the reference */
-	uint16_t cal_ctrl;	/* 0x20011 saved in step 3.3 (DMEM 0x8000042a) */
-	uint16_t acsm_s37;	/* saved 0x20037 across ACSM SRAM write */
-	uint16_t acsm_s41;	/* saved 0x20041+ps across ACSM SRAM write */
-	uint16_t acsm_s2a;	/* saved 0x2002a across ACSM SRAM write */
+	/** Delay shift (``byte[0x80000404]``). */
+	uint8_t shift;
+	/** Clock multiplier (``byte[0x80000b68]``). */
+	uint8_t mult;
+	/** Multiplier enable (``byte[0x80000a80]``). */
+	uint8_t mult_en;
+	/** Number of chip selects present (``word[0x8000040c]``), used as the block count. */
+	uint8_t nranks;
+	/** PHY IP version code (``byte[0x80000403]``). */
+	uint8_t ver;
+	/** Non-zero to initialize the DRAM: ``Quickboot == 0`` and ``MsgMisc[7] == 0``. */
+	int dram_init;
+	/** ``0x01<r>0a3`` saved in step 3.3 (DMEM ``0x80000430 + 2r`` in the reference). */
+	uint16_t a3[MAX_RANKS];
+	/** ``0x20011`` saved in step 3.3 (DMEM ``0x8000042a``). */
+	uint16_t cal_ctrl;
+	/** ``0x20037`` saved across an ACSM SRAM write. */
+	uint16_t acsm_s37;
+	/** ``0x20041 + ps`` saved across an ACSM SRAM write. */
+	uint16_t acsm_s41;
+	/** ``0x2002a`` saved across an ACSM SRAM write. */
+	uint16_t acsm_s2a;
+	/** RTC time at the start, for the state reports. */
 	uint64_t t0;
 };
 
-/* Message-block offset of MR<ma>_A0 (A1 = +1); 0 if not in the burst. */
+/**
+ * Message-block offset of ``MR<ma>_A0`` (``A1`` is the next byte).
+ *
+ * Args:
+ *     ma: Mode-register number.
+ *
+ * Returns:
+ *     The offset, 0 if the MR is not in the burst.
+ */
 static uint32_t mr_offset(unsigned int ma)
 {
 	switch (ma) {
@@ -117,6 +197,14 @@ static uint32_t mr_offset(unsigned int ma)
 	}
 }
 
+/**
+ * ``delay_dfi_clks(n)``: wait ``(n + 1) >> shift`` RTC ticks (one dummy CSR
+ * read below 16).
+ *
+ * Args:
+ *     d: DevInit state.
+ *     n: DFI clocks.
+ */
 static void delay_dfi_clks(const struct devinit *d, uint32_t n)
 {
 	uint32_t ticks = delay_scaled(n, d->shift);
@@ -128,6 +216,15 @@ static void delay_dfi_clks(const struct devinit *d, uint32_t n)
 	timer_delay_ticks(ticks);
 }
 
+/**
+ * ``delay_ps_or_clks(ps, min_clks)`` (:c:func:`ps_or_clks`); the multiplier
+ * is off when ``MsgMisc[3]`` is set.
+ *
+ * Args:
+ *     d: DevInit state.
+ *     ps: Time in picoseconds.
+ *     min_clks: Minimum in DFI clocks.
+ */
 static void delay_ps_or_clks(const struct devinit *d, uint32_t ps, uint32_t min_clks)
 {
 	int en = d->mult_en && !(MB_GET(MsgMisc) & 0x08);
@@ -135,6 +232,7 @@ static void delay_ps_or_clks(const struct devinit *d, uint32_t ps, uint32_t min_
 	delay_dfi_clks(d, ps_or_clks(ps, min_clks, d->c->freq, d->ratio, d->mult, en));
 }
 
+/** Commit triad: ``0x20028 = 1``, ``0x2f0a5 = 1``, ``0x2f077 = 0``. */
 static void commit_strobe(void)
 {
 	csr_wr(0x20028, 1);
@@ -142,11 +240,27 @@ static void commit_strobe(void)
 	csr_wr(0x2f077, 0);
 }
 
+/**
+ * Microseconds since the start of DevInit.
+ *
+ * Args:
+ *     d: DevInit state.
+ *
+ * Returns:
+ *     The time.
+ */
 static uint32_t elapsed_us(const struct devinit *d)
 {
 	return (uint32_t)(timer_now() - d->t0) / RTC_TICKS_PER_US;
 }
 
+/**
+ * Stream the key DevInit registers (``LOG_ID_DEVINIT_STATE2``).
+ *
+ * Args:
+ *     d: DevInit state.
+ *     tag: Step tag (e.g. ``0x33`` after step 3.3).
+ */
 static void report_state(const struct devinit *d, uint32_t tag)
 {
 	log_words(0, LOG_ID_DEVINIT_STATE2, 12, tag, elapsed_us(d),
@@ -157,7 +271,14 @@ static void report_state(const struct devinit *d, uint32_t tag)
 		  csr_rd(RANK_CSR(0, 0x0a3)));
 }
 
-/* Diagnostic latch (result unused); restores 0x200e3/0x200e5. */
+/**
+ * Diagnostic period latch (the result is unused); restores
+ * ``0x200e3``/``0x200e5``.
+ *
+ * Args:
+ *     d: DevInit state.
+ *     tag: Log tag.
+ */
 static void latch_probe(const struct devinit *d, uint32_t tag)
 {
 	uint16_t e3 = csr_rd(CSR_CNT_EN), e5 = csr_rd(CSR_CNT_CFG);
@@ -175,7 +296,16 @@ static void latch_probe(const struct devinit *d, uint32_t tag)
 	log_words(0, LOG_ID_DEVINIT_LATCH, 8, tag, csr_rd(CSR_CLKSEL), e3, e5, pa, pd, a, b);
 }
 
-/* PHY IP version code from 0xc00ee & 0xfff (docsClean/07 phase 0). */
+/**
+ * PHY IP version code from ``0xc00ee & 0xfff`` (``docsClean/07`` phase 0).
+ *
+ * Args:
+ *     v: Value of ``0xc00ee``.
+ *
+ * Returns:
+ *     ``2..6`` for ``0x101..0x105``, 7 for ``0x110``, 8 for ``0x200``,
+ *     9 for ``0x240``, else 10.
+ */
 static uint8_t phy_version(uint16_t v)
 {
 	v &= 0x0fff;
@@ -190,7 +320,17 @@ static uint8_t phy_version(uint16_t v)
 	return 10;
 }
 
-/* Phase 0 — top-level PMU startup. */
+/**
+ * Phase 0: top-level PMU startup (``0x20090``, the ``MsgMisc[0]`` branch,
+ * version, signature canary, multiplier). The reference aborts with ``0xff``
+ * on a canary mismatch; here it is only logged.
+ *
+ * Args:
+ *     d: DevInit state.
+ *
+ * Returns:
+ *     0.
+ */
 static int devinit_phase0(struct devinit *d)
 {
 	uint16_t m_lo = rd16(0x80000424), m_hi = rd16(0x80000426);
@@ -227,7 +367,13 @@ static int devinit_phase0(struct devinit *d)
 	/* the reference aborts with 0xff on a mismatch; we log and continue */
 	return 0;
 }
-/* Phase 1 — PHY block enable on the reference clock. */
+/**
+ * Phase 1: PHY block enable on the reference clock; MemResetL held when the
+ * DRAM is initialized.
+ *
+ * Args:
+ *     d: DevInit state.
+ */
 static void devinit_phase1(struct devinit *d)
 {
 	csr_wr(CSR_CLKSEL, (uint16_t)((csr_rd(CSR_CLKSEL) & 0xfffc) | 0x0001));
@@ -238,14 +384,23 @@ static void devinit_phase1(struct devinit *d)
 		csr_wr(CSR_MEMRESETL, 2);
 }
 
-/* Phase 2 — delay shift and configuration commit. */
+/**
+ * Phase 2: delay shift from ``0xc0080`` and the commit strobe.
+ *
+ * Args:
+ *     d: DevInit state.
+ */
 static void devinit_phase2(struct devinit *d)
 {
 	d->shift = delay_shift(csr_rd(CSR_UCCLK));
 	commit_strobe();
 }
 
-/* Step 3.1 — the three 6-byte [u32 csr_idx, u16 val] descriptors at 0x800004cc. */
+/**
+ * Step 3.1: apply the three 6-byte ``[u32 csr_idx, u16 val]`` descriptors at
+ * ``0x800004cc``. A descriptor that does not name the documented CSR is
+ * replaced by the documented default (and logged).
+ */
 static void apply_descriptors(void)
 {
 	static const uint32_t expect[3] = { 0x2006e, 0x70060, 0x70011 };
@@ -271,7 +426,12 @@ static void apply_descriptors(void)
 	}
 }
 
-/* Step 3.4 — DQ block reset on 0x20303..0x20320. */
+/**
+ * Step 3.4: DQ block reset on ``0x20303``-``0x20320``.
+ *
+ * Args:
+ *     d: DevInit state.
+ */
 static void dq_block_reset(struct devinit *d)
 {
 	uint16_t u303 = csr_rd(0x20303);
@@ -290,7 +450,13 @@ static void dq_block_reset(struct devinit *d)
 	csr_wr(0x20303, (uint16_t)(u303 & 0x00ff));
 }
 
-/* Steps 13 and 14 of the normal branch (shared with bypass). */
+/**
+ * Steps 13 and 14 of the normal branch of step 3.5 (shared with the PLL
+ * bypass branch): PLL out of reset, switch to the PHY PLL clock.
+ *
+ * Args:
+ *     d: DevInit state.
+ */
 static void pll_tail(struct devinit *d)
 {
 	csr_wr(CSR_PLLRST, 0);
@@ -301,7 +467,13 @@ static void pll_tail(struct devinit *d)
 	csr_wr(CSR_CLKSEL, 2);
 }
 
-/* Step 3.5 — DRAM reset and PHY PLL/reset sequencing. */
+/**
+ * Step 3.5: DRAM reset and PHY PLL/reset sequencing, normal or bypass
+ * (``PllBypassEn``), with the PLL lock wait (400 µs at 6400/4).
+ *
+ * Args:
+ *     d: DevInit state.
+ */
 static void dram_reset_pll(struct devinit *d)
 {
 	uint16_t u0f = csr_rd(RANK_CSR(0, 0x00f) + d->ps);
@@ -349,7 +521,12 @@ static void dram_reset_pll(struct devinit *d)
 	pll_tail(d);
 }
 
-/* Pulse bit 0 of 0x01r0ac. */
+/**
+ * Pulse bit 0 of ``0x01<r>0ac``.
+ *
+ * Args:
+ *     r: Block.
+ */
 static void pulse_0ac(unsigned int r)
 {
 	uint16_t v = csr_rd(RANK_CSR(r, 0x0ac));
@@ -358,7 +535,17 @@ static void pulse_0ac(unsigned int r)
 	csr_wr(RANK_CSR(r, 0x0ac), (uint16_t)(v & ~1u));
 }
 
-/* Gate pulse around a rank-calibration latch (r = 0xf: broadcast, read from rank 0). */
+/**
+ * Gate pulse around a calibration latch: set the gate bit, pulse
+ * ``0x01<r>00f`` to ``(old & ~3) | 1``, wait, clear the gate and restore
+ * ``old & ~1``, so ``0x01<d>00f`` stays ``0x1006`` (``docsClean`` ``34dc559``).
+ *
+ * Args:
+ *     d: DevInit state.
+ *     r: Block, or ``0xf`` for broadcast (read back from block 0).
+ *     gate: Gate CSR offset.
+ *     gbit: Gate bit.
+ */
 static void dq_gate_latch(struct devinit *d, unsigned int r, uint32_t gate, uint16_t gbit)
 {
 	unsigned int rr = r == 0xf ? 0 : r;
@@ -377,9 +564,14 @@ static void dq_gate_latch(struct devinit *d, unsigned int r, uint32_t gate, uint
 	csr_wr(RANK_CSR(r, 0x00f) + d->ps, (uint16_t)(old_0f & ~1u));
 }
 
-/*
- * Step 3.6 — per-rank DQ calibration (docsClean/07 8aa6257): one capture per
- * rank (sub-block 0, no lane loop), result in 0x01r0ad, 0x01r0d6 -> 0x01r0af.
+/**
+ * Step 3.6: per-block DQ calibration (``docsClean/07`` ``8aa6257``): one
+ * capture per block (sub-block 0, no lane loop), the step choice in
+ * ``0x01<r>0ad`` and ``0x01<r>0d6`` copied to ``0x01<r>0af``. Skipped below
+ * 1600 MT/s.
+ *
+ * Args:
+ *     d: DevInit state.
  */
 static void dq_rank_cal(struct devinit *d)
 {
@@ -424,7 +616,17 @@ static void dq_rank_cal(struct devinit *d)
 	dq_gate_latch(d, 0xf, gate, gbit);
 }
 
-/* Step 3.7 — master clock-period calibration and frequency buckets. */
+/**
+ * Step 3.7: master clock-period calibration (latch the CA and DQ period
+ * counters) and the frequency buckets.
+ *
+ * Args:
+ *     d: DevInit state.
+ *     tca: Receives the raw CA period count.
+ *
+ * Returns:
+ *     ``TRAIN_FAIL`` when ``DfiFreqRatio`` is 0, else ``TRAIN_OK``.
+ */
 static enum train_status clock_period(struct devinit *d, uint16_t *tca)
 {
 	struct freq_buckets b;
@@ -464,7 +666,16 @@ static enum train_status clock_period(struct devinit *d, uint16_t *tca)
 	return TRAIN_OK;
 }
 
-/* Phase 3 — steps 3.1 to 3.7. */
+/**
+ * Phase 3: steps 3.1 to 3.7.
+ *
+ * Args:
+ *     d: DevInit state.
+ *     tca: Receives the raw CA period count.
+ *
+ * Returns:
+ *     The result of :c:func:`clock_period`.
+ */
 static enum train_status devinit_phase3(struct devinit *d, uint16_t *tca)
 {
 	static const uint32_t qbpll_src[7] = {
@@ -505,9 +716,17 @@ static enum train_status devinit_phase3(struct devinit *d, uint16_t *tca)
 	return clock_period(d, tca);
 }
 
-/*
- * One-shot ACSM run over instructions 0..(cur >> 2) - 1. 0x20021 is
- * ACSM_DONE (1 = done): poll while it reads 0. Returns 0 when done.
+/**
+ * One-shot ACSM run over instructions ``0 .. (cur >> 2) - 1``, after
+ * restoring the routing saved by :c:func:`acsm_reset_ptr` (experiment 020).
+ *
+ * Args:
+ *     d: DevInit state.
+ *     cur: Cursor in halfwords (end of the program).
+ *     tag: Log tag.
+ *
+ * Returns:
+ *     0 when done, -1 on timeout.
  */
 static int acsm_oneshot(const struct devinit *d, uint16_t cur, uint32_t tag)
 {
@@ -534,6 +753,15 @@ static int acsm_oneshot(const struct devinit *d, uint16_t cur, uint32_t tag)
 	return done ? 0 : -1;
 }
 
+/**
+ * Open the ACSM SRAM for PMU writes (experiment 020: ``0x20041 = 0``,
+ * ``0x2002a = 0``, ``0x20037[6] = 1``, saving the old values) and reset the
+ * cursor and the start/stop instructions.
+ *
+ * Args:
+ *     d: DevInit state.
+ *     cur: Receives the cursor (0).
+ */
 static void acsm_reset_ptr(struct devinit *d, uint16_t *cur)
 {
 	/* Unlock ACSM SRAM for PMU writes (Experiment 020). */
@@ -548,6 +776,16 @@ static void acsm_reset_ptr(struct devinit *d, uint16_t *cur)
 	*cur = 0;
 }
 
+/**
+ * Write one 4-halfword ACSM instruction at the cursor.
+ *
+ * Args:
+ *     cur: Cursor in halfwords; advanced by 4.
+ *     h0: Halfword 0.
+ *     h1: Halfword 1.
+ *     h2: Halfword 2.
+ *     h3: Halfword 3.
+ */
 static void acsm_put(uint16_t *cur, uint16_t h0, uint16_t h1, uint16_t h2, uint16_t h3)
 {
 	uint32_t a = ACSM_SRAM_ARC + 2u * *cur;
@@ -559,7 +797,14 @@ static void acsm_put(uint16_t *cur, uint16_t h0, uint16_t h1, uint16_t h2, uint1
 	*cur = (uint16_t)(*cur + 4);
 }
 
-/* NOP pair with repeat count r (r + 1 units), docsClean/07 8aa6257. */
+/**
+ * NOP pair with repeat count ``r`` (``r + 1`` units), split in pairs of 255
+ * (``docsClean/07`` ``8aa6257``).
+ *
+ * Args:
+ *     cur: Cursor in halfwords.
+ *     r: Repeat count.
+ */
 static void acsm_nop(uint16_t *cur, unsigned int r)
 {
 	while (r > 255) {
@@ -571,7 +816,15 @@ static void acsm_nop(uint16_t *cur, unsigned int r)
 	acsm_put(cur, 0, 0, 0, acsm_nop_hw7(r));
 }
 
-/* One MRW (MRW-1, MRW-2) followed by the fixed NOP pair. */
+/**
+ * One MRW (MRW-1, MRW-2) followed by the fixed inter-MRW NOP pair.
+ *
+ * Args:
+ *     cur: Cursor in halfwords.
+ *     cs: Chip-select mask.
+ *     ma: Mode-register address.
+ *     op: Mode-register value.
+ */
 static void acsm_mrw(uint16_t *cur, unsigned int cs, unsigned int ma, unsigned int op)
 {
 	acsm_put(cur, acsm_mrw1(cs, ma), 0, 0, 0);
@@ -579,6 +832,12 @@ static void acsm_mrw(uint16_t *cur, unsigned int cs, unsigned int ma, unsigned i
 	acsm_nop(cur, acsm_nop_count(17, 8));	/* fixed inter-MRW spacing (0x2b00) */
 }
 
+/**
+ * Channel-commit pulse: ``0x2f0a0 = 1``, wait 32 DFI clocks, ``0``.
+ *
+ * Args:
+ *     d: DevInit state.
+ */
 static void channel_commit(const struct devinit *d)
 {
 	csr_wr(0x2f0a0, 1);
@@ -586,7 +845,16 @@ static void channel_commit(const struct devinit *d)
 	csr_wr(0x2f0a0, 0);
 }
 
-/* Step 6.1 — ACSM dividers, one-shot NOP flush, PHY block disable. */
+/**
+ * Step 6.1: ACSM dividers (``0x90808``/``0x90813``), one-shot NOP flush, PHY
+ * block disable and switch to the PLL clock.
+ *
+ * Args:
+ *     d: DevInit state.
+ *
+ * Returns:
+ *     0, or -1 when the flush does not complete.
+ */
 static int devinit_phase6_1(struct devinit *d)
 {
 	uint16_t cur;
@@ -611,7 +879,17 @@ static int devinit_phase6_1(struct devinit *d)
 	return rc;
 }
 
-/* Step 6.2 — MemResetL release and the LPDDR5 MRW burst (values from the message block). */
+/**
+ * Step 6.2: MemResetL release (``tINIT3``, ``tINIT4/5``), then either the
+ * cold CA batches (``cold_ca_batches()`` of ``train/lpca.c``) or the LPDDR5
+ * MRW burst of the 18 message-block MRs and the ZQ calibration MPC burst.
+ *
+ * Args:
+ *     d: DevInit state.
+ *
+ * Returns:
+ *     0, or -1 when a one-shot does not complete.
+ */
 static int devinit_phase6_2(struct devinit *d)
 {
 	static const uint8_t order[] = { 19, 18, 1, 2, 3, 10, 11, 17, 12, 14, 15, 16,
@@ -685,8 +963,7 @@ static int devinit_phase6_2(struct devinit *d)
 	return rc;
 }
 
-/* Step 6.3 — post-DevInit lane state. */
-/* state the post-training epilogue restores (set at the end of DevInit) */
+/** State the post-training epilogue restores, saved at the end of DevInit. */
 static struct {
 	uint8_t pending, ps, nranks, cs_a, cs_b, ver;
 	uint16_t cal_ctrl, r20009;
@@ -694,6 +971,14 @@ static struct {
 	uint16_t swz[4][8];	/* DQ bit swizzle 0x01<d>080..087 */
 } epi;
 
+/**
+ * Step 6.3: channel and rank masks, ``0x20042``/``0x20044``, channel commit;
+ * outside quickboot, save the DQ swizzle and set it to identity and save
+ * what :c:func:`devinit_epilogue` restores.
+ *
+ * Args:
+ *     d: DevInit state.
+ */
 static void devinit_phase6_3(struct devinit *d)
 {
 	unsigned int r;
@@ -737,10 +1022,15 @@ static void devinit_phase6_3(struct devinit *d)
 	report_state(d, 0x63);
 }
 
-/*
- * Global post-training epilogue (docsClean/07 Step 6.3 as of e56f1e7).
+/**
+ * Global post-training epilogue (``docsClean/07`` step 6.3 as of
+ * ``e56f1e7``), run once after all stages: ``0x2006e = 0``, the
+ * ``Quickboot == 0`` restores (``0x20072/73``, ``0x20011``, ``0x01<r>0a3``,
+ * ``0x90808/13``), the compare block off, the DQ swizzle and ``0x02f009``.
+ * Does nothing when DevInit did not run (or ran in quickboot).
+ *
  * Not done yet: item 1, the per-rank re-emission of the final MRs and the
- * CAS(WS_OFF) / PDE / DES flush.
+ * ``CAS(WS_OFF)``/``PDE``/``DES`` flush.
  */
 void devinit_epilogue(void)
 {
@@ -772,13 +1062,22 @@ void devinit_epilogue(void)
 }
 
 /*
- * Quickboot (Quickboot != 0) — docsClean/11 "quickboot PMU internal execution
- * sequence" (066c550), hardware part only. The host writes the saved phypara
- * before the PMU starts (Pass 1 and 2, and Pass 3 early, which docsClean
- * allows) and re-applies Pass 3 and 0x90808/13 after the PMU halts. No period
- * calibration, no step 3.6, no 0x01<r>0a3 mask, no tINIT wait.
+ * Quickboot (Quickboot != 0): docsClean/11 "quickboot PMU internal execution
+ * sequence" (066c550), hardware part only.
  */
-/* The 18-entry MR table of the message block, MR16 first and with value mr16. */
+
+/**
+ * Quickboot: the 18-entry MR table of the message block as one burst,
+ * ``MR16`` first and with the value ``mr16``.
+ *
+ * Args:
+ *     d: DevInit state.
+ *     mr16: ``MR16`` value to send.
+ *     tag: Log tag.
+ *
+ * Returns:
+ *     0, or -1 when the one-shot does not complete.
+ */
 static int qb_table_burst(struct devinit *d, unsigned int mr16, uint32_t tag)
 {
 	static const uint8_t order[] = { 19, 18, 1, 2, 3, 10, 11, 17, 12, 14, 15, 16,
@@ -809,6 +1108,18 @@ static int qb_table_burst(struct devinit *d, unsigned int mr16, uint32_t tag)
 	return acsm_oneshot(d, cur, tag);
 }
 
+/**
+ * Quickboot MRWs: both frequency set points (``MR16 | 0x41``, the FSP-OP
+ * switch with ``MR16 | 0x45``, then ``(MR16 | 0x45) & 0xbc``), the ZQ
+ * calibration MPC, the per-rank ``MR40``/``MR37``, ``MR28`` and the ``SRX``
+ * entry (``docsClean`` ``eae6813``, ``8110257``).
+ *
+ * Args:
+ *     d: DevInit state.
+ *
+ * Returns:
+ *     0, or -1 when a one-shot does not complete.
+ */
 static int qb_mrw(struct devinit *d)
 {
 	unsigned int mr16 = mb_rd8(MB_MR16_A0);
@@ -880,7 +1191,12 @@ static int qb_mrw(struct devinit *d)
 	return rc;
 }
 
-/* Commit pulse on 0x2f052, issued only with MsgMisc[0] (docsClean/11). */
+/**
+ * Commit pulse on ``0x2f052``, issued only with ``MsgMisc[0]`` (``docsClean/11``).
+ *
+ * Args:
+ *     d: DevInit state.
+ */
 static void qb_pulse_052(const struct devinit *d)
 {
 	if (!(MB_GET(MsgMisc) & 0x01))
@@ -890,14 +1206,29 @@ static void qb_pulse_052(const struct devinit *d)
 	csr_wr(0x2f052, 0);
 }
 
-/* Experiment 015: DLL code read-out (0x200cf) along the quickboot path. */
+/**
+ * Stream the DLL code and related CSRs along the quickboot path (experiment
+ * 015).
+ *
+ * Args:
+ *     d: DevInit state.
+ *     tag: Log tag.
+ */
 static void qb_dll_probe(const struct devinit *d, uint32_t tag)
 {
 	log_words(0, LOG_ID_QB_DLLPROBE, 6, tag, elapsed_us(d), csr_rd(0x200cf),
 		  csr_rd(0x2004e + d->ps), csr_rd(0x20049), csr_rd(0x200c3));
 }
 
-/* docsClean/11 step 6 — hardware DLL / clock recalibration. */
+/**
+ * Quickboot step 6 (``docsClean/11``): hardware DLL and clock recalibration;
+ * the sampled DLL code goes to ``0x2004e + ps`` and ``0x2f009`` gets its
+ * saved value back.
+ *
+ * Args:
+ *     d: DevInit state.
+ *     r20009: ``0x20009`` read at the start.
+ */
 static void qb_dll_recal(struct devinit *d, uint16_t r20009)
 {
 	uint16_t u = csr_rd(0x20049) & 0x01f0;
@@ -930,6 +1261,16 @@ static void qb_dll_recal(struct devinit *d, uint16_t r20009)
 }
 
 #ifdef QB_STANDALONE
+/**
+ * Standalone quickboot: whether a ``phypara`` CSR must not be restored (the
+ * DMEM window, ``0xc0080``, the ACSM and reset controls).
+ *
+ * Args:
+ *     idx: CSR index.
+ *
+ * Returns:
+ *     Non-zero to skip it.
+ */
 static int qb_skip_csr(uint32_t idx)
 {
 	if ((idx & 0xf0000u) == 0xd0000u || idx == 0xc0080u)
@@ -949,7 +1290,17 @@ static int qb_skip_csr(uint32_t idx)
 	}
 }
 
-/* Restore serialized phypara segments [seg_lo..seg_hi] from DMEM 0x80000400. */
+/**
+ * Standalone quickboot: restore the serialized ``phypara`` segments
+ * ``seg_lo..seg_hi`` from DMEM ``0x80000400``, with a commit strobe at each
+ * change of CSR group.
+ *
+ * Args:
+ *     seg_lo: First segment.
+ *     seg_hi: Last segment.
+ *     skip_dll: Non-zero to keep the sampled ``0x2004e + ps``.
+ *     ps: Pstate offset.
+ */
 static void qb_restore_segs(unsigned int seg_lo, unsigned int seg_hi,
 			    int skip_dll, uint8_t ps)
 {
@@ -983,6 +1334,20 @@ static void qb_restore_segs(unsigned int seg_lo, unsigned int seg_hi,
 }
 #endif
 
+/**
+ * Quickboot hardware sequence (``docsClean/11``). The host writes the saved
+ * ``phypara`` before the PMU starts (Pass 1 and 2, and Pass 3 early, which
+ * ``docsClean`` allows) and re-applies Pass 3 and ``0x90808/13`` after the
+ * PMU halts; with ``QB_STANDALONE`` the PMU restores the passes itself. No
+ * period calibration, no step 3.6, no ``0x01<r>0a3`` mask, no ``tINIT``
+ * wait.
+ *
+ * Args:
+ *     d: DevInit state.
+ *
+ * Returns:
+ *     ``TRAIN_OK``, or ``TRAIN_PARTIAL`` when a one-shot did not complete.
+ */
 static enum train_status quickboot_run(struct devinit *d)
 {
 	static const uint32_t qbpll_csr[7] = {
@@ -1099,6 +1464,17 @@ static enum train_status quickboot_run(struct devinit *d)
 	return flush_ok && mrw_ok ? TRAIN_OK : TRAIN_PARTIAL;
 }
 
+/**
+ * Run DevInit (or quickboot when ``Quickboot != 0``).
+ *
+ * Args:
+ *     c: Training context.
+ *
+ * Returns:
+ *     ``TRAIN_FAIL`` with no chip select or (cold CA path) a failed ACSM
+ *     run; ``TRAIN_PARTIAL`` when the period did not latch or a one-shot did
+ *     not complete; else ``TRAIN_OK``.
+ */
 enum train_status stage_devinit(struct train_ctx *c)
 {
 	struct devinit d = { .c = c };

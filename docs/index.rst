@@ -20,6 +20,7 @@ complements the read-only clean-room specification in :dc:`docsClean/ <README>`:
    hardware/index
    uboot-spl/index
    firmware/index
+   firmware-source/index
 
 Current status
 ==============

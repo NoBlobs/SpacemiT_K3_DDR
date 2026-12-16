@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* Copyright (C) 2026 Thalles Campagnani */
-/*
- * CSR read-out firmware (experiment 002). Reads, from the PMU side, every
- * PHY CSR the host serializes as phypara (5170, docsClean appendix order) and
- * the 4096 ACSM SRAM halfwords, without writing any PHY register. Values are
- * stored in DMEM at a fixed place so the SPL can compare them with its own
- * host-side reads of the same registers:
+/**
+ * CSR read-out firmware (experiment 002).
  *
- *   ARC 0x80008000 (host index 0x5c000): phypara[5170], then acsm[4096]
+ * Reads, from the PMU side, every PHY CSR the host serializes as ``phypara``
+ * (5170, in the ``docsClean`` appendix order) and the 4096 ACSM SRAM
+ * halfwords, without writing any PHY register. The values are stored in DMEM
+ * at a fixed place so the SPL can compare them with its own host-side reads of
+ * the same registers: ARC ``0x80008000`` (host index ``0x5c000``),
+ * ``phypara[5170]`` then ``acsm[4096]``.
  *
- * Streams a summary (counts, non-zero counts, CRC-32, RTC ticks) and ends
- * with major 0x07.
+ * Streams a summary (counts, non-zero counts, CRC-32, RTC ticks) and ends with
+ * major ``0x07``.
  */
+/**/
 #include <stdint.h>
 #include "common/log.h"
 #include "common/phypara.h"
@@ -20,20 +22,41 @@
 #include "hal/mmio.h"
 #include "hal/timer.h"
 
-#define FW_ID_CSRDUMP	0x43535244u	/* "CSRD" */
+/** Firmware id ``"CSRD"``. */
+#define FW_ID_CSRDUMP	0x43535244u
+/** Firmware version, streamed in the boot record. */
 #define CSRDUMP_VERSION	0x00010000u
 
-#define DUMP_BUF	0x80008000u	/* host index 0x5c000 */
+/** ARC address of the dump (host index ``0x5c000``). */
+#define DUMP_BUF	0x80008000u
+/** ARC address of the ACSM part of the dump, after the ``phypara`` part. */
 #define DUMP_ACSM	(DUMP_BUF + 2 * PHYPARA_COUNT)
+/** ACSM SRAM size in halfwords. */
 #define ACSM_COUNT	4096
-#define ACSM_ARC	0x90082000u	/* host index 0x41000 */
+/** ARC address of the ACSM SRAM (host index ``0x41000``). */
+#define ACSM_ARC	0x90082000u
 
+/** Major progress code: dump started. */
 #define MAJOR_CSRDUMP_START	0x26
+/** Major progress code: reading the ``phypara`` CSRs. */
 #define MAJOR_CSRDUMP_PHYPARA	0x27
+/** Major progress code: reading the ACSM SRAM. */
 #define MAJOR_CSRDUMP_ACSM	0x28
 
+/* end of .bss (linker script), which must stay below the dump */
 extern char __bss_end[];
 
+/**
+ * Add one little-endian halfword (two bytes) to a CRC-32 (reflected,
+ * polynomial ``0xedb88320``).
+ *
+ * Args:
+ *     crc: Running CRC (start with ``0xffffffff``, invert at the end).
+ *     v: Halfword.
+ *
+ * Returns:
+ *     The updated CRC.
+ */
 static uint32_t crc32_update(uint32_t crc, uint16_t v)
 {
 	int i;
@@ -44,10 +67,17 @@ static uint32_t crc32_update(uint32_t crc, uint16_t v)
 	return crc;
 }
 
+/** Summary of one dump: halfwords read, non-zero halfwords, CRC-32. */
 struct summary {
 	uint32_t count, nonzero, crc;
 };
 
+/**
+ * Read every ``phypara`` CSR in serialization order into the dump.
+ *
+ * Args:
+ *     s: Receives the summary.
+ */
 static void dump_phypara(struct summary *s)
 {
 	uint32_t k = 0, seg, j;
@@ -69,6 +99,12 @@ static void dump_phypara(struct summary *s)
 	s->crc = ~s->crc;
 }
 
+/**
+ * Read the ACSM SRAM into the dump.
+ *
+ * Args:
+ *     s: Receives the summary.
+ */
 static void dump_acsm(struct summary *s)
 {
 	uint32_t j;
@@ -86,6 +122,10 @@ static void dump_acsm(struct summary *s)
 	s->crc = ~s->crc;
 }
 
+/**
+ * Check that ``.bss`` ends below the dump, dump both areas, stream the
+ * summary with the read times and end with :c:func:`fw_done`.
+ */
 int main(void)
 {
 	uint32_t boot[3] = { FW_ID_CSRDUMP, CSRDUMP_VERSION, DUMP_BUF };

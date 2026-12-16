@@ -1,14 +1,29 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* Copyright (C) 2026 Thalles Campagnani */
-/*
- * Global replacements for libgcc helpers that hang on the K3 PMU core
- * (docsClean/12, /13 BR-07). Built WITHOUT -flto. Uses only hardware
- * mpyu/mpymu/divu/divs/remu/rems.
+/**
+ * Replacements for the libgcc helpers that hang on the K3 PMU core
+ * (``docsClean/12``, ``/13`` BR-07).
+ *
+ * They use only the hardware ``mpyu``/``mpymu``/``divu``/``div``/``remu``/
+ * ``rem`` instructions. The file is linked last and never built with
+ * ``-flto``, so GCC's calls resolve to these definitions.
  */
+/**/
 #include <stdint.h>
 
+/** Keep the helper even when unreferenced, and never inline it. */
 #define USED __attribute__((used, noinline))
 
+/**
+ * Unsigned 32-bit division (``divu``).
+ *
+ * Args:
+ *     a: Dividend.
+ *     b: Divisor.
+ *
+ * Returns:
+ *     The quotient ``a / b``.
+ */
 USED uint32_t __udivsi3(uint32_t a, uint32_t b)
 {
 	uint32_t q;
@@ -16,6 +31,16 @@ USED uint32_t __udivsi3(uint32_t a, uint32_t b)
 	return q;
 }
 
+/**
+ * Signed 32-bit division (``div``).
+ *
+ * Args:
+ *     a: Dividend.
+ *     b: Divisor.
+ *
+ * Returns:
+ *     The quotient ``a / b``.
+ */
 USED int32_t __divsi3(int32_t a, int32_t b)
 {
 	int32_t q;
@@ -23,6 +48,16 @@ USED int32_t __divsi3(int32_t a, int32_t b)
 	return q;
 }
 
+/**
+ * Unsigned 32-bit remainder (``remu``).
+ *
+ * Args:
+ *     a: Dividend.
+ *     b: Divisor.
+ *
+ * Returns:
+ *     The remainder ``a % b``.
+ */
 USED uint32_t __umodsi3(uint32_t a, uint32_t b)
 {
 	uint32_t r;
@@ -30,6 +65,16 @@ USED uint32_t __umodsi3(uint32_t a, uint32_t b)
 	return r;
 }
 
+/**
+ * Signed 32-bit remainder (``rem``).
+ *
+ * Args:
+ *     a: Dividend.
+ *     b: Divisor.
+ *
+ * Returns:
+ *     The remainder ``a % b``.
+ */
 USED int32_t __modsi3(int32_t a, int32_t b)
 {
 	int32_t r;
@@ -37,6 +82,16 @@ USED int32_t __modsi3(int32_t a, int32_t b)
 	return r;
 }
 
+/**
+ * High 32 bits of the unsigned 64-bit product (``mpymu``).
+ *
+ * Args:
+ *     a: First factor.
+ *     b: Second factor.
+ *
+ * Returns:
+ *     ``(a * b) >> 32``.
+ */
 USED uint32_t __umulsi3_highpart(uint32_t a, uint32_t b)
 {
 	uint32_t h;
@@ -44,6 +99,16 @@ USED uint32_t __umulsi3_highpart(uint32_t a, uint32_t b)
 	return h;
 }
 
+/**
+ * 64-bit multiplication from 32-bit hardware products.
+ *
+ * Args:
+ *     a: First factor.
+ *     b: Second factor.
+ *
+ * Returns:
+ *     The low 64 bits of ``a * b``.
+ */
 USED int64_t __muldi3(int64_t a, int64_t b)
 {
 	uint32_t al = (uint32_t)a, ah = (uint32_t)((uint64_t)a >> 32);
@@ -58,6 +123,17 @@ USED int64_t __muldi3(int64_t a, int64_t b)
 	return (int64_t)(((uint64_t)hi << 32) | lo);
 }
 
+/**
+ * Fill memory byte by byte (volatile, so GCC cannot turn it back into a call).
+ *
+ * Args:
+ *     d: Destination.
+ *     c: Byte value.
+ *     n: Number of bytes.
+ *
+ * Returns:
+ *     ``d``.
+ */
 USED void *memset(void *d, int c, uint32_t n)
 {
 	volatile uint8_t *p = d;
@@ -67,6 +143,17 @@ USED void *memset(void *d, int c, uint32_t n)
 	return d;
 }
 
+/**
+ * Copy memory byte by byte (volatile, so GCC cannot turn it back into a call).
+ *
+ * Args:
+ *     d: Destination.
+ *     s: Source.
+ *     n: Number of bytes.
+ *
+ * Returns:
+ *     ``d``.
+ */
 USED void *memcpy(void *d, const void *s, uint32_t n)
 {
 	volatile uint8_t *dp = d;

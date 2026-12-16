@@ -1,21 +1,44 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* Copyright (C) 2026 Thalles Campagnani */
-/*
- * ACSM SRAM writer and sequencer trigger (docsClean/07, appendix-acsm-encoding).
+/**
+ * ACSM SRAM writers and sequencer trigger (``docsClean/07``,
+ * ``appendix-acsm-encoding``).
+ *
+ * PMU writes to the ACSM SRAM (``0x41000``, ARC ``0x90082000``) only land
+ * with the gate of experiment 020: ``0x20041 = 0``, ``0x2002a = 0`` and
+ * ``0x20037[6] = 1`` while writing, then the previous values back before the
+ * sequencer runs. :c:func:`acsm_write_verified` and :c:func:`acsm_load_gen`
+ * do that and read every halfword back.
  */
+/**/
 #include <stdint.h>
 #include "common/log.h"
 #include "hal/mmio.h"
 #include "hal/timer.h"
 #include "train/acsm.h"
 
+/** CSR read as a short pacing delay. */
 #define CSR_PACE	0x20024u
+/** Sequencer run (1 = start, 0 = stop). */
 #define CSR_ACSM_RUN	0x20020u
+/** Sequencer done (active high). */
 #define CSR_ACSM_DONE	0x20021u
+/** First slot of the one-shot (``+ pstate``). */
 #define CSR_ACSM_START	0x20022u
+/** Last slot of the one-shot (``+ pstate``). */
 #define CSR_ACSM_STOP	0x20023u
+/** Burst repeat count: ``N - 1`` extra repetitions. */
 #define CSR_ACSM_MODE	0x20027u
 
+/**
+ * Wait a number of DFI clocks (``delay_dfi_clks()`` of ``docsClean/07``).
+ *
+ * Below 16 RTC ticks the wait is a single CSR read.
+ *
+ * Args:
+ *     dfi_clks: DFI clocks.
+ *     shift: From :c:func:`delay_shift`.
+ */
 void acsm_delay_dfi_clks(uint32_t dfi_clks, uint8_t shift)
 {
 	uint32_t ticks = delay_scaled(dfi_clks, shift);
@@ -26,6 +49,15 @@ void acsm_delay_dfi_clks(uint32_t dfi_clks, uint8_t shift)
 		timer_delay_ticks(ticks);
 }
 
+/**
+ * Write halfwords to the ACSM SRAM at a cursor, without the gate (DevInit
+ * path).
+ *
+ * Args:
+ *     cur: Cursor in halfwords; advanced by ``n``.
+ *     w: Halfwords.
+ *     n: Number of halfwords.
+ */
 void acsm_write_words(uint16_t *cur, const uint16_t *w, unsigned int n)
 {
 	uint32_t a = ACSM_SRAM_ARC + 2u * (*cur);
@@ -36,6 +68,13 @@ void acsm_write_words(uint16_t *cur, const uint16_t *w, unsigned int n)
 	*cur = (uint16_t)(*cur + n);
 }
 
+/**
+ * Write one timed NOP pair at the cursor.
+ *
+ * Args:
+ *     cur: Cursor in halfwords; advanced by 8.
+ *     r: Repeat count.
+ */
 void acsm_emit_nop(uint16_t *cur, unsigned int r)
 {
 	uint16_t s[8];
@@ -44,6 +83,16 @@ void acsm_emit_nop(uint16_t *cur, unsigned int r)
 	acsm_write_words(cur, s, 8);
 }
 
+/**
+ * Write one MRW pair and the inter-MRW NOP (17 cycles, divisor 8) at the
+ * cursor.
+ *
+ * Args:
+ *     cur: Cursor in halfwords; advanced by 16.
+ *     cs: Chip-select mask.
+ *     ma: Mode-register address.
+ *     op: Mode-register value.
+ */
 void acsm_emit_mrw(uint16_t *cur, unsigned int cs, unsigned int ma, unsigned int op)
 {
 	uint16_t s[8];
@@ -53,6 +102,20 @@ void acsm_emit_mrw(uint16_t *cur, unsigned int cs, unsigned int ma, unsigned int
 	acsm_emit_nop(cur, acsm_nop_count(17, 8));
 }
 
+/**
+ * Run the sequencer once over a range of slots and wait for it.
+ *
+ * Args:
+ *     ps: Pstate offset of ``0x020022``/``0x020023``.
+ *     start_slot: First slot.
+ *     end_slot: Last slot (inclusive).
+ *     rep_20027: Value of ``0x020027`` (``N - 1`` extra bursts).
+ *     shift: From :c:func:`delay_shift`.
+ *     polls_out: If not NULL, receives the number of done polls.
+ *
+ * Returns:
+ *     0 when done, -1 after ``ACSM_POLL_MAX`` polls.
+ */
 int acsm_run_oneshot(uint8_t ps, uint16_t start_slot, uint16_t end_slot,
 		     uint16_t rep_20027, uint8_t shift, uint32_t *polls_out)
 {
@@ -75,6 +138,19 @@ int acsm_run_oneshot(uint8_t ps, uint16_t start_slot, uint16_t end_slot,
 	return done ? 0 : -1;
 }
 
+/**
+ * Gated ACSM SRAM write, read back halfword by halfword, retried up to four
+ * times 1 ms apart.
+ *
+ * Args:
+ *     ps: Pstate offset of ``0x020041``.
+ *     start_slot: First slot (4 halfwords per slot).
+ *     w: Halfwords.
+ *     n_hw: Number of halfwords.
+ *
+ * Returns:
+ *     Number of halfwords that still differ after the last try (0 = success).
+ */
 static unsigned int acsm_write_verified(uint8_t ps, uint16_t start_slot,
 					const uint16_t *w, unsigned int n_hw)
 {
@@ -112,6 +188,24 @@ static unsigned int acsm_write_verified(uint8_t ps, uint16_t start_slot,
 	return bad;
 }
 
+/**
+ * Send a list of MRWs to the DRAM: a NOP, then each MRW with its inter-MRW
+ * NOP, written to slot 0 and run once.
+ *
+ * At most four MRWs fit the buffer; further entries are ignored.
+ *
+ * Args:
+ *     ps: Pstate offset.
+ *     shift: From :c:func:`delay_shift`.
+ *     cs: Chip-select mask.
+ *     ma: Mode-register addresses.
+ *     op: Mode-register values.
+ *     n: Number of MRWs.
+ *     polls_out: If not NULL, receives the number of done polls.
+ *
+ * Returns:
+ *     0 on success, -1 if the write or the one-shot fails.
+ */
 int acsm_mrw_burst(uint8_t ps, uint8_t shift, unsigned int cs,
 		   const uint8_t *ma, const uint8_t *op, unsigned int n,
 		   uint32_t *polls_out)
@@ -132,6 +226,16 @@ int acsm_mrw_burst(uint8_t ps, uint8_t shift, unsigned int cs,
 	return acsm_run_oneshot(ps, 0, (uint16_t)((cur >> 2) - 1u), 0, shift, polls_out);
 }
 
+/**
+ * Load the 20-slot ``Pattern = 0`` write-then-read burst at entry 200.
+ *
+ * Args:
+ *     ps: Pstate offset.
+ *     cs: Chip-select mask.
+ *
+ * Returns:
+ *     Halfwords that differ (0 = success).
+ */
 unsigned int acsm_load_burst_p0(uint8_t ps, unsigned int cs)
 {
 	uint16_t buf[20][4];
@@ -140,6 +244,16 @@ unsigned int acsm_load_burst_p0(uint8_t ps, unsigned int cs)
 	return acsm_write_verified(ps, ACSM_BURST_ENTRY, &buf[0][0], 80);
 }
 
+/**
+ * Load the 10-slot 1D RDC burst at entry 200 without the gate (no longer
+ * used; see :c:func:`acsm_load_burst_1d_rdc_ps`).
+ *
+ * Args:
+ *     cs: Chip-select mask.
+ *
+ * Returns:
+ *     Halfwords that differ.
+ */
 unsigned int acsm_load_burst_1d_rdc(unsigned int cs)
 {
 	uint16_t buf[10][4];
@@ -157,7 +271,17 @@ unsigned int acsm_load_burst_1d_rdc(unsigned int cs)
 	return bad;
 }
 
-/* the same burst through the verified ACSM SRAM write (gate 0x20037 bit 6) */
+/**
+ * Load the 10-slot 1D RDC burst at entry 200 through the gated, verified
+ * write.
+ *
+ * Args:
+ *     ps: Pstate offset.
+ *     cs: Chip-select mask.
+ *
+ * Returns:
+ *     Halfwords that differ (0 = success).
+ */
 unsigned int acsm_load_burst_1d_rdc_ps(uint8_t ps, unsigned int cs)
 {
 	uint16_t buf[10][4];
@@ -166,7 +290,22 @@ unsigned int acsm_load_burst_1d_rdc_ps(uint8_t ps, unsigned int cs)
 	return acsm_write_verified(ps, ACSM_BURST_ENTRY, &buf[0][0], 40);
 }
 
-/* RxEn mode 0 slot-0 burst (verified write; the contract writes it ungated) */
+/**
+ * Load an RxEn mode-0 slot-0 burst.
+ *
+ * Both phases are written directly, as the contract does (experiment 091),
+ * and read back; if any halfword differs, the mismatch is logged (tag
+ * ``0x3e0``) and the burst is written again through the gate.
+ *
+ * Args:
+ *     ps: Pstate offset.
+ *     phase2: Non-zero for the phase-2 burst.
+ *     cs: Chip-select mask (1 or 2).
+ *     nslots: Receives the number of slots.
+ *
+ * Returns:
+ *     Halfwords that differ (0 = success).
+ */
 unsigned int acsm_load_rxen_burst(uint8_t ps, int phase2, unsigned int cs,
 				  unsigned int *nslots)
 {
@@ -200,13 +339,38 @@ unsigned int acsm_load_rxen_burst(uint8_t ps, int phase2, unsigned int cs,
 	return acsm_write_verified(ps, 0, &buf[0][0], 4u * n);
 }
 
+/**
+ * Load whole slots through the gated, verified write.
+ *
+ * Args:
+ *     ps: Pstate offset.
+ *     start_slot: First slot.
+ *     w: Halfwords, 4 per slot.
+ *     nslots: Number of slots.
+ *
+ * Returns:
+ *     Halfwords that differ (0 = success).
+ */
 unsigned int acsm_load_slots(uint8_t ps, uint16_t start_slot, const uint16_t *w,
 			     unsigned int nslots)
 {
 	return acsm_write_verified(ps, start_slot, w, 4u * nslots);
 }
 
-/* the gated, verified SRAM write, one generated slot at a time */
+/**
+ * Gated, verified SRAM write of a burst generated one slot at a time (for
+ * bursts too large for a DMEM buffer, such as the 378-slot WrLvl Part B).
+ *
+ * Args:
+ *     ps: Pstate offset.
+ *     start_slot: First slot.
+ *     nslots: Number of slots.
+ *     gen: Generator: ``gen(slot, cs, out[4])``.
+ *     cs: Chip-select mask passed to the generator.
+ *
+ * Returns:
+ *     Halfwords that differ after the last try (0 = success).
+ */
 unsigned int acsm_load_gen(uint8_t ps, uint16_t start_slot, unsigned int nslots,
 			   void (*gen)(unsigned int, unsigned int, uint16_t *),
 			   unsigned int cs)

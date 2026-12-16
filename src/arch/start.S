@@ -1,12 +1,15 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Copyright (C) 2026 Thalles Campagnani */
-/*
- * Reset vector table and startup for the K3 DDR PHY PMU (ARCv2 EM, RF16).
+/**
+ * Reset vector table and startup of the K3 DDR PHY PMU (ARCv2 EM, RF16).
  *
- * ARCv2 vector tables hold handler addresses: entry 0 is the reset vector.
- * docsClean/12 requires effective startup at 0x1fc; 127 words of table end
- * exactly there. Only r0-r15, gp, fp, sp, r30, blink may be used.
+ * ARCv2 vector tables hold handler addresses: entry 0 is the reset vector,
+ * entries 1-15 the exceptions, 16-126 the interrupts (unused).
+ * ``docsClean/12`` requires the effective startup at ``0x1fc``: 127 words of
+ * table end exactly there. Only ``r0``-``r15``, ``gp``, ``fp``, ``sp``,
+ * ``r30`` and ``blink`` may be used.
  */
+/**/
 	.section .vectors, "ax"
 	.global __vectors
 __vectors:
@@ -18,6 +21,14 @@ __vectors:
 	.word	__irq_entry		/* 16-126: interrupts (unused) */
 	.endr
 
+/**
+ * Reset entry, at ``0x1fc``.
+ *
+ * Writes breadcrumb slot 0 (``0xc0de``), sets the stack, clears ``.bss``
+ * (ours, from ``0x80004000``; the host data below it is never touched) and
+ * calls ``main``. ``main`` must not return; if it does, the return is
+ * reported as an exception with a zero cause.
+ */
 	.section .text.startup0, "ax"
 	.global _start
 	.type	_start, @function
@@ -44,6 +55,12 @@ _start:					/* must be at 0x1fc */
 	.size	_start, . - _start
 
 	.text
+/**
+ * Exception entry (vectors 1-15).
+ *
+ * Writes breadcrumb slot 6 (``0xdead``), resets the stack and calls
+ * :c:func:`fw_exception` with ``ECR``, ``ERET``, ``EFA`` and the stack pointer.
+ */
 	.global __exc_entry
 	.type	__exc_entry, @function
 __exc_entry:
@@ -58,6 +75,10 @@ __exc_entry:
 	b	fw_exception
 	.size	__exc_entry, . - __exc_entry
 
+/**
+ * Interrupt entry (vectors 16-126): no interrupt is enabled, so any is
+ * reported as an exception with bit 31 of the cause set.
+ */
 	.global __irq_entry
 	.type	__irq_entry, @function
 __irq_entry:

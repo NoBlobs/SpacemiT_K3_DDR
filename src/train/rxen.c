@@ -1,8 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* Copyright (C) 2026 Thalles Campagnani */
-/*
- * RxEn (SequenceCtrl[2]) — Receive Enable / Read Gate training (docsClean/07).
+/**
+ * RxEn (``SequenceCtrl[2]``): receive enable (read gate) training
+ * (``docsClean/07``).
+ *
+ * On K3 (``MR20_A0[1:0] != 0``) mode 0 runs (:c:func:`rxen_mode0`): per
+ * channel and rank at ratio 4, a preamble sync (phase 1), a coarse search for
+ * three error-free passes in a row (phase 2) and a hardware fine settle
+ * (phase 3), then the gate delay is committed to ``0x01<d>0<0x20+rank>``. The
+ * mode ``0x10`` path of :c:func:`stage_rxen` is the older per-lane sweep.
+ * Many static arrays keep diagnostic samples, streamed after the commit so the
+ * mailbox does not disturb the timing.
  */
+/**/
 #include <stdint.h>
 #include "common/log.h"
 #include "common/msgblk.h"
@@ -12,10 +22,30 @@
 #include "train/devinit_calc.h"
 #include "train/rxen.h"
 
+/** Lanes per dbyte, DBI lane 8 included. */
 #define NLANES		9u
+/**
+ * Index of a dbyte CSR (pstate bank, dbyte, lane, offset; ``0xf`` = broadcast).
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     d: Dbyte.
+ *     l: Lane.
+ *     xx: Offset.
+ */
 #define DB_CSR(pb, d, l, xx) \
 	(0x10000u | (pb) | ((uint32_t)(d) << 12) | ((uint32_t)(l) << 8) | (xx))
 
+/**
+ * Encode a sweep step for the mode ``0x10`` path: coarse ``step >> 4`` in
+ * bits 15:10, fine ``(step & 15) << 1`` in bits 9:5.
+ *
+ * Args:
+ *     step: Sweep step, ``0..127``.
+ *
+ * Returns:
+ *     The ``0x01<d><l>aa`` value.
+ */
 static uint16_t rxen_encode_aa(unsigned int step)
 {
 	unsigned int coarse = step >> 4;
@@ -24,6 +54,12 @@ static uint16_t rxen_encode_aa(unsigned int step)
 	return (uint16_t)((coarse << 10) | (fine << 5));
 }
 
+/**
+ * The 5-write sticky clear of ``0x01f0bb``.
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ */
 static void rxen_sticky_clear_init(uint32_t pb)
 {
 	static const uint16_t seq[5] = { 0x0000, 0x01ff, 0x03ff, 0x01ff, 0x0000 };
@@ -33,12 +69,21 @@ static void rxen_sticky_clear_init(uint32_t pb)
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), seq[i]);
 }
 
+/**
+ * Clear the sticky compare results (``0x01f0bb = 0x3ff -> 0``).
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ */
 static void rxen_sticky_clear(uint32_t pb)
 {
 	csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0x03ffu);
 	csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0);
 }
 
+/**
+ * Commit triad for the delay CSRs: ``0x20028 = 1``, ``0x2f0a5 = 1``, ``0x2f077 = 0``.
+ */
 static void rxen_commit_triad(void)
 {
 	csr_wr(0x20028u, 1);
@@ -46,7 +91,16 @@ static void rxen_commit_triad(void)
 	csr_wr(0x2f077u, 0);
 }
 
-/* +0x20 fine step of 0x01<d>0aa (fine [5:0], coarse [15:10]), carry to coarse */
+/**
+ * The ``+0x20`` fine step of ``0x01<d>0aa`` (fine ``[5:0]``, coarse
+ * ``[15:10]``), with the carry into the coarse field.
+ *
+ * Args:
+ *     aa: Tracker value.
+ *
+ * Returns:
+ *     The stepped value.
+ */
 static uint16_t aa_fine_step(uint16_t aa)
 {
 	uint16_t n = (uint16_t)(aa + 0x20u);
@@ -54,6 +108,14 @@ static uint16_t aa_fine_step(uint16_t aa)
 	return (n & 0x03c0u) ? (uint16_t)(aa - 0x20u + 0x0400u) : n;
 }
 
+/**
+ * Apply the ``+0x20`` fine step to the trackers of the active dbytes only
+ * (answer AN11: inactive trackers keep their broadcast seed).
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     mask: Active dbytes.
+ */
 static void aa_step_active(uint32_t pb, unsigned int mask)
 {
 	unsigned int d;
@@ -67,12 +129,33 @@ static void aa_step_active(uint32_t pb, unsigned int mask)
 	}
 }
 
+/**
+ * Slot generator for the opening and closing MRWs, with the arguments packed
+ * in one word for :c:func:`rxen_load_mrw`.
+ *
+ * Args:
+ *     e: Slot.
+ *     shadows: ``MR10`` (bits 7:0), ``MR18`` (bits 15:8), chip select (bits 17:16).
+ *     o: Receives the slot.
+ */
 static void rxen_tmp_slot(unsigned int e, unsigned int shadows, uint16_t o[4])
 {
 	acsm_rxen_mr_slot(e, shadows >> 16, shadows & 0xffu, (shadows >> 8) & 0xffu, o);
 }
 
-/* RxEn only: verify the entire MRW block before allowing a launch. */
+/**
+ * Write an MRW block to slot 0 directly and verify all of it before any
+ * launch (answer AN10: never switch access modes on a mismatch).
+ *
+ * Args:
+ *     ps: Pstate offset (for the logged routing CSRs).
+ *     n: Number of slots.
+ *     gen: Slot generator.
+ *     arg: Argument passed to the generator.
+ *
+ * Returns:
+ *     0, or 1 on a mismatch (logged with tag ``0x3e1``).
+ */
 static unsigned int rxen_load_mrw(uint8_t ps, unsigned int n,
 				  void (*gen)(unsigned int, unsigned int, uint16_t *),
 				  unsigned int arg)
@@ -97,6 +180,16 @@ static unsigned int rxen_load_mrw(uint8_t ps, unsigned int n,
 	return 1; /* AN10: never switch access modes on a mismatch. */
 }
 
+/**
+ * Select the channels and ranks the next commands go to, and pulse the
+ * channel commit.
+ *
+ * Args:
+ *     a: ``0x020072`` (channel A chip selects, 0 = off).
+ *     b: ``0x020073`` (channel B chip selects, 0 = off).
+ *     mask: ``0x02007a`` channel-disable mask.
+ *     shift: From :c:func:`delay_shift`.
+ */
 static void rxen_channels(unsigned int a, unsigned int b, unsigned int mask, uint8_t shift)
 {
 	csr_wr(0x20072u, a);
@@ -108,6 +201,14 @@ static void rxen_channels(unsigned int a, unsigned int b, unsigned int mask, uin
 	csr_wr(0x2f0a0u, 0);
 }
 
+/**
+ * Step 1 of mode 0: ACSM routing for the stage (``0x03f084 = 0``,
+ * ``0x01f00a = 0``, ``0x02002a = 1``, ``0x020041 = 1``).
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     ps: Pstate offset.
+ */
 static void rxen_route(uint32_t pb, uint8_t ps)
 {
 	/* 1. routing and pattern generator */
@@ -117,6 +218,15 @@ static void rxen_route(uint32_t pb, uint8_t ps)
 	csr_wr(0x20041u + ps, 1);
 }
 
+/**
+ * Mode-0 teardown: detector off, routing back, ``0x020041 = 0``, channel
+ * commit.
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     ps: Pstate offset.
+ *     shift: From :c:func:`delay_shift`.
+ */
 static void rxen_teardown(uint32_t pb, uint8_t ps, uint8_t shift)
 {
 	/* teardown */
@@ -133,10 +243,25 @@ static void rxen_teardown(uint32_t pb, uint8_t ps, uint8_t shift)
 	csr_wr(0x2f0a0u, 0);
 }
 
-/*
- * RxEn mode 0 (MR20_A0[1:0] != 0, the K3 path), docsClean/07 e56f1e7
- * "complete register sequence", with the slot-0 bursts of phases 1 and 2.
- * Abort before launch if direct SRAM readback fails.
+/**
+ * RxEn mode 0 (``MR20_A0[1:0] != 0``, the K3 path): the "complete register
+ * sequence" of ``docsClean/07`` (``e56f1e7``) with the slot-0 bursts of
+ * phases 1 and 2.
+ *
+ * At ratio 4 each channel and rank is a separate unit (answer AN6: A0, B0,
+ * A1, B1) with its own temporary MRs; only the selected channel is
+ * committed. Phase 1 and phase 3 run their bursts as separate launches
+ * (97 and 65) instead of one auto-repeat (runs r166, r167). Aborts before a
+ * launch if the SRAM read-back fails.
+ *
+ * Args:
+ *     c: Training context.
+ *     pb: Pstate bank offset.
+ *     ps: Pstate offset.
+ *     shift: From :c:func:`delay_shift`.
+ *
+ * Returns:
+ *     ``TRAIN_FAIL`` on an ACSM error, else :c:func:`rxen_status`.
  */
 static enum train_status rxen_mode0(struct train_ctx *c, uint32_t pb, uint8_t ps,
 				    uint8_t shift)
@@ -460,6 +585,17 @@ acsm_fail:
 	return TRAIN_FAIL;
 }
 
+/**
+ * Run RxEn: mode 0 on K3 (``MR20_A0[1:0] != 0``); otherwise the older mode
+ * ``0x10`` sweep of ``0x01<d><l>aa`` per lane with the ``P0`` burst.
+ *
+ * Args:
+ *     c: Training context.
+ *
+ * Returns:
+ *     ``TRAIN_FAIL`` on an ACSM error; mode 0 returns ``TRAIN_PARTIAL`` when a
+ *     required dbyte did not lock; else ``TRAIN_OK``.
+ */
 enum train_status stage_rxen(struct train_ctx *c)
 {
 	static const uint8_t pat_ma[4] = { 33, 34, 31, 32 };

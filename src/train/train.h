@@ -1,22 +1,48 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Copyright (C) 2026 Thalles Campagnani */
+/**
+ * Training context and the interface of the training stages.
+ *
+ * Each stage is a function ``stage_<name>()`` run by ``train/main.c`` for its
+ * ``SequenceCtrl`` bit, in the order of the dependency model of
+ * ``docsClean/07``.
+ */
+/**/
 #ifndef TRAIN_TRAIN_H
 #define TRAIN_TRAIN_H
 
 #include <stdint.h>
 
-/* Explicit training context (docsClean/12: no state inherited implicitly). */
+/**
+ * Training context, filled from the message block once and passed to every
+ * stage (``docsClean/12``: no state is inherited implicitly).
+ */
 struct train_ctx {
+	/** ``SequenceCtrl``: the stages to run. */
 	uint16_t seq;
+	/** ``DRAMFreq`` in MT/s. */
 	uint16_t freq;
+	/** Chip-select masks of channel A and B (bit ``r`` = rank ``r`` present). */
 	uint8_t cs_a, cs_b;
+	/** DQ masks of channel A and B. */
 	uint8_t dq_a, dq_b;
+	/** Non-zero for x8 devices. */
 	uint8_t x8;
+	/** ``Pstate`` byte of the message block. */
 	uint8_t pstate;
 };
 
-/* TRAIN_PARTIAL: the implemented part succeeded, the stage is not complete. */
-enum train_status { TRAIN_OK = 0, TRAIN_FAIL, TRAIN_NOT_IMPLEMENTED, TRAIN_PARTIAL };
+/** Result of a training stage. */
+enum train_status {
+	/** The stage completed. */
+	TRAIN_OK = 0,
+	/** The stage failed; the run ends with ``0xff``. */
+	TRAIN_FAIL,
+	/** The stage is not implemented. */
+	TRAIN_NOT_IMPLEMENTED,
+	/** The implemented part succeeded, but the stage is not complete. */
+	TRAIN_PARTIAL
+};
 
 int cold_ca_enabled(const struct train_ctx *c);
 int cold_ca_batches(const struct train_ctx *c, uint8_t ps, uint8_t shift, int post);
@@ -34,6 +60,7 @@ enum train_status stage_dram_dfe(struct train_ctx *c);
 enum train_status stage_lpca(struct train_ctx *c);
 void wrdq_fallback(struct train_ctx *c);
 
+/* see train/eye.h */
 struct eye_contour;
 struct eye_pick;
 void eye_stream_contour(uint8_t pstate, uint8_t rank, uint8_t dbyte, uint8_t lane,

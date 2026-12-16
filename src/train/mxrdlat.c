@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* Copyright (C) 2026 Thalles Campagnani */
-/*
- * MxRdLat (SequenceCtrl[9]) — Maximum Read Latency calibration (docsClean/07).
+/**
+ * MxRdLat (``SequenceCtrl[9]``): maximum read latency calibration
+ * (``docsClean/07``).
+ *
+ * Not yet revised against the current contract: the sweep uses the ``P0``
+ * burst and commits through the pattern generator (``0x07f011``) and
+ * ``0x090813``, where ``docsClean`` (``fec7e62``) commits ``0x02000d`` and
+ * ``0x01<d>000`` from an 11-slot sequence.
  */
+/**/
 #include <stdint.h>
 #include "common/log.h"
 #include "common/msgblk.h"
@@ -12,9 +19,29 @@
 #include "train/devinit_calc.h"
 #include "train/train.h"
 
+/**
+ * Index of a dbyte CSR: group ``0x01``, pstate bank, dbyte (``0xf`` =
+ * broadcast), lane (``0xf`` = broadcast) and offset.
+ *
+ * Args:
+ *     pb: Pstate bank offset (``0`` or ``1 << 20``).
+ *     d: Dbyte.
+ *     l: Lane.
+ *     xx: Offset.
+ */
 #define DB_CSR(pb, d, l, xx) \
 	(0x10000u | (pb) | ((uint32_t)(d) << 12) | ((uint32_t)(l) << 8) | (xx))
 
+/**
+ * Run MxRdLat: sweep the latency candidates ``0x0c``-``0x18`` with the ``P0``
+ * burst until every dbyte passes, add ``DFIMRLMargin`` and commit.
+ *
+ * Args:
+ *     c: Training context.
+ *
+ * Returns:
+ *     ``TRAIN_OK`` (the stage does not fail yet).
+ */
 enum train_status stage_mxrdlat(struct train_ctx *c)
 {
 	uint32_t pb = (c->pstate & 0x80u) ? 0u : (((uint32_t)c->pstate & 1u) << 20);

@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* Copyright (C) 2026 Thalles Campagnani */
-/*
- * Full-training firmware entry: validates the message block and runs the
- * stages enabled in SequenceCtrl in dependency order (docsClean/07).
+/**
+ * Training firmware entry: validates the message block and runs the stages
+ * enabled in ``SequenceCtrl`` in dependency order (``docsClean/07``), then the
+ * global post-training epilogue.
  *
- * No stage is implemented yet: every enabled stage reports "not implemented"
- * and the firmware ends with 0xff, so the host never activates a DDRC on an
- * untrained PHY.
+ * A stage that returns anything but ``TRAIN_OK`` is recorded and the run goes
+ * on, so experiments see the effect of the implemented parts; the run then
+ * ends with ``0xff``, so the host never activates a DDRC on an incompletely
+ * trained PHY. ``TRAIN_FAIL`` ends the run at once.
  */
+/**/
 #include <stdint.h>
 #include "common/log.h"
 #include "common/msgblk.h"
@@ -16,13 +19,17 @@
 #include "hal/timer.h"
 #include "train/train.h"
 
-#define FW_ID_TRAIN	0x5452414eu	/* "TRAN" */
-#define TRAIN_VERSION	0x2409u		/* written to PmuRevision */
+/** Firmware id ``"TRAN"``. */
+#define FW_ID_TRAIN	0x5452414eu
+/** Firmware version, written to ``PmuRevision``. */
+#define TRAIN_VERSION	0x2409u
 
-/* Our own progress majors; the host logs unknown majors as progress. */
+/** Major progress code: training started (the host logs unknown majors as progress). */
 #define MAJOR_TRAIN_START	0x30
-#define MAJOR_STAGE_BASE	0x40	/* + SequenceCtrl bit number */
+/** Major progress code of a stage: this base plus its ``SequenceCtrl`` bit. */
+#define MAJOR_STAGE_BASE	0x40
 
+/** The stages, in dependency order, with their ``SequenceCtrl`` bit. */
 static const struct {
 	uint16_t bit;
 	enum train_status (*run)(struct train_ctx *);
@@ -40,6 +47,14 @@ static const struct {
 	{ 9, stage_mxrdlat },
 };
 
+/**
+ * Fill the ``CDD_*`` rank-to-rank delay bytes of each dual-rank channel from
+ * the difference of the rank 0 and rank 1 read and write delays of the
+ * first dbyte of the channel, lane 0.
+ *
+ * Args:
+ *     c: Training context.
+ */
 static void compute_cdd(const struct train_ctx *c)
 {
 	uint32_t pb = (c->pstate & 0x80u) ? 0u : (((uint32_t)c->pstate & 1u) << 20);
@@ -70,6 +85,17 @@ static void compute_cdd(const struct train_ctx *c)
 	}
 }
 
+/**
+ * Fill the training context from the message block and check it.
+ *
+ * Args:
+ *     c: Receives the context.
+ *
+ * Returns:
+ *     0 when valid; 1 no DevInit (outside quickboot) or reserved
+ *     ``SequenceCtrl`` bits, 2 unsupported ``DRAMFreq``, 3 bad
+ *     ``CsPresentChA``, 4 bad ``CsPresentChB``, 5 bad ``X8Mode``.
+ */
 static int validate(struct train_ctx *c)
 {
 	uint16_t freq = MB_GET(DRAMFreq);
@@ -98,6 +124,12 @@ static int validate(struct train_ctx *c)
 	return 0;
 }
 
+/**
+ * Training entry: validate, run the enabled stages (``WrDq`` bit clear:
+ * the WrDq fallback), the optional post-DCA RdDQS pass, the global
+ * epilogue and the CDD bytes, then end with :c:func:`fw_done` or
+ * :c:func:`fw_fatal`.
+ */
 int main(void)
 {
 	struct train_ctx ctx = { 0 };

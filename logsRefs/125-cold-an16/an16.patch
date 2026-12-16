@@ -1,0 +1,162 @@
+--- a/src/train/acsm.h
++++ b/src/train/acsm.h
+@@ -246,6 +246,16 @@
+ 	return wrlvl_delay(aa) + 0x20u;
+ }
+ 
++/* AN16: two slots immediately before MR3, excluding NOP pairs. */
++static inline void acsm_mr3_preamble(unsigned int cs, uint16_t s[8])
++{
++	for (unsigned int i = 0; i < 8; i++)
++		s[i] = 0;
++	s[0] = (cs << 14) | 0x1c38u;
++	s[4] = (cs << 14) | 0x2040u;
++	s[3] = s[7] = acsm_cs_hw3(cs);
++}
++
+ /* AN12 four-slot low-speed MRW, excluding NOPs. */
+ static inline void acsm_slow_mrw(unsigned int cs, uint8_t ma, uint8_t op, uint16_t s[16])
+ {
+--- a/src/train/lpca.c
++++ b/src/train/lpca.c
+@@ -34,7 +34,7 @@
+ 	       MB_GET(DfiFreqRatio) == 4 && MB_GET(MsgMisc) == 1 && !MB_GET(Quickboot);
+ }
+ 
+-enum batch { FLUSH, MR28, ZQ, SETUP, CA12, TABLE, SWITCH };
++enum batch { FLUSH, MR28, ZQ, SETUP, CA12, TABLE, SWITCH, POST_SWITCH = 8 };
+ 
+ static void slow_clock(const struct train_ctx *c, int on)
+ {
+@@ -67,15 +67,18 @@
+ 
+ static int cold_launch(uint8_t ps, uint8_t shift, enum batch batch, unsigned int unit)
+ {
+-	/* Active table order from chapter 07, MR16 first. */
++	/* AN14 cold table. MR46 is zero on the K3 main-lane path. */
+ 	static const uint8_t table[][2] = {
+-		{16, MB_MR16_A0}, {19, MB_MR19_A0}, {18, MB_MR18_A0},
+-		{1, MB_MR1_A0}, {2, MB_MR2_A0}, {3, MB_MR3_A0},
+-		{10, MB_MR10_A0}, {11, MB_MR11_A0}, {17, MB_MR17_A0},
+-		{12, MB_MR12_A0}, {14, MB_MR14_A0}, {15, MB_MR15_A0},
+-		{20, MB_MR20_A0}, {22, MB_MR22_A0}, {24, MB_MR24_A0},
+-		{30, MB_MR30_A0}, {37, MB_MR37_A0}, {40, MB_MR40_A0}, {41, MB_MR41_A0}
++		{16, MB_MR16_A0}, {18, MB_MR18_A0}, {1, MB_MR1_A0},
++		{2, MB_MR2_A0}, {3, MB_MR3_A0}, {20, MB_MR20_A0},
++		{10, MB_MR10_A0}, {28, MB_MR28_A0}, {41, MB_MR41_A0},
++		{46, 0}, {17, MB_MR17_A0}, {11, MB_MR11_A0},
++		{13, MB_MR13_A0}, {21, MB_MR21_A0}, {22, MB_MR22_A0},
++		{25, MB_MR25_A0}, {12, MB_MR12_A0}, {14, MB_MR14_A0},
++		{15, MB_MR15_A0}, {24, MB_MR24_A0}, {30, MB_MR30_A0},
++		{19, MB_MR19_A0}
+ 	};
++	static const uint8_t flush[] = { 7, 9, 0, 149, 15, 0, 9 };
+ 	unsigned int cs = unit == 4 ? 3 : 1u << (unit >> 1);
+ 	unsigned int idx = unit == 4 ? 0 : 2 * (unit & 1u) + (unit >> 1);
+ 	unsigned int pos = 0, bad, count = batch == TABLE ? sizeof(table)/sizeof(table[0]) :
+@@ -86,9 +89,17 @@
+ 
+ 	for (int verify = 0; verify < 2; verify++) {
+ 		pos = 0;
+-		acsm_pack_nop(4, buf);
+-		bad = emit(&pos, buf, 8, verify);
+-		if (batch == ZQ) {
++		bad = 0;
++		if (batch != FLUSH) {
++			acsm_pack_nop(4, buf);
++			bad = emit(&pos, buf, 8, verify);
++		}
++		if (batch == POST_SWITCH) {
++			acsm_pack_nop(23, buf);
++			bad += emit(&pos, buf, 8, verify);
++			acsm_pack_nop(5, buf);
++			bad += emit(&pos, buf, 8, verify);
++		} else if (batch == ZQ) {
+ 			uint16_t mpc[8] = { acsm_mpc25_hw0(cs, 0x86), 0, 0, acsm_cs_hw3(cs),
+ 					    acsm_mpc26_hw0(0, 0x86), 0, 0, 0 };
+ 
+@@ -97,7 +108,7 @@
+ 			bad += emit(&pos, buf, 8, verify);
+ 		} else if (batch != FLUSH) {
+ 			for (unsigned int i = 0; i < count; i++) {
+-				unsigned int row = batch == SETUP && i ? 3 : i;
++				unsigned int row = batch == SETUP && i ? 2 : i;
+ 				unsigned int ma = table[row][0], off = table[row][1];
+ 
+ 				if (batch == MR28) {
+@@ -107,14 +118,23 @@
+ 					ma = 12;
+ 					off = MB_MR12_A0;
+ 				}
+-				int local = ma == 12 || ma == 14 || ma == 15 || ma == 17 ||
+-					    ma == 24 || ma == 30;
+-				uint8_t op = mb_rd8(off + (local ? idx : 0));
++				uint8_t op = ma == 46 ? 0 : mb_rd8(off + idx);
+ 
+ 				if (ma == 16)
+ 					op = batch == SETUP ? 0x40 : (op & 0xfb) | (batch == SWITCH ? 0x45 : 0x41);
++				if (ma == 3) {
++					for (unsigned int k = 0; k < 3; k++) {
++						if (k == 1)
++							acsm_mr3_preamble(cs, buf);
++						else
++							acsm_pack_nop(5, buf);
++						bad += emit(&pos, buf, 8, verify);
++					}
++				}
+ 				acsm_slow_mrw(cs, ma, op, buf);
+ 				bad += emit(&pos, buf, 16, verify);
++				if (batch == SWITCH)
++					continue;
+ 				if (ma == 16) {
+ 					acsm_pack_nop(23, buf);
+ 					bad += emit(&pos, buf, 8, verify);
+@@ -123,6 +143,10 @@
+ 				bad += emit(&pos, buf, 8, verify);
+ 			}
+ 		}
++		for (unsigned int k = batch == FLUSH ? 0 : 4; k < sizeof(flush); k++) {
++			acsm_pack_nop(flush[k], buf);
++			bad += emit(&pos, buf, 8, verify);
++		}
+ 	}
+ 	rc = bad ? -1 : acsm_run_oneshot(ps, 0, pos / 4 - 1, 0, shift, &polls);
+ 	log_words(0, LOG_ID_ASSERT, 8, 0x480u + batch, unit, pos / 4, bad, polls,
+@@ -148,6 +172,11 @@
+ 			select_ca(both || !ch ? c->cs_a : 0, both || ch ? c->cs_b : 0,
+ 				  both ? 0 : ch ? 0xf : 0xf0, shift);
+ 			rc = cold_launch(ps, shift, b, u);
++			if (!rc && b == SWITCH) {
++				/* Provisional FSP settle from the quickboot path. */
++				timer_delay_us(4);
++				rc = cold_launch(ps, shift, POST_SWITCH, u);
++			}
+ 			if (!rc && b == SETUP)
+ 				rc = cold_launch(ps, shift, ZQ, u);
+ 			if (rc || b != ZQ)
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -122,8 +122,7 @@
+ 	csr_wr(0x7f060u, ratio == 4 ? 0x008cu : 0x000cu);
+ 	csr_wr(0x7f065u, 0);
+ 	/* capture & routing enables */
+-	csr_wr(DB_CSR(pb, 0xf, 0, 0xb9), rdc ? 1u : 0x00ffu);
+-	csr_wr(DB_CSR(pb, 0xf, 0, 0xba), 1);
++	/* AN15: inherit capture and compare enables from RxEn. */
+ 	csr_wr(0x2006eu, 1);
+ 	csr_wr(0x2002au, 1);
+ 	csr_wr(0x20041u + ps, 0);
+--- a/tests/test_acsm.c
++++ b/tests/test_acsm.c
+@@ -27,6 +27,11 @@
+ 	lpca_mr12(1u << rank, 0x27, mr);
+ 	for (i = 0; i < 32; i++)
+ 		CHECK(mr[i] == expected[i]);
++	acsm_mr3_preamble(1u << rank, mr);
++	CHECK(mr[0] == (rank ? 0x9c38 : 0x5c38));
++	CHECK(mr[4] == (rank ? 0xa040 : 0x6040));
++	CHECK(mr[3] == rank << 4 && mr[7] == rank << 4);
++	CHECK(!(mr[1] | mr[2] | mr[5] | mr[6]));
+ 	acsm_slow_mrw(3, 16, 0xc5, mr);
+ 	CHECK(mr[0] == 0xec58 && mr[4] == 0x0810);
+ 	CHECK(mr[8] == 0xe448 && mr[12] == 0x22c5);

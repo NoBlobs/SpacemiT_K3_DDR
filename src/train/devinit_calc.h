@@ -1,22 +1,32 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Copyright (C) 2026 Thalles Campagnani */
-/*
- * Pure DevInit computations (no MMIO), shared with the native unit tests.
- * docsClean/07 (991bb0f): frequency buckets, the two-tier delay model and
- * the ACSM MRW encoding.
+/**
+ * Pure DevInit computations (no MMIO), shared with the native unit tests:
+ * frequency buckets, the two-tier delay model and the ACSM MRW, NOP and MPC
+ * encodings (``docsClean/07``, ``991bb0f``).
  */
+/**/
 #ifndef TRAIN_DEVINIT_CALC_H
 #define TRAIN_DEVINIT_CALC_H
 
 #include <stdint.h>
 
+/* the result of freq_buckets() (documented there; same name as the function) */
 struct freq_buckets {
 	uint16_t f_lo, f_hi;
-	uint16_t r20012;	/* (bucket3 << 12) | (fine_hi << 8) | coarse | fine_lo */
-	uint16_t r20186;	/* (bucket3 << 4) | fine_hi */
+	uint16_t r20012;
+	uint16_t r20186;
 };
 
-/* Number of the five thresholds strictly exceeded by x (0..5). */
+/**
+ * Number of the five frequency thresholds strictly exceeded.
+ *
+ * Args:
+ *     x: Frequency.
+ *
+ * Returns:
+ *     ``0`` to ``5``.
+ */
 static inline unsigned int freq_interval(uint32_t x)
 {
 	static const uint16_t thr[5] = { 0x014b, 0x0213, 0x031f, 0x0707, 0x0897 };
@@ -27,12 +37,36 @@ static inline unsigned int freq_interval(uint32_t x)
 	return n;
 }
 
+/**
+ * Fine bucket of an interval: the interval, at most 3.
+ *
+ * Args:
+ *     n: Interval from :c:func:`freq_interval`.
+ *
+ * Returns:
+ *     ``min(n, 3)``.
+ */
 static inline unsigned int freq_fine(unsigned int n)
 {
 	return n > 3 ? 3 : n;
 }
 
-/* Returns -1 when DfiFreqRatio is 0 (division impossible). */
+/**
+ * Compute the frequency buckets of DevInit.
+ *
+ * The result, ``struct freq_buckets``, holds the low and high reference
+ * frequencies ``f_lo``/``f_hi`` (saturated to 16 bits), ``r20012`` (the value
+ * of ``0x20012``: ``(bucket_hi << 12) | (fine_hi << 8) | (bucket_lo << 4) |
+ * fine_lo``) and ``r20186`` (``0x20186``: ``(bucket_hi << 4) | fine_hi``).
+ *
+ * Args:
+ *     dram_freq: ``DRAMFreq`` in MT/s.
+ *     ratio: ``DfiFreqRatio``.
+ *     b: Receives the buckets.
+ *
+ * Returns:
+ *     0, or -1 when ``ratio`` is 0.
+ */
 static inline int freq_buckets(uint16_t dram_freq, uint8_t ratio, struct freq_buckets *b)
 {
 	uint32_t f, f_lo, f_hi;
@@ -53,19 +87,48 @@ static inline int freq_buckets(uint16_t dram_freq, uint8_t ratio, struct freq_bu
 	return 0;
 }
 
-/* delay_dfi_clks(n): rtc_ticks = (n + 1) >> shift, shift = 1 & ~(0xc0080 >> 2). */
+/**
+ * Shift of the DFI-clock delay model: ``delay_dfi_clks(n)`` waits
+ * ``(n + 1) >> shift`` RTC ticks, with ``shift = 1 & ~(0xc0080 >> 2)``.
+ *
+ * Args:
+ *     ucclk: Value of CSR ``0xc0080``.
+ *
+ * Returns:
+ *     0 or 1.
+ */
 static inline uint8_t delay_shift(uint16_t ucclk)
 {
 	return (uint8_t)(1u & ~((unsigned int)ucclk >> 2));
 }
 
+/**
+ * RTC ticks of a delay of ``n`` DFI clocks.
+ *
+ * Args:
+ *     n: DFI clocks.
+ *     shift: From :c:func:`delay_shift`.
+ *
+ * Returns:
+ *     ``(n + 1) >> shift``.
+ */
 static inline uint32_t delay_scaled(uint32_t n, uint8_t shift)
 {
 	return (n + 1) >> shift;
 }
 
 
-/* byte[0x80000b68] = ceil(DRAMFreq / (DfiFreqRatio * 220)) (8 at 6400/4). */
+/**
+ * Clock multiplier ``byte[0x80000b68] = ceil(DRAMFreq / (DfiFreqRatio * 220))``
+ * (8 at 6400 MT/s, ratio 4).
+ *
+ * Args:
+ *     dram_freq: ``DRAMFreq`` in MT/s.
+ *     ratio: ``DfiFreqRatio``.
+ *
+ * Returns:
+ *     The multiplier, 0 when ``ratio`` is 0.
+ */
 static inline uint8_t clk_mult(uint16_t dram_freq, uint8_t ratio)
 {
 	uint32_t d = (uint32_t)ratio * 220u;
@@ -73,11 +136,24 @@ static inline uint8_t clk_mult(uint16_t dram_freq, uint8_t ratio)
 	return d ? (uint8_t)((dram_freq + d - 1) / d) : 0;
 }
 
-/*
- * delay_ps_or_clks(ps, min_clks) -> DFI clocks for delay_dfi_clks():
- * dfi = ((ps * DRAMFreq / 2e6) + ratio + 1) / ratio; floor c = min * mult * 4
- * when the multiplier is enabled (byte[0x80000a80] = 1), else min + 1.
- * 32-bit only: ps above 200,000 is converted in ns to avoid overflow.
+/**
+ * DFI clocks of ``delay_ps_or_clks(ps, min_clks)``.
+ *
+ * ``dfi = ((ps * DRAMFreq / 2e6) + ratio + 1) / ratio``, at least
+ * ``min_clks * mult * 4`` when the multiplier is enabled
+ * (``byte[0x80000a80] = 1``), else at least ``min_clks + 1``. Only 32-bit
+ * arithmetic: above 200,000 ps the time is converted in ns to avoid overflow.
+ *
+ * Args:
+ *     ps: Time in picoseconds.
+ *     min_clks: Minimum in DFI clocks.
+ *     dram_freq: ``DRAMFreq`` in MT/s.
+ *     ratio: ``DfiFreqRatio`` (0 gives ``min_clks + 1``).
+ *     mult: Clock multiplier (:c:func:`clk_mult`).
+ *     mult_en: Non-zero when the multiplier is enabled.
+ *
+ * Returns:
+ *     DFI clocks to pass to ``delay_dfi_clks()``.
  */
 static inline uint32_t ps_or_clks(uint32_t ps, uint32_t min_clks, uint16_t dram_freq,
 				  uint8_t ratio, uint8_t mult, int mult_en)
@@ -95,34 +171,89 @@ static inline uint32_t ps_or_clks(uint32_t ps, uint32_t min_clks, uint16_t dram_
 	return dfi > c ? dfi : c;
 }
 
-/* ACSM LPDDR5 MRW entries (hw[0] of MRW-1 and MRW-2). */
+/**
+ * ACSM halfword of an LPDDR5 MRW-1 (``hw[0]``).
+ *
+ * Args:
+ *     cs: Chip-select mask (1 rank 0, 2 rank 1, 3 both).
+ *     ma: Mode-register address.
+ *
+ * Returns:
+ *     The halfword.
+ */
 static inline uint16_t acsm_mrw1(unsigned int cs, unsigned int ma)
 {
 	return (uint16_t)(((cs & 3u) << 14) | ((ma & 0x7fu) << 7) | 0x0058u);
 }
 
+/**
+ * ACSM halfword of an LPDDR5 MRW-2 (``hw[0]``); ``OP[7]`` goes to bit 6.
+ *
+ * Args:
+ *     cs: Chip-select mask.
+ *     op: Mode-register value.
+ *
+ * Returns:
+ *     The halfword.
+ */
 static inline uint16_t acsm_mrw2(unsigned int cs, unsigned int op)
 {
 	return (uint16_t)(((cs & 3u) << 14) | ((op & 0x7fu) << 7) | ((op & 0x80u) >> 1) | 0x0008u);
 }
 
-/* ACSM NOP pair (8 halfwords): repeat count r = ceil(cycles / div) - 1. */
+/**
+ * Repeat count of an ACSM NOP pair: ``ceil(cycles / div) - 1``.
+ *
+ * Args:
+ *     cycles: Cycles to wait.
+ *     div: Divisor (1 raw, 8 inter-MRW).
+ *
+ * Returns:
+ *     The repeat count ``r``.
+ */
 static inline unsigned int acsm_nop_count(unsigned int cycles, unsigned int div)
 {
 	return (cycles + div - 1u) / div - 1u;
 }
 
+/**
+ * ``S3`` of a timed NOP: ``((r & 7) << 12) | 0x0b00``, 0 when ``r`` is 0.
+ *
+ * Args:
+ *     r: Repeat count.
+ *
+ * Returns:
+ *     The halfword.
+ */
 static inline uint16_t acsm_nop_hw3(unsigned int r)
 {
 	return r ? (uint16_t)(((r & 7u) << 12) | 0x0b00u) : 0;
 }
 
+/**
+ * ``S7`` of a timed NOP: the upper bits ``r[7:3]`` in bits 14:10.
+ *
+ * Args:
+ *     r: Repeat count.
+ *
+ * Returns:
+ *     The halfword.
+ */
 static inline uint16_t acsm_nop_hw7(unsigned int r)
 {
 	return (uint16_t)((r & 0xf8u) << 7);
 }
 
-/* ZQ MPC, variant 1: first half (cmd 0x25) and second half (cmd 0x26). */
+/**
+ * ``S0`` of the first half (command ``0x25``) of the variant-1 ZQ MPC.
+ *
+ * Args:
+ *     cs: Chip-select mask.
+ *     op: MPC operand.
+ *
+ * Returns:
+ *     The halfword.
+ */
 static inline uint16_t acsm_mpc25_hw0(unsigned int cs, unsigned int op)
 {
 	unsigned int f = ((op >> 1) & 0x40u) | 0x30u;
@@ -130,19 +261,46 @@ static inline uint16_t acsm_mpc25_hw0(unsigned int cs, unsigned int op)
 	return (uint16_t)(((cs & 3u) << 14) | (f << 7) | f);
 }
 
+/**
+ * ``S3`` chip-select flag: ``0x0010`` when rank 1 is selected.
+ *
+ * Args:
+ *     cs: Chip-select mask.
+ *
+ * Returns:
+ *     The halfword.
+ */
 static inline uint16_t acsm_cs_hw3(unsigned int cs)
 {
 	return (cs & 2u) ? 0x0010u : 0;
 }
 
+/**
+ * ``S0`` of the second half (command ``0x26``) of the variant-1 ZQ MPC.
+ *
+ * Args:
+ *     cs: Chip-select mask.
+ *     op: MPC operand.
+ *
+ * Returns:
+ *     The halfword.
+ */
 static inline uint16_t acsm_mpc26_hw0(unsigned int cs, unsigned int op)
 {
 	return (uint16_t)(((cs & 3u) << 14) | ((op & 0x7fu) << 7) | (op & 0x7fu));
 }
 
-/*
- * Step 3.6 step selection: first k in 0..4 with 2*d[k] >= d5 and
- * |d[k+1] - d[k] - d5| <= d5*14/100, where d[5] = 0x3ff; else 5.
+/**
+ * DevInit step 3.6 step selection: the first ``k`` in ``0..4`` with
+ * ``2 * d[k] >= d5`` and ``|d[k+1] - d[k] - d5| <= d5 * 14 / 100``, where
+ * ``d[5] = 0x3ff``.
+ *
+ * Args:
+ *     d: The five measured delays.
+ *     d5: The reference delay.
+ *
+ * Returns:
+ *     The selected ``k``, or 5 when none fits.
  */
 static inline unsigned int dq_step_select(const uint16_t d[5], uint16_t d5)
 {

@@ -4,9 +4,9 @@
 # Plano — Treinamento Independente de LPDDR5 (SpacemiT K3)
 
 > **Público-alvo:** agente de IA executor. Siga as fases **na ordem**, sem pular
-> gates, respeitando 100 % da Seção 1. docsClean em `77597b2`. Leia `docsClean/`
+> gates, respeitando 100 % da Seção 1. docsClean em `835d408`. Leia `docsClean/`
 > sob demanda (cada fase diz o quê). Revisado em 2026-12-15 após o
-> [experimento 124](logsRefs/124-rdc-b9-grid/readme.md). **Próximo teste: r182 (fase C).**
+> [experimento 125](logsRefs/125-cold-an16/readme.md). **Próximo teste: r184 (fase C).**
 
 ---
 
@@ -68,7 +68,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
    Compare `lpddr5_{imem,dmem}.bin` do U-Boot com `build/train/train.{imem,dmem}.bin`
    **da mesma árvore de fontes**. Confira que o SPL contém ambas as imagens.
    Em variantes, guarde o diff relativo à base, o fragmento e os hashes do SPL,
-   IMEM e DMEM. Última execução confirmada: **`r180`**. Transferência de `r92` sem confirmação.
+   IMEM e DMEM. Última execução confirmada: **`r183`**. Transferência de `r92` sem confirmação.
 
 ### 1.3 CPU ARCv2/EM (RF16)
 1. `make check && make test` antes de todo build de SPL.
@@ -80,7 +80,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
 
 ### 1.4 Registro
 - Todo run relevante: `build/bench/<ts>-rNN/` → `logsRefs/NNN-<nome>/`
-  (próximo número livre: **`125`**) com `readme.md`, `inputs.sha256` e linha em
+  (próximo número livre: **`126`**) com `readme.md`, `inputs.sha256` e linha em
   `logsRefs/README.md`. Só logs do firmware de DDR em `logsRefs/`; outros logs
   do U-Boot em `U-Boot/logs/`.
 - Perguntas para a docsClean em `docs/questions.md`: só as abertas; as
@@ -352,7 +352,7 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    **AN11 (9b95051)**. PMU0 tem 15 passos por unidade na referência.
    Inativos em 0800. Não impor a contagem à PMU1.
    **AN12 (9df7228)**. Conversão inicial e LPCA aplicadas. Ver AN13 abaixo.
-   **Bancada**. Usar build/r182.bin após verificar build/r182.sha256,
+   **Bancada**. Usar build/r184.bin após verificar build/r184.sha256,
    fontes e imagens em `build/rNNN-src/` e hashes próprios. Um FDL por teste.
    **r160 (107)**. WrLvl 0200/01d8/01ea/020a nos dois ranks. RxEn
    0421/04a1/0423/0421, A/B 17/14 passos. Sem janela nos 13 offsets.
@@ -388,11 +388,11 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    pares repetiram r177. Sem inversão por MR33/34.
    **r180 (124)**. b9/ba=1/1 nos quatro dbytes. 65536 pontos válidos sem
    janela. Mínimos 510/512/510/510 e 469/504/469/469 em todas as linhas.
-   **r181** preservado sem execução. **r182 (125)** base r180, AN14 parcial
-   e AN15. Primeira transferência FDL falhou sem execução confirmada.
-   Conferir 480–486 (14/14/12/22/14/148/16 slots), 490 e grade RDC.
-   AN16 aberta. Dois slots 2c/2d antes do MR3 substituídos por NOPs,
-   MR46 zero e cauda também em MR12 e MR16 final são hipóteses.
+   **r181** preservado sem execução. Transferência r182 falhou.
+   **r183 (125)**. AN14–16. 24 disparos concluídos, sem divergência na SRAM.
+   Espera FSP provisória de 4 µs. Mínimos iguais a r180.
+   **r184 (126)**. Controle de r179 herdando b9/ba após AN16. Comparar
+   os 768 pares com MR33/34 ff → 00 → ff.
    Manter bordas separadas (AN2) e parada após 1D até validar as janelas.
    Não validar treino com padrões constantes.
    Quando houver janela, preservar a subida treinada ao treinar a descida.

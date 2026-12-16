@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* Copyright (C) 2026 Thalles Campagnani */
-/*
- * RdDQS (SequenceCtrl[3]) — 1D (Pattern 4/7) and 2D (Pattern 0) read DQS
- * delay & RX VREF eye training (docsClean/07).
+/**
+ * RdDQS (``SequenceCtrl[3]``): 1D (``Pattern`` 4/7, ``RDC``) and 2D
+ * (``Pattern 0``) read DQS delay and receiver VREF eye training
+ * (``docsClean/07``, ``appendix-wrlvl-rdc``).
+ *
+ * In the current tree the 1D pass is a diagnostic (``STOP_AFTER_RDC``,
+ * :c:func:`cmp_probe`): it checks the comparator against constant RDC
+ * patterns and stops the stage with ``TRAIN_FAIL``. The 2D pass sweeps the
+ * outer VrefDAC (``0x01<d><l>4e``/``4f``) and the inner delay
+ * (``0x01<d><l>10..13``) and picks the operating point on the eye contour.
  */
+/**/
 #include <stdint.h>
 #include "common/log.h"
 #include "common/msgblk.h"
@@ -14,30 +22,64 @@
 #include "train/eye.h"
 #include "train/train.h"
 
+/** Lanes per dbyte, DBI lane 8 included. */
 #define NLANES	9u
+/**
+ * Index of a dbyte CSR (pstate bank, dbyte, lane, offset; ``0xf`` = broadcast).
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     d: Dbyte.
+ *     l: Lane.
+ *     xx: Offset.
+ */
 #define DB_CSR(pb, d, l, xx) \
 	(0x10000u | (pb) | ((uint32_t)(d) << 12) | ((uint32_t)(l) << 8) | (xx))
 
-/* Kept in .bss (~2.3 KiB) to stay well off the ARC stack. */
+/** 2D contours of the dbyte being swept, one per lane (in ``.bss``, ~2.3 KiB, off the stack). */
 static struct eye_contour rddqs_eye[NLANES];
 
-/* AN2: packed delay bit 7 is always clear at 6400 MT/s. */
+/**
+ * ``b5`` value that selects the compared beats: rising (pass 0) or falling
+ * (pass 1), with bit 0 arming ``b7`` (answer AN2; the packed delay bit 7 is
+ * always clear at 6400 MT/s).
+ *
+ * Args:
+ *     pass: 0 rising, 1 falling.
+ *
+ * Returns:
+ *     The ``b5`` value.
+ */
 static uint16_t edge_mask(unsigned int pass)
 {
 	return pass ? 0x1401u : 0x2801u;
 }
 
+/** Wait 300 ns after a VrefDAC write (``appendix-wrlvl-rdc``). */
 static void settle_vref(void)
 {
 	timer_delay_ticks(3u * RTC_TICKS_PER_US / 10u);
 }
 
+/**
+ * First linear delay of the RDC window of each dbyte (:c:func:`measure_bases`).
+ */
 static int delay_base[4];
 
 /* Lanes 0..7 use the main sweep; lane 8 (DBI) needs the MR46 = 0x04 pass */
+/**
+ * Lanes of the main sweep; lane 8 (DBI) needs the ``MR46 = 0x04`` pass, not run here.
+ */
 #define NMAIN	8u
-#define STOP_AFTER_RDC 1 /* r169 diagnostic */
+/** 1 ends the stage after the 1D diagnostic (run r159). */
+#define STOP_AFTER_RDC 1 /* r159 diagnostic */
 
+/**
+ * The 5-write sticky clear of ``0x01f0bb``.
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ */
 static void sticky_clear_init(uint32_t pb)
 {
 	static const uint16_t seq[5] = { 0x0000, 0x01ff, 0x03ff, 0x01ff, 0x0000 };
@@ -47,13 +89,29 @@ static void sticky_clear_init(uint32_t pb)
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), seq[i]);
 }
 
+/**
+ * Clear the sticky compare results (``0x01f0bb = 0x3ff -> 0``).
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ */
 static void sticky_clear(uint32_t pb)
 {
 	csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0x03ffu);
 	csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0);
 }
 
-/* Bit l set when lane l of dbyte d failed the last burst (b7 != 0). */
+/**
+ * Lanes of a dbyte that failed the last burst (``b7 != 0``).
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     d: Dbyte.
+ *     nl: Number of lanes.
+ *
+ * Returns:
+ *     Bit ``l`` set when lane ``l`` failed.
+ */
 static uint16_t b7_fail_mask(uint32_t pb, unsigned int d, unsigned int nl)
 {
 	uint16_t m = 0;
@@ -65,6 +123,12 @@ static uint16_t b7_fail_mask(uint32_t pb, unsigned int d, unsigned int nl)
 	return m;
 }
 
+/**
+ * Channel-commit pulse: ``0x02f0a0 = 1``, wait 32 DFI clocks, ``0``.
+ *
+ * Args:
+ *     shift: From :c:func:`delay_shift`.
+ */
 static void pulse_2f0a0(uint8_t shift)
 {
 	uint32_t ticks = delay_scaled(0x20u, shift);
@@ -77,22 +141,38 @@ static void pulse_2f0a0(uint8_t shift)
 	csr_wr(0x2f0a0u, 0);
 }
 
-/* Experiment 058: sample direct PG registers without logging between writes. */
+/** Experiment 058: pattern-generator samples, streamed later (no logging between the writes). */
 static uint16_t pg_samples[4][4];
 
+/**
+ * Record the pattern-generator words ``0x070061..64`` (experiment 058).
+ *
+ * Args:
+ *     phase: Sample slot, ``0..3``.
+ */
 static void sample_pg(unsigned int phase)
 {
 	for (unsigned int i = 0; i < 4; i++)
 		pg_samples[phase][i] = csr_rd(0x70061u + i);
 }
 
-/*
- * Live preconditions before the first RdDQS burst (docsClean/07 @ d9daa53,
- * "Critical hardware preconditions"). Changes from 2cff13d: capture and
- * compare enables 0x01f0b9/ba = 1 (0 forces b7 = 0 at every tap), routing
- * 0x30084 = 1 and 0x01000a = 1, 0x2006e = 1, 0x20041 = 0, 0x01f0b2 = 0.
- * 0x20011 = 0x000f and 0x01<d>00f = 0x1006 come from DevInit (34dc559).
- * g7_* is the pattern-generator state of the pattern used.
+/**
+ * Set the live preconditions before the first RdDQS burst (``docsClean/07``
+ * ``d9daa53``, "Critical hardware preconditions", and the ``6c727d2``
+ * handoff from WrLvl/RxEn): PLL mode, the per-lane ``0x01<d><l>80`` clear,
+ * routing (``0x30084 = 1``, ``0x01000a = 1``, ``0x2006e = 1``,
+ * ``0x20041 = 0``), both channels, the comparator block, the pattern
+ * generator of the pattern used, and the comparator arming with the
+ * 5-write sticky clear. ``0x20011 = 0x000f`` and ``0x01<d>00f = 0x1006``
+ * come from DevInit (``34dc559``).
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     ps: Pstate offset.
+ *     ratio: ``DfiFreqRatio``.
+ *     cs_a: ``CsPresentChA``.
+ *     cs_b: ``CsPresentChB``.
+ *     rdc: Non-zero for ``Pattern`` 4 (RDC, 1D), zero for ``Pattern 0`` (2D).
  */
 static void rddqs_arm(uint32_t pb, uint8_t ps, uint8_t ratio,
 		      uint8_t cs_a, uint8_t cs_b, int rdc)
@@ -189,6 +269,15 @@ static void rddqs_arm(uint32_t pb, uint8_t ps, uint8_t ratio,
 	sticky_clear_init(pb);
 }
 
+/**
+ * Keep the smallest read margins of a rank in the message block
+ * (``RxClkDly_Margin_*``, ``VrefDac_Margin_*``; 0 means not yet set).
+ *
+ * Args:
+ *     r: Rank index ``2 * channel + rank``.
+ *     mh: Delay margin.
+ *     mv: Voltage margin.
+ */
 static void rddqs_set_margin(unsigned int r, uint8_t mh, uint8_t mv)
 {
 	static const uint16_t rx_off[4] = {
@@ -207,7 +296,9 @@ static void rddqs_set_margin(unsigned int r, uint8_t mh, uint8_t mv)
 		mb_wr8(vr_off[r], mv);
 }
 
-/* Experiment 080: AN2 constant-pattern reception control. */
+/**
+ * Commit triad after an inner-delay write (experiment 080, answer AN2).
+ */
 static void commit_inner(void)
 {
 	csr_wr(0x20028u, 1);
@@ -215,6 +306,14 @@ static void commit_inner(void)
 	csr_wr(0x2f077u, 0);
 }
 
+/**
+ * Stream ``b7``/``b8`` of every lane of every dbyte.
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     tag: Log tag.
+ *     shot: Shot number, in the high half of the first word.
+ */
 static void log_rdc_counts(uint32_t pb, unsigned int tag, unsigned int shot)
 {
 	for (unsigned int d = 0; d < 4; d++) {
@@ -228,7 +327,19 @@ static void log_rdc_counts(uint32_t pb, unsigned int tag, unsigned int shot)
 	}
 }
 
-/* AN3: verify both complete SRAM ranges after the last write. */
+/**
+ * Read back both ACSM ranges of the RDC diagnostic (the 20 MRW slots at 0
+ * and the 18 RDC slots at 200) through the gate, after the last write
+ * (answer AN3).
+ *
+ * Args:
+ *     ps: Pstate offset.
+ *     rank: Rank.
+ *     shot: Shot number (4 = all-zero pattern MRWs, else all ones).
+ *
+ * Returns:
+ *     Number of halfwords that differ (logged with tag ``0x35e + rank``).
+ */
 static unsigned int check_rdc_sram(uint8_t ps, unsigned int rank, unsigned int shot)
 {
 	uint16_t s37 = csr_rd(0x20037u), s41 = csr_rd(0x20041u + ps);
@@ -265,6 +376,15 @@ static unsigned int check_rdc_sram(uint8_t ps, unsigned int rank, unsigned int s
 	return bad;
 }
 
+/**
+ * Stream the RxEn gate and detector CSRs of every dbyte (``020``, ``021``,
+ * ``aa``, ``56``, ``a7``, ``b0``, ``b1``, ``b3``, ``b4``).
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     tag: Log tag.
+ *     shot: Shot number.
+ */
 static void log_rxen_boundary(uint32_t pb, unsigned int tag, unsigned int shot)
 {
 	for (unsigned int d = 0; d < 4; d++) {
@@ -277,6 +397,19 @@ static void log_rxen_boundary(uint32_t pb, unsigned int tag, unsigned int shot)
 	}
 }
 
+/**
+ * Pulse the DevInit step 3.6 calibration of every dbyte and derive the RDC
+ * window start from ``0x01<d>0ad`` (``k``), ``d[k]`` and ``d5``
+ * (:c:func:`rdc_linear_start`).
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     rank: Rank, for the log tags.
+ *     base: Receives the window start of each dbyte.
+ *
+ * Returns:
+ *     0, or -1 when a calibration is invalid.
+ */
 static int measure_bases(uint32_t pb, unsigned int rank, int *base)
 {
 	unsigned int d, k;
@@ -308,6 +441,23 @@ static int measure_bases(uint32_t pb, unsigned int rank, int *base)
 	return 0;
 }
 
+/**
+ * Comparator diagnostic: with the delays set inside the window, alternate
+ * all-ones and all-zero RDC patterns (MRWs) and expected words, compare
+ * rising then falling beats, and stream the counters around each launch.
+ * Restores the pattern generator, the MRs, ``b5`` and the delays.
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     ps: Pstate offset.
+ *     shift: From :c:func:`delay_shift`.
+ *     rep: Extra launches per point (``0x020027`` value, run as separate launches).
+ *     stop: Last slot of the RDC burst.
+ *     rank: Rank.
+ *
+ * Returns:
+ *     0, or -1 on an ACSM error, an SRAM mismatch or a wrong expected word.
+ */
 static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 		     uint16_t stop, unsigned int rank)
 {
@@ -443,8 +593,24 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 	return rc;
 }
 
-/* AN2: scan all dbytes in parallel. The diagnostic grid is relative to
- * the board Vref seeds. A flat all-pass row cannot establish an eye. */
+/**
+ * Scan one beat edge of all dbytes in parallel: VrefDAC at the board seed
+ * (the diagnostic grid is relative to it), delay over the 128-point RDC
+ * window, and keep the widest error-free window per lane (answer AN2: a
+ * flat all-pass row cannot establish an eye).
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     ps: Pstate offset.
+ *     shift: From :c:func:`delay_shift`.
+ *     rep: Burst repeat count.
+ *     rank: Rank.
+ *     pass: 0 rising (``4e``, ``0x10 + rank``), 1 falling (``4f``, ``0x12 + rank``).
+ *
+ * Returns:
+ *     0 when every lane has a window, 1 when some lane has none, -1 on an
+ *     error.
+ */
 static int scan_edge(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 		     unsigned int rank, unsigned int pass)
 {
@@ -452,7 +618,7 @@ static int scan_edge(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 	static uint16_t seed[4][NMAIN], best_v[4][NMAIN], best_t[4][NMAIN];
 	static uint8_t width[4][NMAIN];
 	static uint16_t first[4][NMAIN], center[4][NMAIN];
-	static const int offsets[] = { -8, 0, 8, 16 };
+	static const int offsets[] = { 0 };
 	unsigned int vr = 0x4eu + pass, tr = 0x10u + rank + 2u * pass;
 	unsigned int d, l, x, v, failed = 0;
 	uint32_t polls;
@@ -560,36 +726,89 @@ static int scan_edge(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 	return failed != 0;
 }
 
-/* r170: test direct SRAM access in the live RDC routing state. */
-static int rdc_load_direct(uint8_t ps, unsigned int start, unsigned int count,
-			   void (*gen)(unsigned int, unsigned int, uint16_t *),
-			   unsigned int cs)
+/**
+ * Step the active rank's RxEn gate ``0x01<d>0<0x20+rank>`` by ``-6..+6`` x 32
+ * and scan both edges at each step, restoring the delays and the gate
+ * afterwards: a probe never retains a result (run r159).
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     ps: Pstate offset.
+ *     shift: From :c:func:`delay_shift`.
+ *     rep: Burst repeat count.
+ *     rank: Rank.
+ *
+ * Returns:
+ *     0, or -1 on an error or a gate read-back mismatch.
+ */
+static int gate_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
+		      unsigned int rank)
 {
-	unsigned int bad = 0;
-	uint16_t words[4];
+	static uint16_t taps[4][NLANES][2];
+	uint16_t gate[4];
+	unsigned int d, l, pass, step, reg = 0x20u + rank;
+	int rc = 0;
 
-	for (unsigned int pass = 0; pass < 2; pass++) {
-		for (unsigned int i = 0; i < count; i++) {
-			uint32_t addr = ACSM_SRAM_ARC + 8u * (start + i);
-
-			gen(i, cs, words);
-			for (unsigned int k = 0; k < 4; k++) {
-				if (!pass)
-					wr16(addr + 2u * k, words[k]);
-				else
-					bad += rd16(addr + 2u * k) != words[k];
-			}
-		}
+	for (d = 0; d < 4; d++) {
+		gate[d] = csr_rd(DB_CSR(pb, d, 0, reg));
+		for (l = 0; l < NLANES; l++)
+			for (pass = 0; pass < 2; pass++)
+				taps[d][l][pass] = csr_rd(DB_CSR(pb, d, l, 0x10u + rank + 2 * pass));
 	}
-	log_words(0, LOG_ID_ASSERT, 7, 0x470u, cs, start, bad,
-		  csr_rd(0x2002au), csr_rd(0x20041u + ps), csr_rd(0x20037u));
-	return bad != 0;
+	for (step = 0; step <= 12 && !rc; step++) {
+		int delta = ((int)step - 6) * 32;
+
+		for (d = 0; d < 4; d++) {
+			int candidate = gate[d] + delta;
+
+			if (candidate < 0 || candidate > 0xfff) {
+				rc = -1;
+				break;
+			}
+			csr_wr(DB_CSR(pb, d, 0, reg), candidate);
+		}
+		commit_inner();
+		for (d = 0; d < 4; d++)
+			if (csr_rd(DB_CSR(pb, d, 0, reg)) != gate[d] + delta)
+				rc = -1;
+		log_words(0, LOG_ID_ASSERT, 4, 0x430u + rank, step, delta, rc);
+		for (pass = 0; pass < 2 && !rc; pass++)
+			if (scan_edge(pb, ps, shift, rep, rank, pass) < 0)
+				rc = -1;
+		for (d = 0; d < 4; d++)
+			for (l = 0; l < NLANES; l++)
+				for (pass = 0; pass < 2; pass++)
+					csr_wr(DB_CSR(pb, d, l, 0x10u + rank + 2 * pass),
+					       taps[d][l][pass]);
+	}
+	for (d = 0; d < 4; d++)
+		csr_wr(DB_CSR(pb, d, 0, reg), gate[d]);
+	commit_inner();
+	for (d = 0; d < 4; d++)
+		if (csr_rd(DB_CSR(pb, d, 0, reg)) != gate[d])
+			rc = -1;
+	log_words(0, LOG_ID_ASSERT, 3, 0x432u + rank, step, rc);
+	return rc;
 }
 
+/**
+ * The 1D RdDQS pass. Currently the diagnostic: per rank, the RDC pattern
+ * MRWs, the 18-slot RDC burst at entry 200, then :c:func:`cmp_probe`.
+ *
+ * Args:
+ *     c: Training context.
+ *     pb: Pstate bank offset.
+ *     ps: Pstate offset.
+ *     shift: From :c:func:`delay_shift`.
+ *     rep: Burst repeat count.
+ *
+ * Returns:
+ *     -1 (diagnostic only).
+ */
 static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 		    uint8_t shift, uint16_t rep)
 {
-	const int diagnostic = 0; /* Set only for the constant-pattern control. */
+	const int diagnostic = 1; /* Set only for the constant-pattern control. */
 	unsigned int r;
 	uint32_t polls = 0;
 
@@ -599,11 +818,11 @@ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 		/* AN2: no leading NOP, no MR46, one launch per rank. */
 		csr_wr(0x20022u + ps, 0);
 		csr_wr(0x20023u + ps, 0);
-		if (rdc_load_direct(ps, 0, 20, diagnostic ? acsm_rdc_ones_slot :
+		if (acsm_load_gen(ps, 0, 20, diagnostic ? acsm_rdc_ones_slot :
 				  acsm_rdc_mrw_slot, 1u << r) ||
 		    acsm_run_oneshot(ps, 0, 19, 0, shift, &polls))
 			return -1;
-		if (rdc_load_direct(ps, 200, 18, acsm_rdc_slot, 1u << r))
+		if (acsm_load_gen(ps, 200, 18, acsm_rdc_slot, 1u << r))
 			return -1;
 		if (diagnostic) {
 			if (cmp_probe(pb, ps, shift, rep, 217, r))
@@ -611,16 +830,24 @@ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 			continue;
 		}
 
-		if (measure_bases(pb, r, delay_base))
+		if (measure_bases(pb, r, delay_base) || gate_probe(pb, ps, shift, rep, r))
 			return -1;
-		/* Collect missing-lane masks on both edges even if rising fails. */
-		for (unsigned int pass = 0; pass < 2; pass++)
-			if (scan_edge(pb, ps, shift, rep, r, pass) < 0)
-				return -1;
 	}
 	return -1; /* Diagnostic only. */
 }
 
+/**
+ * Run RdDQS: arm, the 1D pass, then (unless ``Disable2D``) the two 2D passes
+ * (even beat ``4e``/odd beat ``4f``), the exit sequence and the restore of the
+ * ``50``/``51`` seeds.
+ *
+ * Args:
+ *     c: Training context.
+ *
+ * Returns:
+ *     ``TRAIN_FAIL`` on an error, when a lane has no eye, or (now) after the
+ *     1D diagnostic; else ``TRAIN_OK``.
+ */
 enum train_status stage_rddqs(struct train_ctx *c)
 {
 	uint32_t pb = (c->pstate & 0x80u) ? 0u : (((uint32_t)c->pstate & 1u) << 20);

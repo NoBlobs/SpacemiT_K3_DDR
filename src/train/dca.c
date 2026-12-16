@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* Copyright (C) 2026 Thalles Campagnani */
-/*
- * DRAM DCA (SequenceCtrl[6]), PHY RdDCA ([7]), PHY WrDCA ([8]), and
- * DRAM DFE ([10]) stages (docsClean/07).
+/**
+ * DRAM DCA (``SequenceCtrl[6]``), PHY RdDCA (``[7]``), PHY WrDCA (``[8]``) and
+ * DRAM DFE (``[10]``) stages (``docsClean/07``).
+ *
+ * These are placeholders: they write the message-block values (or the
+ * resting ``0x0366``) instead of training. On the reference profile DRAM DCA
+ * converges to ``MR30 = 0`` and may be omitted (``docsClean`` ``fec7e62``).
  */
+/**/
 #include <stdint.h>
 #include "common/msgblk.h"
 #include "hal/mmio.h"
@@ -12,9 +17,29 @@
 #include "train/devinit_calc.h"
 #include "train/train.h"
 
+/**
+ * Index of a dbyte CSR (pstate bank, dbyte, lane, offset; ``0xf`` = broadcast).
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     d: Dbyte.
+ *     l: Lane.
+ *     xx: Offset.
+ */
 #define DB_CSR(pb, d, l, xx) \
 	(0x10000u | (pb) | ((uint32_t)(d) << 12) | ((uint32_t)(l) << 8) | (xx))
 
+/**
+ * DRAM DCA placeholder: send the message-block ``MR30`` to the channel-A ranks
+ * and copy it to ``TrainedDRAMDCA_*`` (channel B: copy only), then pulse the
+ * channel commit.
+ *
+ * Args:
+ *     c: Training context.
+ *
+ * Returns:
+ *     ``TRAIN_FAIL`` if an MRW one-shot does not complete, else ``TRAIN_OK``.
+ */
 enum train_status stage_dram_dca(struct train_ctx *c)
 {
 	static const uint16_t dca_off[4] = {
@@ -51,6 +76,16 @@ enum train_status stage_dram_dca(struct train_ctx *c)
 	return TRAIN_OK;
 }
 
+/**
+ * PHY RdDCA placeholder: give every zero read duty-cycle CSR
+ * ``0x01<d>0<0x62+r>``/``0x01<d>0<0x64+r>`` the resting value ``0x0366``.
+ *
+ * Args:
+ *     c: Training context.
+ *
+ * Returns:
+ *     ``TRAIN_OK``.
+ */
 enum train_status stage_phy_rddca(struct train_ctx *c)
 {
 	uint32_t pb = (c->pstate & 0x80u) ? 0u : (((uint32_t)c->pstate & 1u) << 20);
@@ -70,12 +105,31 @@ enum train_status stage_phy_rddca(struct train_ctx *c)
 	return TRAIN_OK;
 }
 
+/**
+ * PHY WrDCA placeholder: does nothing.
+ *
+ * Args:
+ *     c: Training context (unused).
+ *
+ * Returns:
+ *     ``TRAIN_OK``.
+ */
 enum train_status stage_phy_wrdca(struct train_ctx *c)
 {
 	(void)c;
 	return TRAIN_OK;
 }
 
+/**
+ * DRAM DFE placeholder: copy ``MR24`` of each present rank to
+ * ``TrainedDRAMDFE_*``.
+ *
+ * Args:
+ *     c: Training context.
+ *
+ * Returns:
+ *     ``TRAIN_OK``.
+ */
 enum train_status stage_dram_dfe(struct train_ctx *c)
 {
 	static const uint16_t dfe_off[4] = {

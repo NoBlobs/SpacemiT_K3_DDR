@@ -1,6 +1,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* Copyright (C) 2026 Thalles Campagnani */
-/* WrLvl per docsClean/appendix-wrlvl-rdc.md (5abb35f). */
+/**
+ * WrLvl (``SequenceCtrl[1]``): WCK2CK leveling, per
+ * ``docsClean/appendix-wrlvl-rdc`` (``5abb35f``).
+ *
+ * Each present channel and rank (a "unit") is leveled on its own, with the
+ * other channel masked: save 15 CSRs, sync burst, DQ-feedback routing,
+ * ``MR18 | 0x80``, the 19-entry table, Part A (``MR18 | 0xc8``, hardware
+ * fine tracking of ``0x01<d>0aa``), Part B (coarse search for the falling
+ * edge of ``b7``), commit to ``0x01<d>0<0x2a+rank>``, then the epilogue
+ * (routing off, ``MR18`` back, ``CAS(WS_OFF)``, broadcast restore). Several
+ * arrays keep diagnostic samples that are streamed after all units, so the
+ * mailbox does not disturb the timing (experiments 044, 050, 051).
+ */
+/**/
 #include <stdint.h>
 #include "common/log.h"
 #include "common/msgblk.h"
@@ -10,24 +23,49 @@
 #include "train/devinit_calc.h"
 #include "train/train.h"
 
+/**
+ * Index of a dbyte CSR (pstate bank, dbyte, lane, offset; ``0xf`` = broadcast).
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     d: Dbyte.
+ *     l: Lane.
+ *     xx: Offset.
+ */
 #define DB_CSR(pb, d, l, xx) \
 	(0x10000u | (pb) | ((uint32_t)(d) << 12) | ((uint32_t)(l) << 8) | (xx))
 
-/* the 15 saved CSRs (docsClean 2137261; 0x02003f twice; + ps where banked) */
+/** The 15 CSRs saved and restored by every unit (``docsClean`` ``2137261``; ``0x02003f`` twice). */
 static const uint32_t wl_saved[15] = {
 	0x10097u, 0x10093u, 0x10005u, 0x1008bu, 0x10095u, 0x20074u, 0x20057u,
 	0x2002au, 0x2003fu, 0x2003fu, 0x20041u, 0x20037u, 0x2003du, 0x2003eu,
 	0x70011u,
 };
-/* entries that take the pstate offset */
+/** Entries of :c:data:`wl_saved` that take the pstate offset. */
 #define WL_BANKED	((1u << 2) | (1u << 8) | (1u << 9) | (1u << 10) | (1u << 11) | \
 			 (1u << 12) | (1u << 13))
 
+/**
+ * CSR index of a saved entry, with the pstate offset where banked.
+ *
+ * Args:
+ *     i: Entry of :c:data:`wl_saved`.
+ *     ps: Pstate offset.
+ *
+ * Returns:
+ *     The CSR index.
+ */
 static uint32_t wl_idx(unsigned int i, uint8_t ps)
 {
 	return wl_saved[i] + ((WL_BANKED >> i) & 1u ? ps : 0u);
 }
 
+/**
+ * The 5-write sticky clear of ``0x01f0bb`` (``0 -> 0x1ff -> 0x3ff -> 0x1ff -> 0``).
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ */
 static void wl_sticky_clear_init(uint32_t pb)
 {
 	static const uint16_t seq[5] = { 0x0000, 0x01ff, 0x03ff, 0x01ff, 0x0000 };
@@ -37,6 +75,9 @@ static void wl_sticky_clear_init(uint32_t pb)
 		csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), seq[i]);
 }
 
+/**
+ * Commit triad for the delay CSRs: ``0x20028 = 1``, ``0x2f0a5 = 1``, ``0x2f077 = 0``.
+ */
 static void wl_commit_triad(void)
 {
 	csr_wr(0x20028u, 1);
@@ -44,15 +85,30 @@ static void wl_commit_triad(void)
 	csr_wr(0x2f077u, 0);
 }
 
+/**
+ * Pulse a CSR ``1 -> 0``.
+ *
+ * Args:
+ *     idx: CSR index.
+ */
 static void wl_pulse(uint32_t idx)
 {
 	csr_wr(idx, 1);
 	csr_wr(idx, 0);
 }
 
-/* Experiment 044: defer mailbox output until all units have finished. */
+/** Experiment 044: CSR samples per phase and unit, streamed after all units. */
 static uint16_t snapshots[3][4][9];
 
+/**
+ * Record routing and clock CSRs of a unit at a phase (experiment 044).
+ *
+ * Args:
+ *     phase: 0 before the opening sync, 1 before Part A, 2 before Part B.
+ *     cs: Chip-select mask (1 or 2).
+ *     ch: Channel.
+ *     ps: Pstate offset.
+ */
 static void wl_sample(unsigned int phase, unsigned int cs, unsigned int ch, uint8_t ps)
 {
 	uint16_t *v = snapshots[phase][2 * ch + cs - 1];
@@ -68,9 +124,16 @@ static void wl_sample(unsigned int phase, unsigned int cs, unsigned int ch, uint
 	v[8] = csr_rd(0x70065u);
 }
 
-/* Experiment 050: lane 0, first Part B shot, before sticky clear. */
+/** Experiment 050: lane-0 comparator CSRs around the first Part B one-shot, before the sticky clear. */
 static uint16_t cmp_state[2][4][9];
 
+/**
+ * Record the lane-0 comparator CSRs of every dbyte (experiment 050).
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     phase: 0 before the first Part B one-shot, 1 after it.
+ */
 static void wl_cmp_sample(uint32_t pb, unsigned int phase)
 {
 	static const uint8_t offsets[] = { 0xb5, 0xb9, 0xba, 0xbe, 0xbf,
@@ -81,6 +144,20 @@ static void wl_cmp_sample(uint32_t pb, unsigned int phase)
 			cmp_state[phase][d][j] = csr_rd(DB_CSR(pb, d, 0, offsets[j]));
 }
 
+/**
+ * Load and run the 12-slot sync burst.
+ *
+ * Args:
+ *     opening_ch: Channel to sample before the run (:c:func:`wl_sample`
+ *         phase 0), or -1 for none.
+ *     ps: Pstate offset.
+ *     shift: From :c:func:`delay_shift`.
+ *     cs: Chip-select mask (1 or 2).
+ *     polls: Receives the number of done polls.
+ *
+ * Returns:
+ *     0, or -1 on a write mismatch or timeout.
+ */
 static int wl_sync(int opening_ch, uint8_t ps, uint8_t shift, unsigned int cs, uint32_t *polls)
 {
 	uint16_t sb[ACSM_WRLVL_SYNC_SLOTS][4];
@@ -93,6 +170,20 @@ static int wl_sync(int opening_ch, uint8_t ps, uint8_t shift, unsigned int cs, u
 	return acsm_run_oneshot(ps, 0, ACSM_WRLVL_SYNC_SLOTS - 1u, 0, shift, polls);
 }
 
+/**
+ * Send one WrLvl ``MR18`` MRW (NOP, MRW pair, inter-MRW NOP).
+ *
+ * Args:
+ *     ps: Pstate offset.
+ *     shift: From :c:func:`delay_shift`.
+ *     cs: Chip-select mask.
+ *     op: ``MR18`` value.
+ *     closing: Non-zero for the closing MRW (phase marker).
+ *     polls: Receives the number of done polls.
+ *
+ * Returns:
+ *     0, or -1 on a write mismatch or timeout.
+ */
 static int wl_mr18(uint8_t ps, uint8_t shift, unsigned int cs, uint8_t op,
 		   int closing, uint32_t *polls)
 {
@@ -106,6 +197,16 @@ static int wl_mr18(uint8_t ps, uint8_t shift, unsigned int cs, uint8_t op,
 	return acsm_run_oneshot(ps, 0, 5, 0, shift, polls);
 }
 
+/**
+ * Run WrLvl on every present channel and rank.
+ *
+ * Args:
+ *     c: Training context.
+ *
+ * Returns:
+ *     ``TRAIN_FAIL`` on an ACSM error, ``TRAIN_PARTIAL`` when a dbyte did not
+ *     lock in Part B, else ``TRAIN_OK``.
+ */
 enum train_status stage_wrlvl(struct train_ctx *c)
 {
 	enum train_status status = TRAIN_OK;

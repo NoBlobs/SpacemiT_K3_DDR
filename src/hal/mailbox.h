@@ -1,13 +1,20 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Copyright (C) 2026 Thalles Campagnani */
+/**
+ * PMU to host mailbox (``docsClean/08``): major messages, 32-bit words and
+ * streaming messages, and the two terminal paths.
+ */
+/**/
 #ifndef HAL_MAILBOX_H
 #define HAL_MAILBOX_H
 
 #include <stdint.h>
 
-/* Major codes with a host-side meaning (docsClean/08) */
+/** Major message: training (or quickboot) complete. */
 #define MBOX_MAJOR_DONE		0x07
+/** Major message: a streaming message follows. */
 #define MBOX_MAJOR_STREAM	0x08
+/** Major message: fatal error, the PMU halts. */
 #define MBOX_MAJOR_FATAL	0xff
 
 void mbox_major(uint16_t code);

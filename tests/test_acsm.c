@@ -27,6 +27,11 @@ static void check_wrlvl(unsigned int rank)
 	lpca_mr12(1u << rank, 0x27, mr);
 	for (i = 0; i < 32; i++)
 		CHECK(mr[i] == expected[i]);
+	acsm_mr3_preamble(1u << rank, mr);
+	CHECK(mr[0] == (rank ? 0x9c38 : 0x5c38));
+	CHECK(mr[4] == (rank ? 0xa040 : 0x6040));
+	CHECK(mr[3] == rank << 4 && mr[7] == rank << 4);
+	CHECK(!(mr[1] | mr[2] | mr[5] | mr[6]));
 	acsm_slow_mrw(3, 16, 0xc5, mr);
 	CHECK(mr[0] == 0xec58 && mr[4] == 0x0810);
 	CHECK(mr[8] == 0xe448 && mr[12] == 0x22c5);

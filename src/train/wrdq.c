@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* Copyright (C) 2026 Thalles Campagnani */
-/*
- * WrDq (SequenceCtrl[4]) — Write DQ delay & DRAM VREF (MR14/MR15) training,
- * plus non-sweeping fallback (WrLvl + 0x20) when SequenceCtrl[4] == 0.
+/**
+ * WrDq (``SequenceCtrl[4]``): write DQ delay and DRAM VREF (``MR14``/``MR15``)
+ * training, and the non-sweeping fallback (WrLvl + ``0x20``) used when
+ * ``SequenceCtrl[4] == 0``.
+ *
+ * Not yet revised against the current ``docsClean/07`` contract (compare
+ * result, ``MR46``/``0x01f001`` handling, pattern MRs): see the WrDq phase of
+ * ``plan.md``.
  */
+/**/
 #include <stdint.h>
 #include "common/log.h"
 #include "common/msgblk.h"
@@ -14,12 +20,33 @@
 #include "train/eye.h"
 #include "train/train.h"
 
+/** Lanes per dbyte, DBI lane 8 included. */
 #define NLANES	9u
+/**
+ * Index of a dbyte CSR (pstate bank, dbyte, lane, offset; ``0xf`` = broadcast).
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     d: Dbyte.
+ *     l: Lane.
+ *     xx: Offset.
+ */
 #define DB_CSR(pb, d, l, xx) \
 	(0x10000u | (pb) | ((uint32_t)(d) << 12) | ((uint32_t)(l) << 8) | (xx))
 
+/**
+ * 2D contours of the dbyte being swept, one per lane (in ``.bss``: too large for the stack).
+ */
 static struct eye_contour wrdq_eye[NLANES];
 
+/**
+ * WrDq fallback when ``SequenceCtrl[4]`` is clear: set the write delays
+ * ``0x01<d>0<0x28+r>`` and ``0x01<d><l><0x26+r>`` to the WrLvl result
+ * ``0x01<d>0<0x2a+r>`` plus ``0x20``, without sweeping.
+ *
+ * Args:
+ *     c: Training context.
+ */
 void wrdq_fallback(struct train_ctx *c)
 {
 	uint32_t pb = (c->pstate & 0x80u) ? 0u : (((uint32_t)c->pstate & 1u) << 20);
@@ -39,6 +66,15 @@ void wrdq_fallback(struct train_ctx *c)
 	}
 }
 
+/**
+ * Keep the smallest write margins of a rank in the message block
+ * (``TxDqDly_Margin_*``, ``DeviceVref_Margin_*``; 0 means not yet set).
+ *
+ * Args:
+ *     r: Rank index ``2 * channel + rank``.
+ *     mh: Delay margin.
+ *     mv: Voltage margin.
+ */
 static void wrdq_set_margin(unsigned int r, uint8_t mh, uint8_t mv)
 {
 	static const uint16_t tx_off[4] = {
@@ -57,6 +93,20 @@ static void wrdq_set_margin(unsigned int r, uint8_t mh, uint8_t mv)
 		mb_wr8(dv_off[r], mv);
 }
 
+/**
+ * Run WrDq: arm the comparator and the ``Pattern = 0`` generator, then per
+ * rank a 1D sweep of ``0x01<d>f<0x26+r>`` (0-211, step 2) and, unless
+ * ``Disable2D``, a 2D sweep of the DRAM VREF (``MR14``/``MR15``, 64 steps) by
+ * 64 delays around the 1D centre; commit the per-lane delays, the DRAM VREF,
+ * ``TrainedVREFDQ*`` and the margins.
+ *
+ * Args:
+ *     c: Training context.
+ *
+ * Returns:
+ *     ``TRAIN_FAIL`` on an ACSM error or when a lane has no 2D eye (and
+ *     ``CsTestFail`` is updated), else ``TRAIN_OK``.
+ */
 enum train_status stage_wrdq(struct train_ctx *c)
 {
 	static const uint8_t pat_ma[4] = { 33, 34, 31, 32 };

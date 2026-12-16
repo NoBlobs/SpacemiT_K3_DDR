@@ -141,3 +141,4 @@ firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in
 | 122 | [rdc-an13](122-rdc-an13/readme.md) | done | r177 All 768 pairs matched r168 after AN13. |
 | 123 | [rdc-b9](123-rdc-b9/readme.md) | done | r179 Verified b9=1 on four dbytes. All 768 pairs matched r177. |
 | 124 | [rdc-b9-grid](124-rdc-b9-grid/readme.md) | done | r180 No passing point with b9=1 and PG enable last. |
+| 125 | [cold-an16](125-cold-an16/readme.md) | done | r183 All 24 cold launches completed. Pattern 4 minima matched r180. |

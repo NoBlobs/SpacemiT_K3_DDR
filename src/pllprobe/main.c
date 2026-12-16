@@ -1,20 +1,25 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 /* Copyright (C) 2026 Thalles Campagnani */
-/*
+/**
  * PHY PLL bring-up probe (experiment 005).
  *
- * Hypothesis (experiments 003/004 + register names from public DDR4-PHY code,
- * refuted by this experiment): the PHY PLL is powered down at PMU start
- * (0x200c3 PllPwrDn = 1) and unprogrammed, so the clock-period counters of
+ * Hypothesis, from experiments 003/004 and register names of public DDR4-PHY
+ * code, refuted by this experiment: the PHY PLL is powered down at PMU start
+ * (``0x200c3`` PllPwrDn = 1) and unprogrammed, so the clock-period counters of
  * DevInit cannot count. Stages:
- *   0  read state
- *   1  program PllCtrl2 0x200c5 = 0x19, PllCtrl1 0x200c7 = 0x21,
- *      PllTestMode 0x200ca = 0x24, PllCtrl4 0x200cc = 0x17f (public values)
- *   2  PllPwrDn 0x200c3 = 0, watch the registers for 2 ms
- *   3  period measurement of docsClean/07 (clear 0x20011[6:5], 0x200e3 = 1)
- * After each stage the register set below is streamed (LOG_ID_PLLPROBE),
- * with the RTC time. Every change seen while watching is streamed too.
+ *
+ * 0. read the state;
+ * 1. program PllCtrl2 ``0x200c5 = 0x19``, PllCtrl1 ``0x200c7 = 0x21``,
+ *    PllTestMode ``0x200ca = 0x24``, PllCtrl4 ``0x200cc = 0x17f`` (public
+ *    values);
+ * 2. PllPwrDn ``0x200c3 = 0``, watch the registers for 2 ms;
+ * 3. the period measurement of ``docsClean/07`` (clear ``0x20011[6:5]``,
+ *    ``0x200e3 = 1``).
+ *
+ * After each stage the register set is streamed (``LOG_ID_PLLPROBE``) with the
+ * RTC time; every change seen while watching is streamed too.
  */
+/**/
 #include <stdint.h>
 #include "common/log.h"
 #include "hal/bcrumb.h"
@@ -22,17 +27,31 @@
 #include "hal/mmio.h"
 #include "hal/timer.h"
 
-#define FW_ID_PLLPROBE	0x504c4c50u	/* "PLLP" */
+/** Firmware id ``"PLLP"``. */
+#define FW_ID_PLLPROBE	0x504c4c50u
+/** Major progress code: PLL probe started. */
 #define MAJOR_PLLPROBE	0x2a
 
+/** The PLL and period-counter CSRs that are streamed. */
 static const uint32_t regs[] = {
 	0x200c3, 0x200c5, 0x200c6, 0x200c7, 0x200c9, 0x200ca, 0x200cc,
 	0x200cd, 0x200cf, 0x300bf, 0x100e0, 0x20047, 0x200e3, 0x20011,
 };
+/** Number of CSRs in :c:data:`regs`. */
 #define NREGS (sizeof(regs) / sizeof(regs[0]))
 
+/** RTC time at start; stream times are relative to it. */
 static uint64_t t0;
 
+/**
+ * Read the CSR set and stream it with a tag and the time in µs since start.
+ *
+ * The time is 32-bit and wraps after about 10.7 s.
+ *
+ * Args:
+ *     tag: Stage tag (``| 0x10`` for a change, ``| 0x20`` at the end of a watch).
+ *     v: Receives the values read.
+ */
 static void snapshot(uint32_t tag, uint16_t *v)
 {
 	uint32_t w[2 + (NREGS + 1) / 2];
@@ -50,7 +69,13 @@ static void snapshot(uint32_t tag, uint16_t *v)
 	mbox_stream(LOG_ID_PLLPROBE, w, (uint16_t)(2 + (NREGS + 1) / 2));
 }
 
-/* Poll the set for 'us' microseconds; stream when anything changes (max 12). */
+/**
+ * Poll the CSR set and stream it whenever a value changes (at most 12 times).
+ *
+ * Args:
+ *     tag: Stage tag.
+ *     us: Watch time in microseconds.
+ */
 static void watch(uint32_t tag, uint32_t us)
 {
 	uint16_t prev[NREGS], cur[NREGS];
@@ -74,6 +99,7 @@ static void watch(uint32_t tag, uint32_t us)
 	snapshot(tag | 0x20, prev);
 }
 
+/** Run the four stages, restore ``0x20011`` and end with :c:func:`fw_done`. */
 int main(void)
 {
 	uint32_t boot[3] = { FW_ID_PLLPROBE, 0x00010000u, NREGS };
