@@ -233,7 +233,7 @@ static void rddqs_arm(uint32_t pb, uint8_t ps, uint8_t ratio,
 			csr_wr(0x7f000u | off, 0xffffu);
 		csr_wr(0x7f065u, 0);
 		csr_wr(0x7f011u, 0x0016u);
-		csr_wr(0x7f060u, ratio == 4 ? 0x0088u : 0x0008u);
+		csr_wr(0x7f060u, ratio == 4 ? 0x008cu : 0x0008u);
 	}
 	csr_wr(0x20028u, 1);
 	csr_wr(0x2f0a5u, 1);
@@ -887,6 +887,8 @@ enum train_status stage_rddqs(struct train_ctx *c)
 
 	/* 2D passes (even 0x4e then odd 0x4f) */
 	if (!MB_GET(Disable2D)) {
+		if (c->freq == 6400 && ratio == 4)
+			rep = 0x0f;
 		rddqs_arm(pb, ps, ratio, c->cs_a, c->cs_b, 0);
 		for (r = 0; r < 2; r++) {
 			unsigned int active = train_dbytes(c, r);
@@ -901,7 +903,7 @@ enum train_status stage_rddqs(struct train_ctx *c)
 
 				if (pass == 0) {
 					csr_wr(0x7f011u, 0x0016u);
-					csr_wr(0x7f060u, ratio == 4 ? 0x0088u : 0x0008u);
+					csr_wr(0x7f060u, ratio == 4 ? 0x008cu : 0x0008u);
 				} else {
 					csr_wr(0x7f011u, 0x0010u);
 					csr_wr(0x7f060u, ratio == 4 ? 0x008cu : 0x000cu);
@@ -932,7 +934,7 @@ enum train_status stage_rddqs(struct train_ctx *c)
 							eye_row_clear(&erow[l]);
 
 						for (x = 0; x < EYE_MAX_DELAY; x++) {
-							if (acsm_run_oneshot(ps, 200, 219, rep,
+							if (acsm_run_oneshot(ps, ACSM_BURST_ENTRY, ACSM_P0_STOP, rep,
 									     shift, &polls))
 								return TRAIN_FAIL;
 							if (x + 1 < EYE_MAX_DELAY)

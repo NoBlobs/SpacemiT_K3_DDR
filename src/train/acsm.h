@@ -22,6 +22,12 @@
 #define ACSM_SRAM_ARC		0x90082000u
 /** First slot of the data-eye training bursts. */
 #define ACSM_BURST_ENTRY	200u
+/** AN18 Pattern 0 length including both zero terminator slots. */
+#define ACSM_P0_SLOTS		22u
+/** Inclusive stop of the Pattern 0 eye sweep. */
+#define ACSM_P0_STOP		(ACSM_BURST_ENTRY + ACSM_P0_SLOTS - 1u)
+/** AN19 MxRdLat command calls expand to slots 0 through 19. */
+#define ACSM_MRL_SLOTS		20u
 /**
  * Most done polls of a one-shot before :c:func:`acsm_run_oneshot` gives up.
  */
@@ -119,18 +125,18 @@ static inline void acsm_pack_zq_mpc_v1(uint16_t s[48])
 }
 
 /**
- * Encode the ``Pattern = 0`` write-then-read burst (20 slots, entries
- * 200-219): ``CAS(WS_WR)`` + ``WFF``, then ``CAS(WS_RD)`` + ``RFF``.
+ * Encode the ``Pattern = 0`` write-then-read burst (22 slots, entries
+ * 200-221): ``CAS(WS_WR)`` + ``WFF``, then ``CAS(WS_RD)`` + ``RFF``.
  *
  * Replace both rank fields on selected slots of the rank-1 capture.
  *
  * Args:
  *     cs: 1 = rank 0, 2 = rank 1, 3 = both.
- *     out: Receives the 20 slots.
+ *     out: Receives the 22 slots including zero padding at 220 and 221.
  */
-static inline void acsm_pack_burst_p0(unsigned int cs, uint16_t out[20][4])
+static inline void acsm_pack_burst_p0(unsigned int cs, uint16_t out[ACSM_P0_SLOTS][4])
 {
-	static const uint16_t base[20][4] = {
+	static const uint16_t base[ACSM_P0_SLOTS][4] = {
 		{ 0x0000, 0x0000, 0x0000, 0x0080 }, { 0x0000, 0x0000, 0x0000, 0x0000 },
 		{ 0x0000, 0x0000, 0x0000, 0x2b00 }, { 0x0000, 0x0000, 0x0000, 0x0400 },
 		{ 0x8000, 0x0000, 0x0000, 0x0410 }, { 0x801c, 0x00d0, 0x0000, 0x0010 },
@@ -144,7 +150,7 @@ static inline void acsm_pack_burst_p0(unsigned int cs, uint16_t out[20][4])
 	};
 	unsigned int e, k;
 
-	for (e = 0; e < 20; e++) {
+	for (e = 0; e < ACSM_P0_SLOTS; e++) {
 		for (k = 0; k < 4; k++) {
 			uint16_t v = base[e][k];
 
@@ -638,6 +644,7 @@ int acsm_unit_mrw(uint8_t ps, uint8_t shift, unsigned int unit,
 int acsm_mrw_burst(uint8_t ps, uint8_t shift, unsigned int cs,
 		   const uint8_t *ma, const uint8_t *op, unsigned int n,
 		   uint32_t *polls_out);
+unsigned int acsm_load_mrl(uint8_t ps, unsigned int cs);
 unsigned int acsm_load_burst_p0(uint8_t ps, unsigned int cs);
 unsigned int acsm_load_burst_1d_rdc_ps(uint8_t ps, unsigned int cs);
 unsigned int acsm_load_slots(uint8_t ps, uint16_t start_slot, const uint16_t *w,

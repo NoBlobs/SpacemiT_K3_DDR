@@ -52,7 +52,7 @@ $(OUT)/test_rxen: test_rxen.c ../src/train/rxen.h ../src/train/train.h
 	$(HOSTCC) $(CFLAGS) $< -o $@
 
 $(OUT)/test_training: test_training.c ../src/train/acsm.c ../src/train/acsm.h \
-		../src/train/dca.c ../src/train/mxrdlat.c ../src/train/eye_stream.c \
+		../src/train/dca.c ../src/train/lpca.c ../src/train/mxrdlat.c ../src/train/eye_stream.c \
 		../src/train/wrdq.c ../src/train/rddqs.c ../src/train/eye.h ../src/train/train.h
 	@mkdir -p $(OUT)
 	$(HOSTCC) $(CFLAGS) $< -o $@

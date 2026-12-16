@@ -5,7 +5,7 @@
  * (VREF-CA) propagation (``docsClean/07``).
  *
  * At 6400 MT/s, ratio 4, outside quickboot, the mode registers are written
- * with the low-speed (slow-clock) MRW of answers AN12-AN16, one channel and
+ * with the low-speed (slow-clock) MRW of answers AN12-AN17, one channel and
  * rank at a time. The cold path (:c:func:`cold_ca_enabled`) also sends the
  * whole DRAM initialization table this way, in batches.
  */
@@ -232,7 +232,8 @@ static int cold_launch(uint8_t ps, uint8_t shift, enum batch batch, unsigned int
  * Run the cold CA batches: before LPCA (``post`` = 0) the flush, ``MR28``,
  * ZQ and setup batches; after it (``post`` = 1) the ``MR12``, table and FSP
  * switch batches. Per-unit batches run once per present channel and rank,
- * the others once for both.
+ * the others once for both. AN17 keeps both FSP launches at low speed
+ * and updates the read mode between them when MR1 or MR20 requires it.
  *
  * Args:
  *     c: Training context.
@@ -251,6 +252,10 @@ int cold_ca_batches(const struct train_ctx *c, uint8_t ps, uint8_t shift, int po
 	csr_wr(0x20041u + ps, 0);
 	for (unsigned int b = post ? CA12 : FLUSH; b <= (post ? SWITCH : SETUP) && !rc; b++) {
 		int both = b == FLUSH || b == ZQ || b == SWITCH;
+		uint8_t mr1 = MB_GET(MR1_A0), mr20 = MB_GET(MR20_A0);
+
+		if (b == SWITCH && !(mr1 & 8u) && !(mr20 & 15u))
+			continue;
 
 		for (unsigned int u = both ? 4 : 0; u < (both ? 5u : 4u) && !rc; u++) {
 			unsigned int ch = u & 1u;
@@ -262,8 +267,14 @@ int cold_ca_batches(const struct train_ctx *c, uint8_t ps, uint8_t shift, int po
 				  both ? 0 : ch ? 0xf : 0xf0, shift);
 			rc = cold_launch(ps, shift, b, u);
 			if (!rc && b == SWITCH) {
-				/* Provisional FSP settle from the quickboot path. */
-				timer_delay_us(4);
+				/* AN17: both waits include at least eight DFI clocks. */
+				uint8_t mult = clk_mult(c->freq, 4);
+
+				acsm_delay_dfi_clks(ps_or_clks(15000, 8, c->freq, 4, mult, 1), shift);
+				csr_wr(0x20015u + ps, (mr20 & 12u) | ((mr1 >> 3) & 1u));
+				csr_wr(0x1f00bu + ps, (mr20 & 3u) ? 0 : 2);
+				csr_wr(0x1f005u + ps, (mr20 & 3u) ? 0 : 1);
+				acsm_delay_dfi_clks(ps_or_clks(200000, 8, c->freq, 4, mult, 1), shift);
 				rc = cold_launch(ps, shift, POST_SWITCH, u);
 			}
 			if (!rc && b == SETUP)

@@ -93,7 +93,7 @@ static void check_wrlvl(unsigned int rank)
 
 int main(void)
 {
-	uint16_t s[8], zq[48], p0[20][4], rdc[10][4];
+	uint16_t s[8], zq[48], p0[ACSM_P0_SLOTS][4], rdc[10][4];
 	uint16_t hw[8] = { 1, 0, 0, 0x28, 0, 3, 0, 0 };
 
 	/* 1. SRX broadcast */
@@ -214,7 +214,7 @@ int main(void)
 	for (unsigned int cs = 1; cs <= 3; cs++) {
 		acsm_pack_burst_p0(cs, p0);
 		acsm_pack_burst_1d_rdc(cs, rdc);
-		for (unsigned int i = 0; i < 20; i++) {
+		for (unsigned int i = 0; i < ACSM_P0_SLOTS; i++) {
 			unsigned int selected = (i >= 4 && i <= 6) || i == 8 ||
 						(i >= 12 && i <= 14) || i == 16;
 
@@ -226,6 +226,9 @@ int main(void)
 				CHECK((rdc[i][3] & 16u) == (selected && (cs & 2) ? 16u : 0));
 			}
 		}
+		CHECK(ACSM_P0_STOP == 221);
+		for (unsigned int k = 0; k < 4; k++)
+			CHECK(!p0[20][k] && !p0[21][k]);
 		CHECK(p0[6][3] >> 8 == 0x7f && rdc[5][3] >> 8 == 0x7f);
 	}
 

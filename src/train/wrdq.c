@@ -131,6 +131,9 @@ enum train_status stage_wrdq(struct train_ctx *c)
 	uint8_t fail_mask = 0;
 	uint16_t center1d[4][2][NLANES];
 
+	if (c->freq == 6400 && ratio == 4)
+		rep = 0x0f;
+
 	/* Arm comparator and Pattern 0 generator */
 	csr_wr(0x200f8u, 0);
 	csr_wr(0x200a2u, (uint16_t)((csr_rd(0x200a2u) & 0xfffcu) | 0x0002u));
@@ -159,7 +162,7 @@ enum train_status stage_wrdq(struct train_ctx *c)
 	csr_wr(0x7f0d6u, 0x0100u);
 	csr_wr(0x7f0d7u, 0x0100u);
 	csr_wr(0x7f011u, 0x0016u);
-	csr_wr(0x7f060u, ratio == 4 ? 0x0088u : 0x0008u);
+	csr_wr(0x7f060u, ratio == 4 ? 0x008cu : 0x0008u);
 	csr_wr(0x3f084u, 0);
 	csr_wr(DB_CSR(pb, 0xf, 0, 0x0a), 0);
 	csr_wr(0x2002au, 1);
@@ -186,7 +189,7 @@ enum train_status stage_wrdq(struct train_ctx *c)
 				eye_row_clear(&erow[l]);
 			for (x = 0; x < 106; x++) {
 				csr_wr(DB_CSR(pb, d, 0xf, 0x26u + r), (uint16_t)(x * 2u));
-				if (acsm_run_oneshot(ps, 200, 219, rep, shift, &polls))
+				if (acsm_run_oneshot(ps, ACSM_BURST_ENTRY, ACSM_P0_STOP, rep, shift, &polls))
 					return TRAIN_FAIL;
 				{
 					uint16_t err = acsm_fail_mask(pb, d, NMAIN);
@@ -244,7 +247,7 @@ enum train_status stage_wrdq(struct train_ctx *c)
 					for (x = 0; x < 64; x++) {
 						csr_wr(DB_CSR(pb, d, 0xf, 0x26u + r),
 						       (uint16_t)(base_x + x * 2u));
-						if (acsm_run_oneshot(ps, 200, 219, rep,
+						if (acsm_run_oneshot(ps, ACSM_BURST_ENTRY, ACSM_P0_STOP, rep,
 								     shift, &polls))
 							return TRAIN_FAIL;
 						{

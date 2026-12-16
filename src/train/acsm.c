@@ -229,7 +229,7 @@ int acsm_mrw_burst(uint8_t ps, uint8_t shift, unsigned int cs,
 }
 
 /**
- * Load the 20-slot ``Pattern = 0`` write-then-read burst at entry 200.
+ * Load the 22-slot ``Pattern = 0`` write-then-read burst at entry 200.
  *
  * Args:
  *     ps: Pstate offset.
@@ -240,15 +240,38 @@ int acsm_mrw_burst(uint8_t ps, uint8_t shift, unsigned int cs,
  */
 unsigned int acsm_load_burst_p0(uint8_t ps, unsigned int cs)
 {
-	uint16_t buf[20][4];
+	uint16_t buf[ACSM_P0_SLOTS][4];
 
 	acsm_pack_burst_p0(cs, buf);
-	return acsm_write_verified(ps, ACSM_BURST_ENTRY, &buf[0][0], 80);
+	return acsm_write_verified(ps, ACSM_BURST_ENTRY, &buf[0][0], 4u * ACSM_P0_SLOTS);
 }
 
 /**
- * Load the 10-slot 1D RDC burst at entry 200 through the gated, verified
- * write.
+ * Load the AN19 MxRdLat burst at slot zero. Skip the four Pattern 0
+ * lead slots, deselect the idle DES slots and append a zero DES pair.
+ *
+ * Args:
+ *     ps: Pstate offset.
+ *     cs: Rank selection (1 for rank 0, 2 for rank 1).
+ *
+ * Returns:
+ *     Number of halfwords that failed verification, zero on success.
+ */
+unsigned int acsm_load_mrl(uint8_t ps, unsigned int cs)
+{
+	uint16_t buf[4 + ACSM_MRL_SLOTS][4] = { 0 };
+
+	acsm_pack_burst_p0(cs, buf);
+	for (unsigned int i = 4; i <= 16; i += 4) {
+		buf[i][0] = 0;
+		buf[i][3] &= ~0x10u;
+	}
+	return acsm_write_verified(ps, 0, &buf[4][0], 4u * ACSM_MRL_SLOTS);
+}
+
+/**
+ * Load the 10-slot 1D diagnostic and clear slot 210 (appendix diagnostic).
+ * Keep the execution stop at 209. The 18-slot RDC loader is independent.
  *
  * Args:
  *     ps: Pstate offset.
@@ -259,10 +282,10 @@ unsigned int acsm_load_burst_p0(uint8_t ps, unsigned int cs)
  */
 unsigned int acsm_load_burst_1d_rdc_ps(uint8_t ps, unsigned int cs)
 {
-	uint16_t buf[10][4];
+	uint16_t buf[11][4] = { 0 };
 
 	acsm_pack_burst_1d_rdc(cs, buf);
-	return acsm_write_verified(ps, ACSM_BURST_ENTRY, &buf[0][0], 40);
+	return acsm_write_verified(ps, ACSM_BURST_ENTRY, &buf[0][0], 44);
 }
 
 /**

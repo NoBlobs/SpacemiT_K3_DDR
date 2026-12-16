@@ -2,12 +2,14 @@
 /* Exercise the firmware routines against a register file on the host. */
 #include <stdint.h>
 #include "check.h"
+#include "common/msgblk_fields.h"
 #define HAL_MMIO_H
 static uint16_t regs[0xd0000], sram[2048];
 static uint8_t mb[1024];
 static unsigned int starts, writes, pulses, streams;
 static uint16_t a, b, mask;
-static int emulate_rdc;
+static int emulate_rdc, emulate_mrl, emulate_fsp;
+static unsigned int mrl_count[2], threshold[2], switches;
 #define csr_rd(i) regs[i]
 #define rd8(addr) mb[(addr) - 0x80000000u]
 #define wr8(addr, val) (rd8(addr) = (val))
@@ -77,6 +79,33 @@ static void csr_wr(uint32_t i, uint16_t val)
 				}
 			}
 		}
+		if (emulate_fsp && regs[0x20023] == 11) {
+			CHECK(regs[0x20042] == 0x108 && regs[0x20044] == 6);
+			CHECK(regs[0x20015] == switches);
+			CHECK(regs[0x1f00b] == (switches ? 0 : 2));
+			CHECK(regs[0x1f005] == (switches ? 0 : 1));
+			switches++;
+		}
+		if (emulate_mrl) {
+			unsigned int rank = sram[4] >> 15;
+			unsigned int cand = regs[0x2f00d];
+
+			CHECK(regs[0x20022] == 0 && regs[0x20023] == 19);
+			CHECK(regs[0x20027] == ((mb[MB_MsgMisc] & 4) ? 0 : 15));
+			CHECK(sram[4] == (rank ? 0x801c : 0x401c));
+			CHECK(sram[7] == (rank ? 16 : 0));
+			CHECK(!sram[0] && sram[3] == 0x400 && sram[51] == 0x2e00);
+			for (unsigned int k = 60; k < 80; k++)
+				CHECK(!sram[k]);
+			if (rank)
+				CHECK(!mrl_count[0]);
+			if (!rank && !mrl_count[0] && mrl_count[1])
+				CHECK(cand == threshold[1]);
+			mrl_count[rank]++;
+			/* Rank 1 exists only on B. Ignore stale errors on A. */
+			regs[0x100bd] = rank ? 1 : 0;
+			regs[0x130bd] = cand < threshold[rank] ? 0x100 : 0;
+		}
 		starts++;
 		a = regs[0x20072];
 		b = regs[0x20073];
@@ -86,6 +115,8 @@ static void csr_wr(uint32_t i, uint16_t val)
 
 #include "train/acsm.c"
 #include "train/dca.c"
+#include "train/lpca.c"
+#undef DB_CSR
 #include "train/mxrdlat.c"
 #include "train/eye_stream.c"
 #include "train/wrdq.c"
@@ -183,10 +214,44 @@ int main(void)
 	eye_stream_contour(0, 0, 0, 0, &contour, 0, &pick);
 	CHECK(streams == 4);
 	mb[MB_Disable2D] = 1;
+	c.freq = 6400;
+	mb[MB_DfiFreqRatio] = 4;
+	sram[884] = 0xffff;
 	CHECK(stage_wrdq(&c) == TRAIN_FAIL);
+	CHECK(!sram[884] && regs[0x20023] == 221 && regs[0x7f060] == 0x8c);
+	sram[840] = 0xffff;
+	CHECK(!acsm_load_burst_1d_rdc_ps(0, 1) && !sram[840]);
 	CHECK(mb[MB_CsTestFail] == 1 && regs[0x2006e] == 1);
 	CHECK(regs[0x1f001] == 0 && regs[0x1f0b9] == 0xff);
 	CHECK(sram[8] == acsm_mrw1(1, 46) && sram[12] == acsm_mrw2(1, 0));
+
+	emulate_fsp = 1;
+	mb[MB_MR1_A0] = 0x58;
+	mb[MB_MR20_A0] = 2;
+	regs[0x1f00b] = 2;
+	regs[0x1f005] = 1;
+	CHECK(!cold_ca_batches(&c, 0, 1, 1));
+	CHECK(switches == 2 && !regs[0x20042] && !regs[0x20044]);
+	emulate_fsp = 0;
+
+	emulate_mrl = 1;
+	threshold[1] = 3;
+	threshold[0] = 5;
+	mb[MB_DFIMRLMargin] = 2;
+	CHECK(stage_mxrdlat(&c) == TRAIN_OK);
+	CHECK(mrl_count[1] == 4 && mrl_count[0] == 3);
+	CHECK(regs[0x2f00d] == 7 && regs[0x10000] == 7 && regs[0x13000] == 7);
+	CHECK(!regs[0x1f0b3] && !regs[0x1f0b4] && !regs[0x1f0b1]);
+	mb[MB_MsgMisc] = 4;
+	mb[MB_DFIMRLMargin] = 30;
+	mrl_count[0] = mrl_count[1] = 0;
+	CHECK(stage_mxrdlat(&c) == TRAIN_OK && regs[0x2f00d] == 31);
+	mrl_count[0] = mrl_count[1] = 0;
+	threshold[0] = 32;
+	CHECK(stage_mxrdlat(&c) == TRAIN_FAIL && mrl_count[0] == 29);
+	CHECK(!regs[0x1f0b1]);
+	emulate_mrl = 0;
+	mb[MB_MsgMisc] = 0;
 	/* Synthetic rising and falling windows on a single-rank channel.
 	 * Inactive dbytes have invalid calibration and must be ignored. */
 	c.cs_b = 0;
