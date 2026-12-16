@@ -48,9 +48,38 @@ static const struct {
 };
 
 /**
- * Fill the ``CDD_*`` rank-to-rank delay bytes of each dual-rank channel from
- * the difference of the rank 0 and rank 1 read and write delays of the
- * first dbyte of the channel, lane 0.
+ * Estimate the largest absolute rank-to-rank delay difference across
+ * both dbytes of one channel. K3 mode 0 has one linear receive gate per
+ * dbyte and one transmit delay per data lane.
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     ch: Channel index (0 for A, 1 for B).
+ *     reg: Rank 0 delay offset (``0x20`` for RxEn, ``0x26`` for WrDq).
+ *     lanes: Number of lanes per dbyte (1 for RxEn, 8 for WrDq).
+ *
+ * Returns:
+ *     Maximum absolute difference in delay steps, saturated to 255.
+ */
+static uint8_t cdd_delta(uint32_t pb, unsigned int ch, unsigned int reg, unsigned int lanes)
+{
+	unsigned int max = 0;
+
+	for (unsigned int d = 2 * ch; d < 2 * ch + 2; d++)
+		for (unsigned int l = 0; l < lanes; l++) {
+			uint32_t addr = pb | 0x10000u | (d << 12) | (l << 8) | reg;
+			unsigned int a = csr_rd(addr), b = csr_rd(addr + 1u);
+			unsigned int diff = a > b ? a - b : b - a;
+
+			if (diff > max)
+				max = diff;
+		}
+	return max > 255 ? 255 : max;
+}
+
+/**
+ * Write the same CDD estimate for both directions of each dual-rank
+ * channel, separately for read/read and write/write.
  *
  * Args:
  *     c: Training context.
@@ -58,30 +87,18 @@ static const struct {
 static void compute_cdd(const struct train_ctx *c)
 {
 	uint32_t pb = (c->pstate & 0x80u) ? 0u : (((uint32_t)c->pstate & 1u) << 20);
-	int16_t rx0 = (int16_t)csr_rd(0x10024u | pb);
-	int16_t rx1 = (int16_t)csr_rd(0x10025u | pb);
-	int16_t tx0 = (int16_t)csr_rd(0x10026u | pb);
-	int16_t tx1 = (int16_t)csr_rd(0x10027u | pb);
-	int8_t rr = (int8_t)((rx0 > rx1) ? (rx0 - rx1) : (rx1 - rx0));
-	int8_t ww = (int8_t)((tx0 > tx1) ? (tx0 - tx1) : (tx1 - tx0));
 
-	if ((c->cs_a & 3u) == 3u) {
-		mb_wr8(MB_CDD_ChA_RR_1_0, (uint8_t)rr);
-		mb_wr8(MB_CDD_ChA_RR_0_1, (uint8_t)rr);
-		mb_wr8(MB_CDD_ChA_WW_1_0, (uint8_t)ww);
-		mb_wr8(MB_CDD_ChA_WW_0_1, (uint8_t)ww);
-	}
-	if ((c->cs_b & 3u) == 3u) {
-		rx0 = (int16_t)csr_rd(0x12024u | pb);
-		rx1 = (int16_t)csr_rd(0x12025u | pb);
-		tx0 = (int16_t)csr_rd(0x12026u | pb);
-		tx1 = (int16_t)csr_rd(0x12027u | pb);
-		rr = (int8_t)((rx0 > rx1) ? (rx0 - rx1) : (rx1 - rx0));
-		ww = (int8_t)((tx0 > tx1) ? (tx0 - tx1) : (tx1 - tx0));
-		mb_wr8(MB_CDD_ChB_RR_1_0, (uint8_t)rr);
-		mb_wr8(MB_CDD_ChB_RR_0_1, (uint8_t)rr);
-		mb_wr8(MB_CDD_ChB_WW_1_0, (uint8_t)ww);
-		mb_wr8(MB_CDD_ChB_WW_0_1, (uint8_t)ww);
+	for (unsigned int ch = 0; ch < 2; ch++) {
+		uint8_t rr, ww;
+
+		if ((ch ? c->cs_b : c->cs_a) != 3)
+			continue;
+		rr = cdd_delta(pb, ch, 0x20, 1);
+		ww = cdd_delta(pb, ch, 0x26, 8);
+		mb_wr8(ch ? MB_CDD_ChB_RR_1_0 : MB_CDD_ChA_RR_1_0, rr);
+		mb_wr8(ch ? MB_CDD_ChB_RR_0_1 : MB_CDD_ChA_RR_0_1, rr);
+		mb_wr8(ch ? MB_CDD_ChB_WW_1_0 : MB_CDD_ChA_WW_1_0, ww);
+		mb_wr8(ch ? MB_CDD_ChB_WW_0_1 : MB_CDD_ChA_WW_0_1, ww);
 	}
 }
 

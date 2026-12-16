@@ -27,24 +27,6 @@ static inline int rxen_match(uint8_t *history, uint16_t errors)
 }
 
 /**
- * Dbytes that must lock for a rank: each populated channel contributes its
- * two dbytes (channel A: dbytes 0-1, channel B: dbytes 2-3).
- *
- * Args:
- *     c: Training context.
- *     rank: Rank, 0 or 1.
- *
- * Returns:
- *     Bit mask of the required dbytes.
- */
-static inline unsigned int rxen_required(const struct train_ctx *c, unsigned int rank)
-{
-	unsigned int cs = 1u << rank;
-
-	return ((c->cs_a & cs) ? 3u : 0u) | ((c->cs_b & cs) ? 12u : 0u);
-}
-
-/**
  * Stage status from the per-rank masks of locked dbytes.
  *
  * Args:
@@ -57,7 +39,7 @@ static inline unsigned int rxen_required(const struct train_ctx *c, unsigned int
 static inline enum train_status rxen_status(const struct train_ctx *c, const uint8_t done[2])
 {
 	for (unsigned int r = 0; r < 2; r++) {
-		unsigned int required = rxen_required(c, r);
+		unsigned int required = train_dbytes(c, r);
 
 		if ((done[r] & required) != required)
 			return TRAIN_PARTIAL;

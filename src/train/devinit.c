@@ -14,7 +14,7 @@
  * - phase 3: 3.1 QBPll read-back and the ``0x800004cc`` descriptors,
  *   3.2 ``0x2008b``/``0x20072``/``0x20073``, 3.3 ``0x20011`` and
  *   ``0x01<r>0a3``, 3.4 DQ block reset, 3.5 DRAM reset and PLL sequencing,
- *   3.6 per-rank DQ calibration (``0x01<r>0ad``, ``0x01<r>0af``),
+ *   3.6 per-dbyte DQ calibration (``0x01<r>0ad``, ``0x01<r>0af``),
  *   3.7 period latch and frequency buckets;
  * - phase 6: 6.1 ACSM dividers, one-shot NOP flush, block disable;
  *   6.2 MemResetL release, the one-shot MRW burst and the ZQ calibration MPC
@@ -36,6 +36,7 @@
 #include "common/phypara.h"
 #include "hal/mmio.h"
 #include "hal/timer.h"
+#include "train/acsm.h"
 #include "train/devinit_calc.h"
 #include "train/train.h"
 
@@ -86,11 +87,6 @@
 #define CSR_ACSM_MODE	0x20027u
 /** ACSM burst mode (``+ pstate``). */
 #define CSR_ACSM_BURST	0x20041u
-/** ARC address of the ACSM SRAM. */
-#define ACSM_SRAM_ARC	0x90082000u
-/** Most done polls of a one-shot. */
-#define ACSM_POLL_MAX	25000u
-
 /**
  * Group ``0x01`` CSR of block ``r`` (the ``0x01<r>`` nibble, a dbyte),
  * offset ``xx``.
@@ -117,8 +113,8 @@
  */
 #define BCAST_CSR(xx)		RANK_CSR(0xf, xx)
 
-/** Most blocks handled by the per-"rank" loops. */
-#define MAX_RANKS	4
+/** Maximum number of physical dbytes. */
+#define MAX_DBYTES	4
 /** Low half of the signature canary written in phase 0. */
 #define PHY_SIG_LO	0x6745u
 /** High half of the signature canary. */
@@ -143,14 +139,14 @@ struct devinit {
 	uint8_t mult;
 	/** Multiplier enable (``byte[0x80000a80]``). */
 	uint8_t mult_en;
-	/** Number of chip selects present (``word[0x8000040c]``), used as the block count. */
-	uint8_t nranks;
+	/** Two physical dbytes per populated K3 channel. */
+	uint8_t ndbytes;
 	/** PHY IP version code (``byte[0x80000403]``). */
 	uint8_t ver;
 	/** Non-zero to initialize the DRAM: ``Quickboot == 0`` and ``MsgMisc[7] == 0``. */
 	int dram_init;
 	/** ``0x01<r>0a3`` saved in step 3.3 (DMEM ``0x80000430 + 2r`` in the reference). */
-	uint16_t a3[MAX_RANKS];
+	uint16_t a3[MAX_DBYTES];
 	/** ``0x20011`` saved in step 3.3 (DMEM ``0x8000042a``). */
 	uint16_t cal_ctrl;
 	/** ``0x20037`` saved across an ACSM SRAM write. */
@@ -585,7 +581,7 @@ static void dq_rank_cal(struct devinit *d)
 		gate = 0x057u + d->ps;
 		gbit = 1;
 	} else {
-		gate = d->ver >= 2 ? 0x056u : 0x014u + d->ps;
+		gate = d->ver >= 2 ? 0x056u : (0x014u + d->ps);
 		gbit = 2;
 	}
 
@@ -599,7 +595,7 @@ static void dq_rank_cal(struct devinit *d)
 	csr_wr(BCAST_CSR(0x00f) + d->ps,
 	       (uint16_t)((csr_rd(RANK_CSR(0, 0x00f) + d->ps) & ~0x0005u) | 0x0004));
 
-	for (r = 0; r < d->nranks; r++) {
+	for (r = 0; r < d->ndbytes; r++) {
 		for (k = 0; k < 5; k++)
 			dd[k] = csr_rd(RANK_CSR(r, 0x0d0 + k));
 		pulse_0ac(r);
@@ -658,7 +654,7 @@ static enum train_status clock_period(struct devinit *d, uint16_t *tca)
 	csr_wr(CSR_BUCKET + d->ps, b.r20012);
 	csr_wr(CSR_BUCKET_A + d->ps, b.r20186);
 	csr_wr(CSR_BUCKET_B + d->ps, src);
-	for (r = 0; r < d->nranks; r++)
+	for (r = 0; r < d->ndbytes; r++)
 		csr_wr(RANK_CSR(r, 0x0d9), 0x009c);
 
 	log_words(0, LOG_ID_DEVINIT_CAL2, 12, old_e3, old_e5, pre_ca, pre_dq, hi_e3,
@@ -696,9 +692,9 @@ static enum train_status devinit_phase3(struct devinit *d, uint16_t *tca)
 	if (!MB_GET(Quickboot)) {
 		d->cal_ctrl = csr_rd(CSR_CAL_CTRL + d->ps);
 		csr_wr(CSR_CAL_CTRL + d->ps, d->cal_ctrl & 0xff9f);
-		for (i = 0; i < d->nranks; i++)
+		for (i = 0; i < d->ndbytes; i++)
 			d->a3[i] = csr_rd(RANK_CSR(i, 0x0a3));
-		for (i = 0; i < d->nranks; i++)
+		for (i = 0; i < d->ndbytes; i++)
 			csr_wr(RANK_CSR(i, 0x0a3), csr_rd(RANK_CSR(i, 0x0a3)) & 0x000c);
 	}
 	report_state(d, 0x33);
@@ -880,6 +876,71 @@ static int devinit_phase6_1(struct devinit *d)
 }
 
 /**
+ * Send the 18 initialization MRs for DevInit or quickboot.
+ * When rank masks or per-rank shadows differ, send a separate burst
+ * to each channel. Otherwise one burst serves both channels.
+ *
+ * Args:
+ *     d: DevInit state.
+ *     mr16: -1 for DevInit. For quickboot, send this value first and
+ *         again at the regular MR16 position.
+ *     tag: Log tag for each ACSM launch.
+ *
+ * Returns:
+ *     0 on success, -1 if a one-shot times out.
+ */
+static int mr_table(struct devinit *d, int mr16, uint32_t tag)
+{
+	static const uint8_t order[] = { 19, 18, 1, 2, 3, 10, 11, 17, 12, 14, 15, 16,
+					 20, 22, 24, 37, 40, 41 };
+	const struct train_ctx *c = d->c;
+	int split = c->cs_b && c->cs_b != c->cs_a;
+
+	for (unsigned int i = 0; i < sizeof(order) && c->cs_b && !split; i++) {
+		unsigned int ma = order[i], off = mr_offset(ma);
+
+		if (ma != 17 && ma != 12 && ma != 14 && ma != 15 && ma != 24)
+			continue;
+		for (unsigned int r = 0; r < 2; r++)
+			if ((c->cs_a & (1u << r)) && mb_rd8(off + r) != mb_rd8(off + 2 + r))
+				split = 1;
+	}
+
+	for (unsigned int ch = 0; ch < (split ? 2u : 1u); ch++) {
+		struct acsm_route saved;
+		unsigned int cs = ch ? c->cs_b : c->cs_a;
+		uint16_t cur;
+		int rc;
+
+		if (split)
+			acsm_select_channel(&saved, ch, cs, d->shift);
+		acsm_reset_ptr(d, &cur);
+		acsm_nop(&cur, 0);
+		if (mr16 >= 0)
+			acsm_mrw(&cur, 3, 16, mr16);
+		for (unsigned int i = 0; i < sizeof(order); i++) {
+			unsigned int ma = order[i], off = mr_offset(ma);
+
+			if (ma == 16 && mr16 >= 0)
+				acsm_mrw(&cur, 3, ma, mr16);
+			else if (ma == 17 || ma == 12 || ma == 14 || ma == 15 || ma == 24) {
+				for (unsigned int r = 0; r < 2; r++)
+					if (cs & (1u << r))
+						acsm_mrw(&cur, 1u << r, ma, mb_rd8(off + 2 * ch + r));
+			} else {
+				acsm_mrw(&cur, 3, ma, mb_rd8(off));
+			}
+		}
+		rc = acsm_oneshot(d, cur, tag);
+		if (split)
+			acsm_restore_channels(&saved, d->shift);
+		if (rc)
+			return rc;
+	}
+	return 0;
+}
+
+/**
  * Step 6.2: MemResetL release (``tINIT3``, ``tINIT4/5``), then either the
  * cold CA batches (``cold_ca_batches()`` of ``train/lpca.c``) or the LPDDR5
  * MRW burst of the 18 message-block MRs and the ZQ calibration MPC burst.
@@ -892,11 +953,8 @@ static int devinit_phase6_1(struct devinit *d)
  */
 static int devinit_phase6_2(struct devinit *d)
 {
-	static const uint8_t order[] = { 19, 18, 1, 2, 3, 10, 11, 17, 12, 14, 15, 16,
-					 20, 22, 24, 37, 40, 41 };
 	int fast = MB_GET(MsgMisc) & 0x02;	/* MsgMisc[1]: fast tINIT */
 	uint16_t cur;
-	unsigned int i, r;
 	int rc, zq;
 
 	if (!d->dram_init)
@@ -918,22 +976,9 @@ static int devinit_phase6_2(struct devinit *d)
 		return rc;
 	}
 	csr_wr(CSR_ACSM_BURST + d->ps, 1);
-	acsm_reset_ptr(d, &cur);
-	acsm_nop(&cur, 0);			/* 1-unit NOP */
-	for (i = 0; i < sizeof(order); i++) {
-		unsigned int ma = order[i];
-		uint32_t off = mr_offset(ma);
-		int per_rank = ma == 17 || ma == 12 || ma == 14 || ma == 15 || ma == 24;
-
-		if (!per_rank) {
-			acsm_mrw(&cur, 3, ma, mb_rd8(off));
-			continue;
-		}
-		for (r = 0; r < 2; r++)
-			if (d->c->cs_a & (1u << r))
-				acsm_mrw(&cur, 1u << r, ma, mb_rd8(off + r));
-	}
-	rc = acsm_oneshot(d, cur, 0x62);
+	rc = mr_table(d, -1, 0x62);
+	if (rc)
+		return rc;
 
 	/* ZQ calibration MPC burst (step 6.2.5) */
 	acsm_reset_ptr(d, &cur);
@@ -965,9 +1010,9 @@ static int devinit_phase6_2(struct devinit *d)
 
 /** State the post-training epilogue restores, saved at the end of DevInit. */
 static struct {
-	uint8_t pending, ps, nranks, cs_a, cs_b, ver;
+	uint8_t pending, ps, ndbytes, cs_a, cs_b, ver;
 	uint16_t cal_ctrl, r20009;
-	uint16_t a3[MAX_RANKS];
+	uint16_t a3[MAX_DBYTES];
 	uint16_t swz[4][8];	/* DQ bit swizzle 0x01<d>080..087 */
 } epi;
 
@@ -1011,8 +1056,8 @@ static void devinit_phase6_3(struct devinit *d)
 		epi.pending = 1;
 		epi.ps = d->ps;
 		epi.cal_ctrl = d->cal_ctrl;
-		epi.nranks = d->nranks;
-		for (r = 0; r < d->nranks; r++)
+		epi.ndbytes = d->ndbytes;
+		for (r = 0; r < d->ndbytes; r++)
 			epi.a3[r] = d->a3[r];
 		epi.cs_a = d->c->cs_a;
 		epi.cs_b = d->c->cs_b;
@@ -1045,7 +1090,7 @@ void devinit_epilogue(void)
 	csr_wr(0x20072, epi.cs_a);
 	csr_wr(0x20073, epi.cs_b);
 	csr_wr(CSR_CAL_CTRL + epi.ps, epi.cal_ctrl);
-	for (r = 0; r < epi.nranks; r++)
+	for (r = 0; r < epi.ndbytes; r++)
 		csr_wr(RANK_CSR(r, 0x0a3), epi.a3[r]);
 	if (epi.ver >= 8) {
 		csr_wr(0x90808, (uint16_t)((csr_rd(0x20314) << 8) | 1));
@@ -1065,48 +1110,6 @@ void devinit_epilogue(void)
  * Quickboot (Quickboot != 0): docsClean/11 "quickboot PMU internal execution
  * sequence" (066c550), hardware part only.
  */
-
-/**
- * Quickboot: the 18-entry MR table of the message block as one burst,
- * ``MR16`` first and with the value ``mr16``.
- *
- * Args:
- *     d: DevInit state.
- *     mr16: ``MR16`` value to send.
- *     tag: Log tag.
- *
- * Returns:
- *     0, or -1 when the one-shot does not complete.
- */
-static int qb_table_burst(struct devinit *d, unsigned int mr16, uint32_t tag)
-{
-	static const uint8_t order[] = { 19, 18, 1, 2, 3, 10, 11, 17, 12, 14, 15, 16,
-					 20, 22, 24, 37, 40, 41 };
-	uint16_t cur;
-	unsigned int i, r;
-
-	acsm_reset_ptr(d, &cur);
-	acsm_nop(&cur, 0);
-	acsm_mrw(&cur, 3, 16, mr16);
-	for (i = 0; i < sizeof(order); i++) {
-		unsigned int ma = order[i];
-		uint32_t off = mr_offset(ma);
-		int per_rank = ma == 17 || ma == 12 || ma == 14 || ma == 15 || ma == 24;
-
-		if (ma == 16) {
-			acsm_mrw(&cur, 3, ma, mr16);
-			continue;
-		}
-		if (!per_rank) {
-			acsm_mrw(&cur, 3, ma, mb_rd8(off));
-			continue;
-		}
-		for (r = 0; r < 2; r++)
-			if (d->c->cs_a & (1u << r))
-				acsm_mrw(&cur, 1u << r, ma, mb_rd8(off + r));
-	}
-	return acsm_oneshot(d, cur, tag);
-}
 
 /**
  * Quickboot MRWs: both frequency set points (``MR16 | 0x41``, the FSP-OP
@@ -1138,7 +1141,7 @@ static int qb_mrw(struct devinit *d)
 	 * not operating, MR16 | 0x45 switches FSP-OP, pass 1 with
 	 * (MR16 | 0x45) & 0xbc writes the other set.
 	 */
-	rc = qb_table_burst(d, mr16 | 0x41, 0x72);
+	rc = mr_table(d, mr16 | 0x41, 0x72);
 	acsm_reset_ptr(d, &cur);
 	acsm_nop(&cur, 0);
 	acsm_mrw(&cur, 3, 16, mr16 | 0x45);
@@ -1146,7 +1149,7 @@ static int qb_mrw(struct devinit *d)
 	if (acsm_oneshot(d, cur, 0x75))
 		rc = -1;
 	timer_delay_ticks(4 * RTC_TICKS_PER_US);	/* frequency-change settle */
-	if (qb_table_burst(d, (mr16 | 0x45) & 0xbc, 0x76))
+	if (mr_table(d, (mr16 | 0x45) & 0xbc, 0x76))
 		rc = -1;
 
 	/* ZQCAL MPC (as step 6.2.5, variant 1) */
@@ -1168,7 +1171,7 @@ static int qb_mrw(struct devinit *d)
 	acsm_reset_ptr(d, &cur);
 	acsm_nop(&cur, 0);
 	for (r = 0; r < 2; r++) {
-		if (!(d->c->cs_a & (1u << r)))
+		if (!((d->c->cs_a | d->c->cs_b) & (1u << r)))
 			continue;
 		acsm_mrw(&cur, 1u << r, 40, 0x40);
 		acsm_nop(&cur, acsm_nop_count(0x22, 8));
@@ -1488,16 +1491,12 @@ enum train_status stage_devinit(struct train_ctx *c)
 	d.ratio = MB_GET(DfiFreqRatio);
 	d.shift = 1;
 	d.dram_init = !MB_GET(Quickboot) && !(MB_GET(MsgMisc) & 0x80);
-	d.nranks = (uint8_t)((c->cs_a & 1) + ((c->cs_a >> 1) & 1) +
-			     (c->cs_b & 1) + ((c->cs_b >> 1) & 1));
-	if (!d.nranks)
-		return TRAIN_FAIL;
-	if (d.nranks > MAX_RANKS)
-		d.nranks = MAX_RANKS;
+	/* validate() requires channel A and permits an absent channel B. */
+	d.ndbytes = c->cs_b ? 4 : 2;
 
 	log_words(0, LOG_ID_DEVINIT_INPUT, 11, mb_rd8(0x000), MB_GET(MsgMisc), d.pstate,
 		  MB_GET(PllBypassEn), c->freq, d.ratio, MB_GET(Quickboot), c->cs_a, c->cs_b,
-		  csr_rd(CSR_UCCLK), d.nranks);
+		  csr_rd(CSR_UCCLK), d.ndbytes);
 	report_state(&d, 0x00);
 	if (MB_GET(Quickboot))
 		return quickboot_run(&d);

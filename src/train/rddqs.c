@@ -5,9 +5,8 @@
  * (``Pattern 0``) read DQS delay and receiver VREF eye training
  * (``docsClean/07``, ``appendix-wrlvl-rdc``).
  *
- * In the current tree the 1D pass is a diagnostic (``STOP_AFTER_RDC``,
- * :c:func:`cmp_probe`): it checks the comparator against constant RDC
- * patterns and stops the stage with ``TRAIN_FAIL``. The 2D pass sweeps the
+ * The normal 1D pass requires a bounded window on both edges. Optional
+ * comparator and gate diagnostics stop before 2D. The 2D pass sweeps the
  * outer VrefDAC (``0x01<d><l>4e``/``4f``) and the inner delay
  * (``0x01<d><l>10..13``) and picks the operating point on the eye contour.
  */
@@ -62,7 +61,7 @@ static void settle_vref(void)
 }
 
 /**
- * First linear delay of the RDC window of each dbyte (:c:func:`measure_bases`).
+ * First linear delay of the RDC window of each active dbyte (:c:func:`measure_bases`).
  */
 static int delay_base[4];
 
@@ -71,8 +70,10 @@ static int delay_base[4];
  * Lanes of the main sweep; lane 8 (DBI) needs the ``MR46 = 0x04`` pass, not run here.
  */
 #define NMAIN	8u
-/** 1 ends the stage after the 1D diagnostic (run r159). */
-#define STOP_AFTER_RDC 1 /* r159 diagnostic */
+/** Select 0 for training, 1 for the constant-pattern probe, 2 for the gate probe. */
+#ifndef RDC_DIAGNOSTIC
+#define RDC_DIAGNOSTIC 0
+#endif
 
 /**
  * The 5-write sticky clear of ``0x01f0bb``.
@@ -99,28 +100,6 @@ static void sticky_clear(uint32_t pb)
 {
 	csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0x03ffu);
 	csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0);
-}
-
-/**
- * Lanes of a dbyte that failed the last burst (``b7 != 0``).
- *
- * Args:
- *     pb: Pstate bank offset.
- *     d: Dbyte.
- *     nl: Number of lanes.
- *
- * Returns:
- *     Bit ``l`` set when lane ``l`` failed.
- */
-static uint16_t b7_fail_mask(uint32_t pb, unsigned int d, unsigned int nl)
-{
-	uint16_t m = 0;
-	unsigned int l;
-
-	for (l = 0; l < nl; l++)
-		if (csr_rd(DB_CSR(pb, d, l, 0xb7)))
-			m |= (uint16_t)(1u << l);
-	return m;
 }
 
 /**
@@ -405,19 +384,24 @@ static void log_rxen_boundary(uint32_t pb, unsigned int tag, unsigned int shot)
  * Args:
  *     pb: Pstate bank offset.
  *     rank: Rank, for the log tags.
- *     base: Receives the window start of each dbyte.
+ *     active: Dbyte mask for the selected rank.
+ *     base: Receives the window start of each active dbyte.
  *
  * Returns:
  *     0, or -1 when a calibration is invalid.
  */
-static int measure_bases(uint32_t pb, unsigned int rank, int *base)
+static int measure_bases(uint32_t pb, unsigned int rank, unsigned int active, int *base)
 {
 	unsigned int d, k;
 
 	for (d = 0; d < 4; d++) {
 		uint32_t ac = DB_CSR(0, d, 0, 0xac);
-		uint16_t v = csr_rd(ac), idx, dk, d5;
+		uint16_t v, idx, dk, d5;
 		uint16_t before[6], after[6];
+
+		if (!(active & (1u << d)))
+			continue;
+		v = csr_rd(ac);
 
 		for (k = 0; k < 6; k++)
 			before[k] = csr_rd(DB_CSR(k == 5 ? 0 : pb, d, 0, 0xd0u + k));
@@ -470,7 +454,7 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 	unsigned int d, l, x, k;
 	int rc = 0;
 
-	if (measure_bases(pb, rank, base))
+	if (measure_bases(pb, rank, 15u, base))
 		return -1;
 	log_words(0, LOG_ID_ASSERT, 11, 0x362u + rank, csr_rd(0x70011), csr_rd(0x70060),
 		  csr_rd(0x70061), csr_rd(0x70062), csr_rd(0x70063), csr_rd(0x70064),
@@ -594,8 +578,8 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 }
 
 /**
- * Scan one beat edge of all dbytes in parallel: VrefDAC at the board seed
- * (the diagnostic grid is relative to it), delay over the 128-point RDC
+ * Scan one beat edge of active dbytes in parallel with VrefDAC offsets
+ * 0, -8, 8 and 16 from the seed (clamped to 0..127), delay over the 128-point RDC
  * window, and keep the widest error-free window per lane (answer AN2: a
  * flat all-pass row cannot establish an eye).
  *
@@ -605,6 +589,7 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
  *     shift: From :c:func:`delay_shift`.
  *     rep: Burst repeat count.
  *     rank: Rank.
+ *     active: Mask of populated dbytes for this rank.
  *     pass: 0 rising (``4e``, ``0x10 + rank``), 1 falling (``4f``, ``0x12 + rank``).
  *
  * Returns:
@@ -612,18 +597,19 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
  *     error.
  */
 static int scan_edge(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
-		     unsigned int rank, unsigned int pass)
+		     unsigned int rank, unsigned int pass, unsigned int active)
 {
 	static struct eye_row rows[4][NMAIN];
 	static uint16_t seed[4][NMAIN], best_v[4][NMAIN], best_t[4][NMAIN];
 	static uint8_t width[4][NMAIN];
-	static uint16_t first[4][NMAIN], center[4][NMAIN];
-	static const int offsets[] = { 0 };
+	static uint16_t first[4][NMAIN], center[4][NMAIN], dac[4][NMAIN];
+	static const int offsets[] = { 0, -8, 8, 16 };
 	unsigned int vr = 0x4eu + pass, tr = 0x10u + rank + 2u * pass;
 	unsigned int d, l, x, v, failed = 0;
+	unsigned int first_db = active & 3u ? 0 : 2, end_db = active & 12u ? 4 : 2;
 	uint32_t polls;
 
-	for (d = 0; d < 4; d++)
+	for (d = first_db; d < end_db; d++)
 		for (l = 0; l < NMAIN; l++) {
 			seed[d][l] = csr_rd(DB_CSR(pb, d, l, vr));
 			best_v[d][l] = seed[d][l];
@@ -635,38 +621,37 @@ static int scan_edge(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 		unsigned int invalid = 0, bad_v = 0, bad_t = 0;
 		uint32_t tap_change = 0, vref_change = 0;
 
-		for (d = 0; d < 4; d++)
+		for (d = first_db; d < end_db; d++)
 			for (l = 0; l < NMAIN; l++) {
-				int dac = seed[d][l] + offsets[v];
+				int candidate = seed[d][l] + offsets[v];
 
-				if (dac < 0 || dac > 127)
-					return -1;
-				csr_wr(DB_CSR(pb, d, l, vr), dac);
+				dac[d][l] = candidate < 0 ? 0 : (candidate > 127 ? 127 : candidate);
+				csr_wr(DB_CSR(pb, d, l, vr), dac[d][l]);
 				eye_row_clear(&rows[d][l]);
 			}
 		settle_vref();
-		for (d = 0; d < 4; d++)
+		for (d = first_db; d < end_db; d++)
 			for (l = 0; l < NMAIN; l++)
-				bad_v += csr_rd(DB_CSR(pb, d, l, vr)) != seed[d][l] + offsets[v];
+				bad_v += csr_rd(DB_CSR(pb, d, l, vr)) != dac[d][l];
 		csr_wr(DB_CSR(pb, 0xf, 0, 1), 0);
-		for (d = 0; d < 4; d++)
+		for (d = first_db; d < end_db; d++)
 			csr_wr(DB_CSR(pb, d, 0xf, tr), rdc_pack_delay(delay_base[d]));
 		pulse_2f0a0(shift);
-		for (d = 0; d < 4; d++)
+		for (d = first_db; d < end_db; d++)
 			csr_wr(DB_CSR(pb, d, 0xf, 0xb5), edge_mask(pass));
 		sticky_clear(pb);
 		for (x = 0; x < EYE_MAX_DELAY; x++) {
-			for (d = 0; d < 4; d++)
+			for (d = first_db; d < end_db; d++)
 				for (l = 0; l < NMAIN; l++)
 					bad_t += csr_rd(DB_CSR(pb, d, l, tr)) !=
 						 rdc_pack_delay(delay_base[d] + x);
 			if (acsm_run_oneshot(ps, 200, 217, rep, shift, &polls))
 				return -1;
 			if (x + 1 < EYE_MAX_DELAY)
-				for (d = 0; d < 4; d++)
+				for (d = first_db; d < end_db; d++)
 					csr_wr(DB_CSR(pb, d, 0xf, tr),
 					       rdc_pack_delay(delay_base[d] + x + 1));
-			for (d = 0; d < 4; d++)
+			for (d = first_db; d < end_db; d++)
 				for (l = 0; l < NMAIN; l++) {
 					uint16_t err = csr_rd(DB_CSR(pb, d, l, 0xb7));
 					uint16_t ok = csr_rd(DB_CSR(pb, d, l, 0xb8));
@@ -697,7 +682,7 @@ static int scan_edge(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 		invalid += bad_v + bad_t;
 		log_words(0, LOG_ID_ASSERT, 7, 0x420u + rank * 2 + pass, v,
 			  invalid, min_err[0], min_err[1], min_err[2], min_err[3]);
-		for (d = 0; d < 4; d++)
+		for (d = first_db; d < end_db; d++)
 			for (l = 0; l < NMAIN; l++) {
 				struct eye_win w = eye_longest_run(&rows[d][l], EYE_MAX_DELAY);
 				int n = w.right - w.left + 1;
@@ -705,11 +690,11 @@ static int scan_edge(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 				if (!invalid && n >= 3 && n < EYE_MAX_DELAY && n > width[d][l]) {
 					width[d][l] = n;
 					best_t[d][l] = rdc_pack_delay(delay_base[d] + eye_win_center(w));
-					best_v[d][l] = seed[d][l] + offsets[v];
+					best_v[d][l] = dac[d][l];
 				}
 			}
 	}
-	for (d = 0; d < 4; d++) {
+	for (d = first_db; d < end_db; d++) {
 		unsigned int missing = 0;
 
 		for (l = 0; l < NMAIN; l++) {
@@ -773,7 +758,7 @@ static int gate_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 				rc = -1;
 		log_words(0, LOG_ID_ASSERT, 4, 0x430u + rank, step, delta, rc);
 		for (pass = 0; pass < 2 && !rc; pass++)
-			if (scan_edge(pb, ps, shift, rep, rank, pass) < 0)
+			if (scan_edge(pb, ps, shift, rep, rank, pass, 15u) < 0)
 				rc = -1;
 		for (d = 0; d < 4; d++)
 			for (l = 0; l < NLANES; l++)
@@ -792,8 +777,7 @@ static int gate_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 }
 
 /**
- * The 1D RdDQS pass. Currently the diagnostic: per rank, the RDC pattern
- * MRWs, the 18-slot RDC burst at entry 200, then :c:func:`cmp_probe`.
+ * Run the RDC pattern setup and both edge sweeps for each rank.
  *
  * Args:
  *     c: Training context.
@@ -803,37 +787,47 @@ static int gate_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
  *     rep: Burst repeat count.
  *
  * Returns:
- *     -1 (diagnostic only).
+ *     Zero on success, -1 on a missing window, failed launch or diagnostic run.
  */
 static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 		    uint8_t shift, uint16_t rep)
 {
-	const int diagnostic = 1; /* Set only for the constant-pattern control. */
+	const int diagnostic = RDC_DIAGNOSTIC;
 	unsigned int r;
 	uint32_t polls = 0;
 
 	for (r = 0; r < 2; r++) {
-		if (!(c->cs_a & (1u << r)) && !(c->cs_b & (1u << r)))
+		unsigned int active = train_dbytes(c, r);
+
+		if (!active)
 			continue;
 		/* AN2: no leading NOP, no MR46, one launch per rank. */
 		csr_wr(0x20022u + ps, 0);
 		csr_wr(0x20023u + ps, 0);
-		if (acsm_load_gen(ps, 0, 20, diagnostic ? acsm_rdc_ones_slot :
+		if (acsm_load_gen(ps, 0, 20, diagnostic == 1 ? acsm_rdc_ones_slot :
 				  acsm_rdc_mrw_slot, 1u << r) ||
 		    acsm_run_oneshot(ps, 0, 19, 0, shift, &polls))
 			return -1;
 		if (acsm_load_gen(ps, 200, 18, acsm_rdc_slot, 1u << r))
 			return -1;
-		if (diagnostic) {
+		if (diagnostic == 1) {
 			if (cmp_probe(pb, ps, shift, rep, 217, r))
 				return -1;
 			continue;
 		}
 
-		if (measure_bases(pb, r, delay_base) || gate_probe(pb, ps, shift, rep, r))
+		if (measure_bases(pb, r, active, delay_base))
 			return -1;
+		if (diagnostic == 2) {
+			if (gate_probe(pb, ps, shift, rep, r))
+				return -1;
+			continue;
+		}
+		for (unsigned int pass = 0; pass < 2; pass++)
+			if (scan_edge(pb, ps, shift, rep, r, pass, active))
+				return -1;
 	}
-	return -1; /* Diagnostic only. */
+	return diagnostic ? -1 : 0;
 }
 
 /**
@@ -845,7 +839,7 @@ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
  *     c: Training context.
  *
  * Returns:
- *     ``TRAIN_FAIL`` on an error, when a lane has no eye, or (now) after the
+ *     ``TRAIN_FAIL`` on an error, when a lane has no eye, or after an optional
  *     1D diagnostic; else ``TRAIN_OK``.
  */
 enum train_status stage_rddqs(struct train_ctx *c)
@@ -888,16 +882,18 @@ enum train_status stage_rddqs(struct train_ctx *c)
 	csr_wr(DB_CSR(pb, 0xf, 0, 0x01), 0);
 
 	/* 1D pass */
-	if (rddqs_1d(c, pb, ps, shift, rep) || STOP_AFTER_RDC)
+	if (rddqs_1d(c, pb, ps, shift, rep))
 		return TRAIN_FAIL;
 
 	/* 2D passes (even 0x4e then odd 0x4f) */
 	if (!MB_GET(Disable2D)) {
 		rddqs_arm(pb, ps, ratio, c->cs_a, c->cs_b, 0);
 		for (r = 0; r < 2; r++) {
-			if (!(c->cs_a & (1u << r)) && !(c->cs_b & (1u << r)))
+			unsigned int active = train_dbytes(c, r);
+
+			if (!active)
 				continue;
-			if (measure_bases(pb, r, delay_base) || acsm_load_burst_p0(ps, 1u << r))
+			if (measure_bases(pb, r, active, delay_base) || acsm_load_burst_p0(ps, 1u << r))
 				return TRAIN_FAIL;
 
 			for (pass = 0; pass < 2; pass++) {
@@ -913,7 +909,11 @@ enum train_status stage_rddqs(struct train_ctx *c)
 
 				for (d = 0; d < 4; d++) {
 					unsigned int tr = 0x10u + r + 2u * pass;
-					uint16_t vref_seed = csr_rd(DB_CSR(pb, d, 0, reg));
+					uint16_t vref_seed;
+
+					if (!train_present(c, (d & 2u) + r))
+						continue;
+					vref_seed = csr_rd(DB_CSR(pb, d, 0, reg));
 
 					for (l = 0; l < NLANES; l++)
 						rddqs_eye[l].nrows = 64;
@@ -939,7 +939,7 @@ enum train_status stage_rddqs(struct train_ctx *c)
 								csr_wr(DB_CSR(pb, d, 0xf, tr),
 								       rdc_pack_delay(delay_base[d] + x + 1));
 							{
-								uint16_t err = b7_fail_mask(pb, d, NMAIN);
+								uint16_t err = acsm_fail_mask(pb, d, NMAIN);
 
 								for (l = 0; l < NMAIN; l++) {
 									if (!(err & (1u << l)))

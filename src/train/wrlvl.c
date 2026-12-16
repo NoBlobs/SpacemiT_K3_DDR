@@ -222,6 +222,7 @@ enum train_status stage_wrlvl(struct train_ctx *c)
 	uint32_t polls = 0;
 	unsigned int i, r, d, it, ch;
 
+	/* docsClean/appendix-wrlvl-rdc: A0, B0, A1, B1. */
 	for (r = 0; r < 2; r++)
 	for (ch = 0; ch < 2; ch++) {
 		unsigned int cs = 1u << r, lock = 0, d0 = 2u * ch, d1 = d0 + 2u;
@@ -278,6 +279,7 @@ enum train_status stage_wrlvl(struct train_ctx *c)
 		csr_wr(DB_CSR(pb, 0xf, 0, 0x0b) + ps, 2);
 		csr_wr(0x20041u + ps, 1);
 		csr_wr(0x2002au, 1);
+		/* appendix-wrlvl-rdc: low six bits come from 20037. */
 		csr_wr(0x2003fu + ps, (uint16_t)((csr_rd(0x20037u + ps) & 0x003fu) | (ratio == 2 ? 0x0800u : 0x1000u)));
 		csr_wr(DB_CSR(pb, 0xf, 0, 0x93), 0x0200);
 		csr_wr(DB_CSR(pb, 0xf, 0, 0x05), 1);
@@ -323,10 +325,11 @@ enum train_status stage_wrlvl(struct train_ctx *c)
 		log_words(0, LOG_ID_ASSERT, 5, 0x3c0u | (ch << 1) | r, csr_rd(DB_CSR(pb, 0, 0, 0xaa)),
 			  csr_rd(DB_CSR(pb, 1, 0, 0xaa)), csr_rd(DB_CSR(pb, 2, 0, 0xaa)),
 			  csr_rd(DB_CSR(pb, 3, 0, 0xaa)));
-		for (it = 0; it < 10; it++)
+		for (it = 0; it < 10; it++) {
 			wl_sample(1, cs, ch, ps);
-		if (acsm_run_oneshot(ps, 0, ACSM_WRLVL_A_SLOTS - 1u, rep_a, shift, &polls))
+			if (acsm_run_oneshot(ps, 0, ACSM_WRLVL_A_SLOTS - 1u, rep_a, shift, &polls))
 				goto acsm_fail;
+		}
 		if (wl_mr18(ps, shift, cs, mr18_wck, 0, &polls))
 			goto acsm_fail;
 		for (d = d0; d < d1; d++) {
@@ -440,7 +443,7 @@ enum train_status stage_wrlvl(struct train_ctx *c)
 		csr_wr(0x2007au, (uint16_t)(t7a | 0x00ccu));
 		csr_wr(0x20042u, 0);
 		csr_wr(0x20044u, 0);
-		timer_delay_ticks(5); /* >= 11 ns */
+		timer_delay_ticks(5); /* appendix-wrlvl-rdc: 11000 ps */
 		csr_wr(0x2007au, t7a);
 		csr_wr(0x2007eu, t7e);
 		for (d = d0; d < d1; d++) {

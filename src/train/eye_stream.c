@@ -32,7 +32,7 @@ void eye_stream_contour(uint8_t pstate, uint8_t rank, uint8_t dbyte, uint8_t lan
 {
 	unsigned int y;
 
-	if (!(MB_GET(Train2DMisc) & 1u) || MB_GET(HdtCtrl) > HDT_DETAIL)
+	if (!(MB_GET(Train2DMisc) & 1u) || !log_enabled(HDT_DETAIL))
 		return;
 	log_words(HDT_DETAIL, 0x0076u, 4, pstate, rank, dbyte, lane);
 	for (y = 0; y < c->nrows && y < EYE_MAX_VREF; y++)

@@ -32,6 +32,39 @@ struct train_ctx {
 	uint8_t pstate;
 };
 
+/**
+ * Check one channel and rank against the message-block chip selects.
+ *
+ * Args:
+ *     c: Training context.
+ *     unit: Message-block index ``2 * channel + rank`` (A0, A1, B0, B1).
+ *
+ * Returns:
+ *     1 if the rank is present on the channel, 0 otherwise.
+ */
+static inline int train_present(const struct train_ctx *c, unsigned int unit)
+{
+	return ((unit < 2 ? c->cs_a : c->cs_b) & (1u << (unit & 1u))) != 0;
+}
+
+/**
+ * Active dbytes for one rank: each populated channel contributes its
+ * two dbytes (channel A: dbytes 0-1, channel B: dbytes 2-3).
+ *
+ * Args:
+ *     c: Training context.
+ *     rank: Rank, 0 or 1.
+ *
+ * Returns:
+ *     Bit mask of the required dbytes.
+ */
+static inline unsigned int train_dbytes(const struct train_ctx *c, unsigned int rank)
+{
+	unsigned int cs = 1u << rank;
+
+	return ((c->cs_a & cs) ? 3u : 0u) | ((c->cs_b & cs) ? 12u : 0u);
+}
+
 /** Result of a training stage. */
 enum train_status {
 	/** The stage completed. */

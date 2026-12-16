@@ -192,7 +192,7 @@ static unsigned int acsm_write_verified(uint8_t ps, uint16_t start_slot,
  * Send a list of MRWs to the DRAM: a NOP, then each MRW with its inter-MRW
  * NOP, written to slot 0 and run once.
  *
- * At most four MRWs fit the buffer; further entries are ignored.
+ * Reject empty or oversized lists before touching the sequencer.
  *
  * Args:
  *     ps: Pstate offset.
@@ -204,7 +204,7 @@ static unsigned int acsm_write_verified(uint8_t ps, uint16_t start_slot,
  *     polls_out: If not NULL, receives the number of done polls.
  *
  * Returns:
- *     0 on success, -1 if the write or the one-shot fails.
+ *     0 on success, -1 for an invalid count, SRAM mismatch or timeout.
  */
 int acsm_mrw_burst(uint8_t ps, uint8_t shift, unsigned int cs,
 		   const uint8_t *ma, const uint8_t *op, unsigned int n,
@@ -213,9 +213,11 @@ int acsm_mrw_burst(uint8_t ps, uint8_t shift, unsigned int cs,
 	uint16_t buf[80], cur = 0;
 	unsigned int i;
 
+	if (!n || n > (sizeof(buf) / sizeof(buf[0]) - 8u) / 16u)
+		return -1;
 	acsm_pack_nop(0, &buf[cur]);
 	cur += 8u;
-	for (i = 0; i < n && (cur + 16u) <= 80u; i++) {
+	for (i = 0; i < n; i++) {
 		acsm_pack_mrw(cs, ma[i], op[i], &buf[cur]);
 		cur += 8u;
 		acsm_pack_nop(acsm_nop_count(17, 8), &buf[cur]);
@@ -242,33 +244,6 @@ unsigned int acsm_load_burst_p0(uint8_t ps, unsigned int cs)
 
 	acsm_pack_burst_p0(cs, buf);
 	return acsm_write_verified(ps, ACSM_BURST_ENTRY, &buf[0][0], 80);
-}
-
-/**
- * Load the 10-slot 1D RDC burst at entry 200 without the gate (no longer
- * used; see :c:func:`acsm_load_burst_1d_rdc_ps`).
- *
- * Args:
- *     cs: Chip-select mask.
- *
- * Returns:
- *     Halfwords that differ.
- */
-unsigned int acsm_load_burst_1d_rdc(unsigned int cs)
-{
-	uint16_t buf[10][4];
-	unsigned int e, k, bad = 0;
-
-	acsm_pack_burst_1d_rdc(cs, buf);
-	for (e = 0; e < 10; e++) {
-		uint32_t a = ACSM_SRAM_ARC + 8u * (ACSM_BURST_ENTRY + e);
-
-		for (k = 0; k < 4; k++) {
-			wr16(a + 2u * k, buf[e][k]);
-			bad += rd16(a + 2u * k) != buf[e][k];
-		}
-	}
-	return bad;
 }
 
 /**
@@ -408,4 +383,107 @@ unsigned int acsm_load_gen(uint8_t ps, uint16_t start_slot, unsigned int nslots,
 	csr_wr(0x2002au, s2a);
 	csr_wr(0x20041u + ps, s41);
 	return bad;
+}
+
+/**
+ * Write the channel controls and pulse ``0x02f0a0`` for 32 DFI clocks.
+ *
+ * Args:
+ *     route: Chip selects and channel masks to commit.
+ *     shift: From :c:func:`delay_shift`.
+ */
+static void acsm_route_apply(const struct acsm_route *route, uint8_t shift)
+{
+	csr_wr(0x20072u, route->a);
+	csr_wr(0x20073u, route->b);
+	csr_wr(0x2007eu, route->enable);
+	csr_wr(0x2007au, route->mask);
+	csr_wr(0x2f0a0u, 1);
+	acsm_delay_dfi_clks(32, shift);
+	csr_wr(0x2f0a0u, 0);
+}
+
+/**
+ * Save both channel routes and isolate one channel for MRWs (AN9).
+ *
+ * Args:
+ *     saved: Receives the four controls for the matching restore.
+ *     ch: Channel index (0 for A, 1 for B).
+ *     cs: Rank mask on the selected channel.
+ *     shift: From :c:func:`delay_shift`.
+ */
+void acsm_select_channel(struct acsm_route *saved, unsigned int ch, uint8_t cs, uint8_t shift)
+{
+	struct acsm_route route = { ch ? 0 : cs, ch ? cs : 0, ch ? 0x0f : 0xf0, 0 };
+
+	saved->a = csr_rd(0x20072u);
+	saved->b = csr_rd(0x20073u);
+	saved->enable = csr_rd(0x2007eu);
+	saved->mask = csr_rd(0x2007au);
+	acsm_route_apply(&route, shift);
+}
+
+/**
+ * Restore both channels after an isolated burst, including on timeout.
+ *
+ * Args:
+ *     saved: Controls captured before channel selection.
+ *     shift: From :c:func:`delay_shift`.
+ */
+void acsm_restore_channels(const struct acsm_route *saved, uint8_t shift)
+{
+	acsm_route_apply(saved, shift);
+}
+
+/**
+ * Send a list of MRWs to one populated channel and rank.
+ * Restore the original routing before returning to the caller.
+ *
+ * Args:
+ *     ps: Pstate offset.
+ *     shift: From :c:func:`delay_shift`.
+ *     unit: Message-block index ``2 * channel + rank`` (A0, A1, B0, B1).
+ *     ma: Array of mode-register addresses.
+ *     op: Array of values in the same order.
+ *     n: Number of MRWs, from 1 to 4.
+ *     polls: Optional output for the done-poll count if a burst runs.
+ *
+ * Returns:
+ *     0 on success, -1 for an invalid list, SRAM mismatch or timeout.
+ */
+int acsm_unit_mrw(uint8_t ps, uint8_t shift, unsigned int unit,
+		  const uint8_t *ma, const uint8_t *op, unsigned int n, uint32_t *polls)
+{
+	struct acsm_route saved;
+	uint8_t cs = 1u << (unit & 1u);
+	int rc;
+
+	acsm_select_channel(&saved, unit >> 1, cs, shift);
+	rc = acsm_mrw_burst(ps, shift, cs, ma, op, n, polls);
+	acsm_restore_channels(&saved, shift);
+	return rc;
+}
+
+/**
+ * Lanes with mismatches or no samples on the last burst
+ * (``b7 != 0 or b8 == 0``).
+ *
+ * Args:
+ *     pb: Pstate bank offset.
+ *     d: Dbyte.
+ *     nl: Number of lanes.
+ *
+ * Returns:
+ *     Bit ``l`` set when lane ``l`` failed.
+ */
+uint16_t acsm_fail_mask(uint32_t pb, unsigned int d, unsigned int nl)
+{
+	uint16_t m = 0;
+	unsigned int l;
+
+	for (l = 0; l < nl; l++)
+		if (csr_rd(pb | 0x100b7u | (d << 12) | (l << 8)) ||
+		    !csr_rd(pb | 0x100b8u | (d << 12) | (l << 8)))
+			m |= (uint16_t)(1u << l);
+	return m;
 }

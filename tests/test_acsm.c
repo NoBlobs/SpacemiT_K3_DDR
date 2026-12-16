@@ -210,6 +210,25 @@ int main(void)
 	acsm_pack_burst_1d_rdc(1, rdc);
 	CHECK(rdc[4][0] == 0x400cu && rdc[5][0] == 0x4050u);
 
+	/* Check every selected slot, including DES, and preserve NOP flags. */
+	for (unsigned int cs = 1; cs <= 3; cs++) {
+		acsm_pack_burst_p0(cs, p0);
+		acsm_pack_burst_1d_rdc(cs, rdc);
+		for (unsigned int i = 0; i < 20; i++) {
+			unsigned int selected = (i >= 4 && i <= 6) || i == 8 ||
+						(i >= 12 && i <= 14) || i == 16;
+
+			CHECK((p0[i][0] >> 14) == (selected ? cs : 0));
+			CHECK((p0[i][3] & 16u) == (selected && (cs & 2) ? 16u : 0));
+			if (i < 10) {
+				selected = i >= 4 && i <= 6;
+				CHECK((rdc[i][0] >> 14) == (selected ? cs : 0));
+				CHECK((rdc[i][3] & 16u) == (selected && (cs & 2) ? 16u : 0));
+			}
+		}
+		CHECK(p0[6][3] >> 8 == 0x7f && rdc[5][3] >> 8 == 0x7f);
+	}
+
 	/* BitTimeControl repeat formula */
 	CHECK(acsm_repeat_20027(0x01, 0x00, 1) == 0x000fu);
 	CHECK(acsm_repeat_20027(0x01, 0x03, 1) == 0x0007u);

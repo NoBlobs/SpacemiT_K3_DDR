@@ -369,21 +369,16 @@ enum train_status stage_lpca(struct train_ctx *c)
 		return TRAIN_FAIL;
 
 	/* Propagate MR12 CA VREF unless suppressed by MsgMisc[7] */
-	for (r = 0; r < 2; r++) {
-		uint8_t mr12_a = mb_rd8(MB_MR12_A0 + r);
-		uint8_t mr12_b = mb_rd8(MB_MR12_B0 + r);
+	for (r = 0; r < 4; r++) {
+		static const uint8_t ma = 12;
+		uint8_t op = mb_rd8(MB_MR12_A0 + r);
 
-		if (c->cs_a & (1u << r)) {
-			if (!slow && !(MB_GET(MsgMisc) & 0x80u)) {
-				static const uint8_t ma12 = 12;
-
-				if (acsm_mrw_burst(ps, shift, 1u << r, &ma12, &mr12_a, 1, &polls))
-					return TRAIN_FAIL;
-			}
-			mb_wr8(vref_ca_off[r], mr12_a);
-		}
-		if (c->cs_b & (1u << r))
-			mb_wr8(vref_ca_off[2u + r], mr12_b);
+		if (!train_present(c, r))
+			continue;
+		if (!slow && !(MB_GET(MsgMisc) & 0x80u) &&
+		    acsm_unit_mrw(ps, shift, r, &ma, &op, 1, &polls))
+			return TRAIN_FAIL;
+		mb_wr8(vref_ca_off[r], op);
 	}
 
 	/* Clear per-lane training mask CSR[0x01<d><l>80..87] on exit */

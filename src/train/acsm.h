@@ -122,8 +122,7 @@ static inline void acsm_pack_zq_mpc_v1(uint16_t s[48])
  * Encode the ``Pattern = 0`` write-then-read burst (20 slots, entries
  * 200-219): ``CAS(WS_WR)`` + ``WFF``, then ``CAS(WS_RD)`` + ``RFF``.
  *
- * The table is the rank-1 capture; only ``S0[15:14]`` is replaced by ``cs``
- * (``S3`` bit 4 stays set).
+ * Replace both rank fields on selected slots of the rank-1 capture.
  *
  * Args:
  *     cs: 1 = rank 0, 2 = rank 1, 3 = both.
@@ -151,6 +150,8 @@ static inline void acsm_pack_burst_p0(unsigned int cs, uint16_t out[20][4])
 
 			if (k == 0 && (v & 0xc000u))
 				v = (uint16_t)((v & 0x3fffu) | ((cs & 3u) << 14));
+			if (k == 3 && (base[e][0] & 0xc000u))
+				v = (uint16_t)((v & ~0x10u) | acsm_cs_hw3(cs));
 			out[e][k] = v;
 		}
 	}
@@ -188,6 +189,8 @@ static inline void acsm_pack_burst_1d_rdc(unsigned int cs, uint16_t out[10][4])
 
 			if (k == 0 && (v & 0xc000u))
 				v = (uint16_t)((v & 0x3fffu) | cs_hi);
+			if (k == 3 && (base[e][0] & 0xc000u))
+				v = (uint16_t)((v & ~0x10u) | acsm_cs_hw3(cs));
 			out[e][k] = v;
 		}
 	}
@@ -616,11 +619,26 @@ void acsm_emit_nop(uint16_t *cur, unsigned int r);
 void acsm_emit_mrw(uint16_t *cur, unsigned int cs, unsigned int ma, unsigned int op);
 int acsm_run_oneshot(uint8_t ps, uint16_t start_slot, uint16_t end_slot,
 		     uint16_t rep_20027, uint8_t shift, uint32_t *polls_out);
+/** Saved channel routing for a temporarily isolated MRW sequence. */
+struct acsm_route {
+	/** Rank masks of channels A and B (0x020072 and 0x020073). */
+	uint16_t a, b;
+	/** Channel disable mask (0x02007a). */
+	uint16_t mask;
+	/** Enable control (0x02007e). */
+	uint16_t enable;
+};
+
+uint16_t acsm_fail_mask(uint32_t pb, unsigned int d, unsigned int nl);
+void acsm_select_channel(struct acsm_route *saved, unsigned int ch, uint8_t cs, uint8_t shift);
+void acsm_restore_channels(const struct acsm_route *saved, uint8_t shift);
+int acsm_unit_mrw(uint8_t ps, uint8_t shift, unsigned int unit,
+		  const uint8_t *ma, const uint8_t *op, unsigned int n, uint32_t *polls);
+
 int acsm_mrw_burst(uint8_t ps, uint8_t shift, unsigned int cs,
 		   const uint8_t *ma, const uint8_t *op, unsigned int n,
 		   uint32_t *polls_out);
 unsigned int acsm_load_burst_p0(uint8_t ps, unsigned int cs);
-unsigned int acsm_load_burst_1d_rdc(unsigned int cs);
 unsigned int acsm_load_burst_1d_rdc_ps(uint8_t ps, unsigned int cs);
 unsigned int acsm_load_slots(uint8_t ps, uint16_t start_slot, const uint16_t *w,
 			     unsigned int nslots);

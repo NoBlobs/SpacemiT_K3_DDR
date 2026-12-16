@@ -5,9 +5,8 @@
  * training, and the non-sweeping fallback (WrLvl + ``0x20``) used when
  * ``SequenceCtrl[4] == 0``.
  *
- * Not yet revised against the current ``docsClean/07`` contract (compare
- * result, ``MR46``/``0x01f001`` handling, pattern MRs): see the WrDq phase of
- * ``plan.md``.
+ * Main lanes use WFF/RFF and per-lane mismatch/match counters. The
+ * separate DBI sweep is not implemented.
  */
 /**/
 #include <stdint.h>
@@ -22,6 +21,8 @@
 
 /** Lanes per dbyte, DBI lane 8 included. */
 #define NLANES	9u
+/** Data lanes in the main sweep. */
+#define NMAIN	8u
 /**
  * Index of a dbyte CSR (pstate bank, dbyte, lane, offset; ``0xf`` = broadcast).
  *
@@ -37,7 +38,7 @@
 /**
  * 2D contours of the dbyte being swept, one per lane (in ``.bss``: too large for the stack).
  */
-static struct eye_contour wrdq_eye[NLANES];
+static struct eye_contour wrdq_eye[NMAIN];
 
 /**
  * WrDq fallback when ``SequenceCtrl[4]`` is clear: set the write delays
@@ -56,7 +57,7 @@ void wrdq_fallback(struct train_ctx *c)
 		for (r = 0; r < 2; r++) {
 			uint16_t wd;
 
-			if (!(c->cs_a & (1u << r)) && !(c->cs_b & (1u << r)))
+			if (!train_present(c, (d & 2u) + r))
 				continue;
 			wd = (uint16_t)(csr_rd(DB_CSR(pb, d, 0, 0x2au + r)) + 0x20u);
 			csr_wr(DB_CSR(pb, d, 0, 0x28u + r), wd);
@@ -104,14 +105,12 @@ static void wrdq_set_margin(unsigned int r, uint8_t mh, uint8_t mv)
  *     c: Training context.
  *
  * Returns:
- *     ``TRAIN_FAIL`` on an ACSM error or when a lane has no 2D eye (and
+ *     ``TRAIN_FAIL`` on an ACSM error or when a lane has no eye (and
  *     ``CsTestFail`` is updated), else ``TRAIN_OK``.
  */
 enum train_status stage_wrdq(struct train_ctx *c)
 {
-	static const uint8_t pat_ma[4] = { 33, 34, 31, 32 };
-	static const uint8_t pat_op[4] = { 0x3c, 0x5a, 0x00, 0x00 };
-	static const uint8_t m46 = 46, on = 0x04, off = 0x00;
+	static const uint8_t m46 = 46, off = 0;
 	static const uint16_t vref_dq_off[4] = {
 		MB_TrainedVREFDQ_A0, MB_TrainedVREFDQ_A1,
 		MB_TrainedVREFDQ_B0, MB_TrainedVREFDQ_B1,
@@ -139,7 +138,9 @@ enum train_status stage_wrdq(struct train_ctx *c)
 	csr_wr(0x20073u, c->cs_b);
 	csr_wr(0x2007au, 0);
 	csr_wr(0x2007eu, 0);
-	csr_wr(0x2006eu, 0);
+	csr_wr(0x2006eu, 1);
+	csr_wr(DB_CSR(pb, 0xf, 0, 0xb9), 0xff);
+	csr_wr(DB_CSR(pb, 0xf, 0, 0xba), 1);
 	csr_wr(DB_CSR(pb, 0xf, 0, 0x56), 1);
 	csr_wr(DB_CSR(pb, 0xf, 0, 0xa7), 0);
 	csr_wr(0x200c0u, 0);
@@ -164,35 +165,33 @@ enum train_status stage_wrdq(struct train_ctx *c)
 	csr_wr(0x2002au, 1);
 	csr_wr(0x20041u + ps, 1);
 
-	if (acsm_mrw_burst(ps, shift, 3, pat_ma, pat_op, 4, &polls))
-		return TRAIN_FAIL;
-	csr_wr(DB_CSR(pb, 0xf, 0, 0x01), 1);
-	if (acsm_mrw_burst(ps, shift, 3, &m46, &on, 1, &polls))
-		return TRAIN_FAIL;
-
+	csr_wr(DB_CSR(pb, 0xf, 0, 0x01), 0);
 	for (r = 0; r < 2; r++) {
-		uint8_t mr14 = mb_rd8(MB_MR14_A0 + r);
-		uint8_t mr15 = mb_rd8(MB_MR15_A0 + r);
-
-		if (!(c->cs_a & (1u << r)) && !(c->cs_b & (1u << r)))
+		if (!((c->cs_a | c->cs_b) & (1u << r)))
 			continue;
-		if (acsm_load_burst_p0(ps, 1u << r))
+		if (acsm_mrw_burst(ps, shift, 1u << r, &m46, &off, 1, &polls) ||
+		    acsm_load_burst_p0(ps, 1u << r))
 			return TRAIN_FAIL;
 
 		/* 1D WrDq sweep (0..211, step 2) */
 		for (d = 0; d < 4; d++) {
-			struct eye_row erow[NLANES];
+			struct eye_row erow[NMAIN];
 
-			for (l = 0; l < NLANES; l++)
+			if (!train_present(c, (d & 2u) + r))
+				continue;
+			csr_wr(DB_CSR(pb, d, 0xf, 0xb5), 1);
+			csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0x03ffu);
+			csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0);
+			for (l = 0; l < NMAIN; l++)
 				eye_row_clear(&erow[l]);
 			for (x = 0; x < 106; x++) {
 				csr_wr(DB_CSR(pb, d, 0xf, 0x26u + r), (uint16_t)(x * 2u));
 				if (acsm_run_oneshot(ps, 200, 219, rep, shift, &polls))
 					return TRAIN_FAIL;
 				{
-					uint16_t err = csr_rd(DB_CSR(pb, d, 0, 0xbc));
+					uint16_t err = acsm_fail_mask(pb, d, NMAIN);
 
-					for (l = 0; l < NLANES; l++) {
+					for (l = 0; l < NMAIN; l++) {
 						if (!(err & (1u << l)))
 							eye_row_set(&erow[l], x);
 					}
@@ -200,12 +199,15 @@ enum train_status stage_wrdq(struct train_ctx *c)
 				csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0x03ffu);
 				csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0);
 			}
-			for (l = 0; l < NLANES; l++) {
+			for (l = 0; l < NMAIN; l++) {
 				struct eye_win w = eye_longest_run(&erow[l], 106);
-				uint16_t c1d = (w.left <= w.right)
-					? (uint16_t)(eye_win_center(w) * 2)
-					: (uint16_t)(csr_rd(DB_CSR(pb, d, 0, 0x2au + r)) + 0x20u);
+				uint16_t c1d;
 
+				if (w.left > w.right) {
+					fail_mask |= 1u << ((d & 2u) + r);
+					goto out;
+				}
+				c1d = (uint16_t)(eye_win_center(w) * 2);
 				center1d[d][r][l] = c1d;
 				csr_wr(DB_CSR(pb, d, l, 0x26u + r), c1d);
 			}
@@ -214,24 +216,29 @@ enum train_status stage_wrdq(struct train_ctx *c)
 
 		/* 2D WrDq sweep (DRAM VREF MR14/MR15 x TX delay) */
 		if (!MB_GET(Disable2D)) {
-			uint8_t vref_opt[4] = { mr14, mr14, mr14, mr14 };
+			uint8_t vref_opt[4] = { 0 };
 
 			for (d = 0; d < 4; d++) {
+				unsigned int unit = (d & 2u) + r;
+				uint8_t seed = mb_rd8(((d & 1u) ? MB_MR15_A0 : MB_MR14_A0) + unit);
+
+				if (!train_present(c, unit))
+					continue;
 				uint16_t base_x = center1d[d][r][0] >= 64u
 					? (uint16_t)(center1d[d][r][0] - 64u) : 0u;
 
-				for (l = 0; l < NLANES; l++)
+				for (l = 0; l < NMAIN; l++)
 					wrdq_eye[l].nrows = 64;
 
 				for (v = 0; v < 64; v++) {
 					static const uint8_t mr_ma[2] = { 14, 15 };
 					uint8_t mr_op[2] = { (uint8_t)v, (uint8_t)v };
-					struct eye_row erow[NLANES];
+					struct eye_row erow[NMAIN];
 
-					if (acsm_mrw_burst(ps, shift, 1u << r,
+					if (acsm_unit_mrw(ps, shift, unit,
 							   mr_ma, mr_op, 2, &polls))
 						return TRAIN_FAIL;
-					for (l = 0; l < NLANES; l++)
+					for (l = 0; l < NMAIN; l++)
 						eye_row_clear(&erow[l]);
 
 					for (x = 0; x < 64; x++) {
@@ -241,9 +248,9 @@ enum train_status stage_wrdq(struct train_ctx *c)
 								     shift, &polls))
 							return TRAIN_FAIL;
 						{
-							uint16_t err = csr_rd(DB_CSR(pb, d, 0, 0xbc));
+							uint16_t err = acsm_fail_mask(pb, d, NMAIN);
 
-							for (l = 0; l < NLANES; l++) {
+							for (l = 0; l < NMAIN; l++) {
 								if (!(err & (1u << l)))
 									eye_row_set(&erow[l], x);
 							}
@@ -251,7 +258,7 @@ enum train_status stage_wrdq(struct train_ctx *c)
 						csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0x03ffu);
 						csr_wr(DB_CSR(pb, 0xf, 0, 0xbb), 0);
 					}
-					for (l = 0; l < NLANES; l++) {
+					for (l = 0; l < NMAIN; l++) {
 						struct eye_win w = eye_contour_row(&erow[l], 64);
 
 						if (w.left <= w.right) {
@@ -264,7 +271,7 @@ enum train_status stage_wrdq(struct train_ctx *c)
 					}
 				}
 
-				for (l = 0; l < NLANES; l++) {
+				for (l = 0; l < NMAIN; l++) {
 					struct eye_pick p = eye_contour_pick(&wrdq_eye[l],
 									     t2d, wd, wv);
 					unsigned int mrank = (d < 2) ? r : (2u + r);
@@ -279,56 +286,49 @@ enum train_status stage_wrdq(struct train_ctx *c)
 							  p.dm, p.vm);
 					eye_stream_contour(ps, (uint8_t)r, (uint8_t)d,
 							   (uint8_t)l, &wrdq_eye[l],
-							   mr14, &p);
+							   seed, &p);
 					csr_wr(DB_CSR(pb, d, l, 0x26u + r),
 					       (uint16_t)(base_x + p.d));
 					if (l == 0) {
 						csr_wr(DB_CSR(pb, d, 0, 0x28u + r),
 						       (uint16_t)(base_x + p.d));
-						vref_opt[mrank] = p.v;
+						vref_opt[d] = p.v;
 					}
 					wrdq_set_margin(mrank, p.dm, p.vm);
 				}
 			}
 
-			/* Program optimal DRAM VREF and record in Message Block */
-			{
-				static const uint8_t mr_ma[2] = { 14, 15 };
-				uint8_t ch_a_v = vref_opt[r];
-				uint8_t ch_b_v = vref_opt[2u + r];
-				uint8_t mr_op[2] = { ch_a_v, ch_a_v };
+			if (fail_mask)
+				goto out;
+			for (d = 0; d < 4; d += 2) {
+				static const uint8_t ma[2] = { 14, 15 };
+				unsigned int unit = d + r;
 
-				if (acsm_mrw_burst(ps, shift, 1u << r, mr_ma, mr_op, 2, &polls))
+				if (!train_present(c, unit))
+					continue;
+				if (acsm_unit_mrw(ps, shift, unit, ma, &vref_opt[d], 2, &polls))
 					return TRAIN_FAIL;
-				mb_wr8(MB_MR14_A0 + r, ch_a_v);
-				mb_wr8(MB_MR15_A0 + r, ch_a_v);
-				mb_wr8(vref_dq_off[r], ch_a_v);
-				mb_wr8(vref_dqu_off[r], ch_a_v);
+				mb_wr8(MB_MR14_A0 + unit, vref_opt[d]);
+				mb_wr8(MB_MR15_A0 + unit, vref_opt[d + 1]);
+			}
+		}
+		for (d = 0; d < 4; d += 2) {
+			unsigned int unit = d + r;
 
-				if (c->cs_b & (1u << r)) {
-					mb_wr8(MB_MR14_B0 + r, ch_b_v);
-					mb_wr8(MB_MR15_B0 + r, ch_b_v);
-					mb_wr8(vref_dq_off[2u + r], ch_b_v);
-					mb_wr8(vref_dqu_off[2u + r], ch_b_v);
-				}
-			}
-		} else {
-			mb_wr8(vref_dq_off[r], mr14);
-			mb_wr8(vref_dqu_off[r], mr15);
-			if (c->cs_b & (1u << r)) {
-				mb_wr8(vref_dq_off[2u + r], mb_rd8(MB_MR14_B0 + r));
-				mb_wr8(vref_dqu_off[2u + r], mb_rd8(MB_MR15_B0 + r));
-			}
+			if (!train_present(c, unit))
+				continue;
+			mb_wr8(vref_dq_off[unit], mb_rd8(MB_MR14_A0 + unit));
+			mb_wr8(vref_dqu_off[unit], mb_rd8(MB_MR15_A0 + unit));
 		}
 	}
 
+out:
+	csr_wr(DB_CSR(pb, 0xf, 0xf, 0xb5), 0);
 	csr_wr(DB_CSR(pb, 0xf, 0, 0xb0), 0);
 	csr_wr(DB_CSR(pb, 0xf, 0, 0xb1), 0);
 	csr_wr(DB_CSR(pb, 0xf, 0, 0x56), 0);
 	csr_wr(0x20079u, 0);
 	csr_wr(0x7f011u, (uint16_t)(csr_rd(0x70011u) & ~0x0010u));
-	if (acsm_mrw_burst(ps, shift, 3, &m46, &off, 1, &polls))
-		return TRAIN_FAIL;
 	csr_wr(DB_CSR(pb, 0xf, 0, 0x01), 0);
 	csr_wr(0x20041u + ps, 0);
 	csr_wr(DB_CSR(pb, 0xf, 0, 0x0a), 0);
