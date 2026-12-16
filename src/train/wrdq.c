@@ -95,44 +95,17 @@ static void wrdq_set_margin(unsigned int r, uint8_t mh, uint8_t mv)
 }
 
 /**
- * Run WrDq: arm the comparator and the ``Pattern = 0`` generator, then per
- * rank a 1D sweep of ``0x01<d>f<0x26+r>`` (0-211, step 2) and, unless
- * ``Disable2D``, a 2D sweep of the DRAM VREF (``MR14``/``MR15``, 64 steps) by
- * 64 delays around the 1D centre; commit the per-lane delays, the DRAM VREF,
- * ``TrainedVREFDQ*`` and the margins.
+ * Arm the shared Pattern 0 write comparator for WrDq, WrDCA or DFE.
  *
  * Args:
- *     c: Training context.
- *
- * Returns:
- *     ``TRAIN_FAIL`` on an ACSM error or when a lane has no eye (and
- *     ``CsTestFail`` is updated), else ``TRAIN_OK``.
+ *     c: Training context with channel rank masks.
+ *     pb: Pstate bank offset.
+ *     ps: Pstate offset.
+ *     ratio: DFI frequency ratio.
  */
-enum train_status stage_wrdq(struct train_ctx *c)
+void wrdq_arm(const struct train_ctx *c, uint32_t pb, uint8_t ps, uint8_t ratio)
 {
-	static const uint8_t m46 = 46, off = 0;
-	static const uint16_t vref_dq_off[4] = {
-		MB_TrainedVREFDQ_A0, MB_TrainedVREFDQ_A1,
-		MB_TrainedVREFDQ_B0, MB_TrainedVREFDQ_B1,
-	};
-	static const uint16_t vref_dqu_off[4] = {
-		MB_TrainedVREFDQU_A0, MB_TrainedVREFDQU_A1,
-		MB_TrainedVREFDQU_B0, MB_TrainedVREFDQU_B1,
-	};
-	uint32_t pb = (c->pstate & 0x80u) ? 0u : (((uint32_t)c->pstate & 1u) << 20);
-	uint8_t ps = c->pstate & 0x0fu;
-	uint8_t shift = delay_shift(csr_rd(0xc0080u));
-	uint8_t ratio = MB_GET(DfiFreqRatio);
-	uint16_t rep = acsm_repeat_20027(MB_GET(MsgMisc), MB_GET(BitTimeControl), 1);
-	uint16_t t2d = MB_GET(Train2DMisc);
-	uint8_t wd = MB_GET(TX2D_Delay_Weight), wv = MB_GET(TX2D_Voltage_Weight);
-	unsigned int r, d, l, x, v;
-	uint32_t polls = 0;
-	uint8_t fail_mask = 0;
-	uint16_t center1d[4][2][NLANES];
-
-	if (c->freq == 6400 && ratio == 4)
-		rep = 0x0f;
+	unsigned int x, l;
 
 	/* Arm comparator and Pattern 0 generator */
 	csr_wr(0x200f8u, 0);
@@ -169,6 +142,47 @@ enum train_status stage_wrdq(struct train_ctx *c)
 	csr_wr(0x20041u + ps, 1);
 
 	csr_wr(DB_CSR(pb, 0xf, 0, 0x01), 0);
+}
+
+/**
+ * Run one WrDq phase. The 1D sweep sets each lane centre. The subsequent
+ * 2D pass reads the centres after any WrDCA retraining, sweeps DRAM VREF
+ * and publishes the selected MR14 and MR15 values.
+ *
+ * Args:
+ *     c: Training context.
+ *     two_d: Zero for a 1D pass, one for 2D refinement.
+ *
+ * Returns:
+ *     ``TRAIN_FAIL`` on an ACSM error or when a lane has no eye (and
+ *     ``CsTestFail`` is updated), else ``TRAIN_OK``.
+ */
+enum train_status wrdq_pass(struct train_ctx *c, int two_d)
+{
+	static const uint8_t m46 = 46, off = 0;
+	static const uint16_t vref_dq_off[4] = {
+		MB_TrainedVREFDQ_A0, MB_TrainedVREFDQ_A1,
+		MB_TrainedVREFDQ_B0, MB_TrainedVREFDQ_B1,
+	};
+	static const uint16_t vref_dqu_off[4] = {
+		MB_TrainedVREFDQU_A0, MB_TrainedVREFDQU_A1,
+		MB_TrainedVREFDQU_B0, MB_TrainedVREFDQU_B1,
+	};
+	uint32_t pb = (c->pstate & 0x80u) ? 0u : (((uint32_t)c->pstate & 1u) << 20);
+	uint8_t ps = c->pstate & 0x0fu;
+	uint8_t shift = delay_shift(csr_rd(0xc0080u));
+	uint8_t ratio = MB_GET(DfiFreqRatio);
+	uint16_t rep = acsm_repeat_20027(MB_GET(MsgMisc), MB_GET(BitTimeControl), 1);
+	uint16_t t2d = MB_GET(Train2DMisc);
+	uint8_t wd = MB_GET(TX2D_Delay_Weight), wv = MB_GET(TX2D_Voltage_Weight);
+	unsigned int r, d, l, x, v;
+	uint32_t polls = 0;
+	uint8_t fail_mask = 0;
+
+	if (c->freq == 6400 && ratio == 4)
+		rep = 0x0f;
+
+	wrdq_arm(c, pb, ps, ratio);
 	for (r = 0; r < 2; r++) {
 		if (!((c->cs_a | c->cs_b) & (1u << r)))
 			continue;
@@ -177,7 +191,7 @@ enum train_status stage_wrdq(struct train_ctx *c)
 			return TRAIN_FAIL;
 
 		/* 1D WrDq sweep (0..211, step 2) */
-		for (d = 0; d < 4; d++) {
+		for (d = 0; !two_d && d < 4; d++) {
 			struct eye_row erow[NMAIN];
 
 			if (!train_present(c, (d & 2u) + r))
@@ -211,14 +225,14 @@ enum train_status stage_wrdq(struct train_ctx *c)
 					goto out;
 				}
 				c1d = (uint16_t)(eye_win_center(w) * 2);
-				center1d[d][r][l] = c1d;
+				if (!l)
+					csr_wr(DB_CSR(pb, d, 0, 0x28u + r), c1d);
 				csr_wr(DB_CSR(pb, d, l, 0x26u + r), c1d);
 			}
-			csr_wr(DB_CSR(pb, d, 0, 0x28u + r), center1d[d][r][0]);
 		}
 
 		/* 2D WrDq sweep (DRAM VREF MR14/MR15 x TX delay) */
-		if (!MB_GET(Disable2D)) {
+		if (two_d && !MB_GET(Disable2D)) {
 			uint8_t vref_opt[4] = { 0 };
 
 			for (d = 0; d < 4; d++) {
@@ -227,8 +241,8 @@ enum train_status stage_wrdq(struct train_ctx *c)
 
 				if (!train_present(c, unit))
 					continue;
-				uint16_t base_x = center1d[d][r][0] >= 64u
-					? (uint16_t)(center1d[d][r][0] - 64u) : 0u;
+				uint16_t center = csr_rd(DB_CSR(pb, d, 0, 0x26u + r));
+				uint16_t base_x = center >= 64u ? center - 64u : 0u;
 
 				for (l = 0; l < NMAIN; l++)
 					wrdq_eye[l].nrows = 64;
@@ -341,4 +355,18 @@ out:
 		return TRAIN_FAIL;
 	}
 	return TRAIN_OK;
+}
+
+/**
+ * Run the initial or repeated 1D write delay sweep.
+ *
+ * Args:
+ *     c: Training context.
+ *
+ * Returns:
+ *     TRAIN_OK on success or TRAIN_FAIL on an invalid eye or launch.
+ */
+enum train_status stage_wrdq(struct train_ctx *c)
+{
+	return wrdq_pass(c, 0);
 }

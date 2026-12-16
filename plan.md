@@ -4,9 +4,9 @@
 # Plano — Treinamento Independente de LPDDR5 (SpacemiT K3)
 
 > **Público-alvo:** agente de IA executor. Siga as fases **na ordem**, sem pular
-> gates, respeitando 100 % da Seção 1. docsClean em `835d408`. Leia `docsClean/`
-> sob demanda (cada fase diz o quê). Revisado em 2026-12-15 após o
-> [experimento 125](logsRefs/125-cold-an16/readme.md). **Próximo teste: r184 (fase C).**
+> gates, respeitando 100 % da Seção 1. docsClean em `59204c3`. Leia `docsClean/`
+> sob demanda (cada fase diz o quê). Revisado em 2026-12-16 após o
+> [experimento 127](logsRefs/127-an20-regression/readme.md). **Fase C em RdDQS 1D.**
 
 ---
 
@@ -68,7 +68,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
    Compare `lpddr5_{imem,dmem}.bin` do U-Boot com `build/train/train.{imem,dmem}.bin`
    **da mesma árvore de fontes**. Confira que o SPL contém ambas as imagens.
    Em variantes, guarde o diff relativo à base, o fragmento e os hashes do SPL,
-   IMEM e DMEM. Última execução confirmada: **`r183`**. Transferência de `r92` sem confirmação.
+   IMEM e DMEM. Última execução confirmada: **`r186`**. Transferência de `r92` sem confirmação.
 
 ### 1.3 CPU ARCv2/EM (RF16)
 1. `make check && make test` antes de todo build de SPL.
@@ -352,7 +352,7 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    **AN11 (9b95051)**. PMU0 tem 15 passos por unidade na referência.
    Inativos em 0800. Não impor a contagem à PMU1.
    **AN12 (9df7228)**. Conversão inicial e LPCA aplicadas. Ver AN13 abaixo.
-   **Bancada**. Usar build/r184.bin após verificar build/r184.sha256,
+   **Bancada**. Usar build/r186.bin após verificar build/r186.sha256,
    fontes e imagens em `build/rNNN-src/` e hashes próprios. Um FDL por teste.
    **r160 (107)**. WrLvl 0200/01d8/01ea/020a nos dois ranks. RxEn
    0421/04a1/0423/0421, A/B 17/14 passos. Sem janela nos 13 offsets.
@@ -391,8 +391,11 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    **r181** preservado sem execução. Transferência r182 falhou.
    **r183 (125)**. AN14–16. 24 disparos concluídos, sem divergência na SRAM.
    Espera FSP provisória de 4 µs. Mínimos iguais a r180.
-   **r184 (126)**. Controle de r179 herdando b9/ba após AN16. Comparar
-   os 768 pares com MR33/34 ff → 00 → ff.
+   **r184** preservado sem execução.
+   **r185 (126)**. AN17. RxEn passou nas oito unidades de dbyte/rank.
+   R0 subida sem janela nos 32 bits, mínimos 510/512/510/510. SPL -110.
+   **r186 (127)**. AN20 implementada e simulada. SPL 0x100f repetiu
+   a falha de r185 na subida R0. Não habilita os bits opcionais 7, 8 e 10.
    Manter bordas separadas (AN2) e parada após 1D até validar as janelas.
    Não validar treino com padrões constantes.
    Quando houver janela, preservar a subida treinada ao treinar a descida.

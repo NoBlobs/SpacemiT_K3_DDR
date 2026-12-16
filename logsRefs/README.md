@@ -142,3 +142,5 @@ firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in
 | 123 | [rdc-b9](123-rdc-b9/readme.md) | done | r179 Verified b9=1 on four dbytes. All 768 pairs matched r177. |
 | 124 | [rdc-b9-grid](124-rdc-b9-grid/readme.md) | done | r180 No passing point with b9=1 and PG enable last. |
 | 125 | [cold-an16](125-cold-an16/readme.md) | done | r183 All 24 cold launches completed. Pattern 4 minima matched r180. |
+| 126 | [cold-an17](126-cold-an17/readme.md) | done | r185 RxEn passed. No R0 rising eye after AN17. |
+| 127 | [an20-regression](127-an20-regression/readme.md) | done | r186 reproduced the R0 rising RdDQS failure of r185. |

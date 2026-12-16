@@ -61,7 +61,7 @@ static void settle_vref(void)
 }
 
 /**
- * First linear delay of the RDC window of each active dbyte (:c:func:`measure_bases`).
+ * First linear delay of the RDC window of each active dbyte (:c:func:`rddqs_measure_bases`).
  */
 static int delay_base[4];
 
@@ -153,7 +153,7 @@ static void sample_pg(unsigned int phase)
  *     cs_b: ``CsPresentChB``.
  *     rdc: Non-zero for ``Pattern`` 4 (RDC, 1D), zero for ``Pattern 0`` (2D).
  */
-static void rddqs_arm(uint32_t pb, uint8_t ps, uint8_t ratio,
+void rddqs_arm(uint32_t pb, uint8_t ps, uint8_t ratio,
 		      uint8_t cs_a, uint8_t cs_b, int rdc)
 {
 	unsigned int d, l, off;
@@ -390,7 +390,7 @@ static void log_rxen_boundary(uint32_t pb, unsigned int tag, unsigned int shot)
  * Returns:
  *     0, or -1 when a calibration is invalid.
  */
-static int measure_bases(uint32_t pb, unsigned int rank, unsigned int active, int *base)
+int rddqs_measure_bases(uint32_t pb, unsigned int rank, unsigned int active, int *base)
 {
 	unsigned int d, k;
 
@@ -454,7 +454,7 @@ static int cmp_probe(uint32_t pb, uint8_t ps, uint8_t shift, uint16_t rep,
 	unsigned int d, l, x, k;
 	int rc = 0;
 
-	if (measure_bases(pb, rank, 15u, base))
+	if (rddqs_measure_bases(pb, rank, 15u, base))
 		return -1;
 	log_words(0, LOG_ID_ASSERT, 11, 0x362u + rank, csr_rd(0x70011), csr_rd(0x70060),
 		  csr_rd(0x70061), csr_rd(0x70062), csr_rd(0x70063), csr_rd(0x70064),
@@ -816,7 +816,7 @@ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 			continue;
 		}
 
-		if (measure_bases(pb, r, active, delay_base))
+		if (rddqs_measure_bases(pb, r, active, delay_base))
 			return -1;
 		if (diagnostic == 2) {
 			if (gate_probe(pb, ps, shift, rep, r))
@@ -831,18 +831,17 @@ static int rddqs_1d(struct train_ctx *c, uint32_t pb, uint8_t ps,
 }
 
 /**
- * Run RdDQS: arm, the 1D pass, then (unless ``Disable2D``) the two 2D passes
- * (even beat ``4e``/odd beat ``4f``), the exit sequence and the restore of the
- * ``50``/``51`` seeds.
+ * Run one read training phase, then restore the comparator and seeds.
  *
  * Args:
  *     c: Training context.
+ *     two_d: Zero for the initial or repeated 1D pass, one for 2D refinement.
  *
  * Returns:
  *     ``TRAIN_FAIL`` on an error, when a lane has no eye, or after an optional
  *     1D diagnostic; else ``TRAIN_OK``.
  */
-enum train_status stage_rddqs(struct train_ctx *c)
+enum train_status rddqs_pass(struct train_ctx *c, int two_d)
 {
 	uint32_t pb = (c->pstate & 0x80u) ? 0u : (((uint32_t)c->pstate & 1u) << 20);
 	uint8_t ps = c->pstate & 0x0fu;
@@ -863,30 +862,32 @@ enum train_status stage_rddqs(struct train_ctx *c)
 		}
 	}
 
-	rddqs_arm(pb, ps, ratio, c->cs_a, c->cs_b, 1);
-	pulse_2f0a0(shift);
-	sample_pg(3);
-	/* Compare the live AB4 readback with the broadcast setup. */
-	for (d = 0; d < 4; d++)
-		log_words(0, LOG_ID_ASSERT, 6, 0x490u, d,
-			  csr_rd(DB_CSR(pb, d, 0, 0xb9)), csr_rd(DB_CSR(pb, d, 0, 0xba)),
-			  csr_rd(0x70060u), csr_rd(0x70065u));
-	for (unsigned int i = 0; i < 4; i++)
-		log_words(0, LOG_ID_ASSERT, 5, 0x368u + i, pg_samples[i][0],
-			  pg_samples[i][1], pg_samples[i][2], pg_samples[i][3]);
-	/*
-	 * Pattern = 0 writes the pattern into the DRAM write FIFO and reads it
-	 * back: no MR31..MR34 writes. The main 8-lane sweep keeps 0x01f001 = 0
-	 * and MR46 = 0 (docsClean 2cff13d); lane 8 (DBI) is not trained here.
-	 */
-	csr_wr(DB_CSR(pb, 0xf, 0, 0x01), 0);
+	if (!two_d) {
+		rddqs_arm(pb, ps, ratio, c->cs_a, c->cs_b, 1);
+		pulse_2f0a0(shift);
+		sample_pg(3);
+		/* Compare the live AB4 readback with the broadcast setup. */
+		for (d = 0; d < 4; d++)
+			log_words(0, LOG_ID_ASSERT, 6, 0x490u, d,
+				  csr_rd(DB_CSR(pb, d, 0, 0xb9)), csr_rd(DB_CSR(pb, d, 0, 0xba)),
+				  csr_rd(0x70060u), csr_rd(0x70065u));
+		for (unsigned int i = 0; i < 4; i++)
+			log_words(0, LOG_ID_ASSERT, 5, 0x368u + i, pg_samples[i][0],
+				  pg_samples[i][1], pg_samples[i][2], pg_samples[i][3]);
+		/*
+		 * Pattern = 0 writes the pattern into the DRAM write FIFO and reads it
+		 * back: no MR31..MR34 writes. The main 8-lane sweep keeps 0x01f001 = 0
+		 * and MR46 = 0 (docsClean 2cff13d); lane 8 (DBI) is not trained here.
+		 */
+		csr_wr(DB_CSR(pb, 0xf, 0, 0x01), 0);
 
-	/* 1D pass */
-	if (rddqs_1d(c, pb, ps, shift, rep))
-		return TRAIN_FAIL;
+		/* 1D pass */
+		if (rddqs_1d(c, pb, ps, shift, rep))
+			return TRAIN_FAIL;
+	}
 
 	/* 2D passes (even 0x4e then odd 0x4f) */
-	if (!MB_GET(Disable2D)) {
+	if (two_d && !MB_GET(Disable2D)) {
 		if (c->freq == 6400 && ratio == 4)
 			rep = 0x0f;
 		rddqs_arm(pb, ps, ratio, c->cs_a, c->cs_b, 0);
@@ -895,7 +896,7 @@ enum train_status stage_rddqs(struct train_ctx *c)
 
 			if (!active)
 				continue;
-			if (measure_bases(pb, r, active, delay_base) || acsm_load_burst_p0(ps, 1u << r))
+			if (rddqs_measure_bases(pb, r, active, delay_base) || acsm_load_burst_p0(ps, 1u << r))
 				return TRAIN_FAIL;
 
 			for (pass = 0; pass < 2; pass++) {
@@ -1013,4 +1014,18 @@ enum train_status stage_rddqs(struct train_ctx *c)
 		return TRAIN_FAIL;
 	}
 	return TRAIN_OK;
+}
+
+/**
+ * Run the initial 1D RdDQS pass before duty-cycle adjustment.
+ *
+ * Args:
+ *     c: Training context.
+ *
+ * Returns:
+ *     TRAIN_OK on success or TRAIN_FAIL on an invalid eye or launch.
+ */
+enum train_status stage_rddqs(struct train_ctx *c)
+{
+	return rddqs_pass(c, 0);
 }

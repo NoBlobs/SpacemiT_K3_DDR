@@ -9,27 +9,22 @@ and cites them.
 
 This file keeps **only the questions still open**. Answered questions
 (Q1–Q7, F, G, H, J, K, L, M, N, O, P, R, S, T, U, V, W, X, Y, Z, AA1,
-AB1–AB4, AC1–AC6, AD1–AD4, AE1, AE2, AF1–AF5, AG1–AG4, AH1, AH2, AI1, AI2, AJ1, AN1–AN19, R1 with the 4800 MT/s envelope) are in
+AB1–AB4, AC1–AC6, AD1–AD4, AE1, AE2, AF1–AF5, AG1–AG4, AH1, AH2, AI1, AI2, AJ1, AN1–AN20, R1 with the 4800 MT/s envelope) are in
 `docsClean/` and in the git history of this file (last full version:
 `git show 983586a:docs/questions.md`). docsClean was last read at
-`ba23d24` (2026-12-15).
+`59204c3` (2026-12-16).
 
 Notation: PHY CSR indices are host DPHY word indices (ARC address
 `0x90000000 + 2*index`); `0x01<d><l><off>` is dbyte `d`, lane `l`, offset
 `off` of group `0x01`. "DevInit" is `SequenceCtrl[0]`. Experiments are
 `logsRefs/NNN-*/readme.md`.
 
-## AN20 — PHY RdDCA, PHY WrDCA and DRAM DFE
+## AN21 — First Pattern 4 comparison after AN17
 
-For the optional stages in finding #17, what are the K3 6400 MT/s
-measurement and commit rules?
-
-- For PHY RdDCA and WrDCA, which three candidate codes and CSR fields
-  are swept, in what order and at what granularity? Which ACSM pattern,
-  comparator masks, settling times and pass or scoring rule select the
-  final duty-cycle values? Which state is saved and restored?
-- For DRAM DFE, which MR24 fields and candidate values apply per channel
-  and rank? Which burst measures them, how are results aggregated and
-  when are the selected MR24 and trained outputs committed?
-- For each stage, what determines failure, and which earlier sweeps
-  must run again when DisableTrainingLoop is clear?
+[126/r185](../logsRefs/126-cold-an17/readme.md) completed both FSP
+launches and all RxEn units. R0 rising minima remained 510/512/510/510
+over four Vref rows with valid beat counts. What are the expected
+readbacks of 0x020015, 0x01&lt;d&gt;00b, 0x01&lt;d&gt;005, the data routing and the
+pattern generator immediately before the first slot-200 launch? Which
+values or transitions distinguish a working RDC data path from a valid
+beat count with no pattern response?

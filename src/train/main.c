@@ -180,6 +180,13 @@ int main(void)
 			wrdq_fallback(&ctx);
 			continue;
 		}
+		/* AN20: refine writes then reads after the optional 1D retries. */
+		if (stages[i].bit == 9 && !incomplete && !MB_GET(Disable2D)) {
+			if ((ctx.seq & SEQ_WRDQ) && wrdq_pass(&ctx, 1) != TRAIN_OK)
+				fw_fatal();
+			if ((ctx.seq & SEQ_RDDQS) && rddqs_pass(&ctx, 1) != TRAIN_OK)
+				fw_fatal();
+		}
 		if (!(ctx.seq & (1u << stages[i].bit)))
 			continue;
 		mbox_major(MAJOR_STAGE_BASE + stages[i].bit);
@@ -189,13 +196,29 @@ int main(void)
 			fw_fatal();
 		if (st != TRAIN_OK)
 			incomplete |= 1u << stages[i].bit;
-	}
-	/* Post-DCA single-pass RdDQS retraining unless suppressed by DisableTrainingLoop */
-	if (!incomplete && (ctx.seq & SEQ_RDDQS) &&
-	    (ctx.seq & (SEQ_DRAM_DCA | SEQ_PHY_RDDCA | SEQ_DRAM_DFE)) &&
-	    !(MB_GET(DisableTrainingLoop) & 1u)) {
-		if (stage_rddqs(&ctx) == TRAIN_FAIL)
+		if (incomplete)
+			continue;
+		if (stages[i].bit == 6 && (ctx.seq & SEQ_RDDQS) &&
+		    !(MB_GET(DisableTrainingLoop) & 1u) && stage_rddqs(&ctx) != TRAIN_OK)
 			fw_fatal();
+		if (stages[i].bit == 7 && (ctx.seq & SEQ_RDDQS) && (MB_GET(MR20_A0) & 3u) &&
+		    !(MB_GET(DisableTrainingLoop) & 2u)) {
+			if (ctx.seq & SEQ_WRDQ) {
+				uint32_t pb = ctx.pstate & 0x80u ? 0 : (ctx.pstate & 1u) << 20;
+
+				csr_wr(pb | 0x1f009u, 4);
+			}
+			if (stage_rddqs(&ctx) != TRAIN_OK)
+				fw_fatal();
+		}
+		if (stages[i].bit == 8 && !(MB_GET(DisableTrainingLoop) & 4u)) {
+			if (ctx.seq & SEQ_WRDQ) {
+				if (stage_wrdq(&ctx) != TRAIN_OK)
+					fw_fatal();
+			} else if (ctx.seq != SEQ_DEVINIT) {
+				wrdq_fallback(&ctx);
+			}
+		}
 	}
 	/* global post-training epilogue: restores held back since DevInit */
 	devinit_epilogue();

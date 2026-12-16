@@ -8,6 +8,68 @@ static uint16_t regs[0xd0000], sram[2048];
 static uint8_t mb[1024];
 static unsigned int starts, writes, pulses, streams;
 static uint16_t a, b, mask;
+static int duty_mode, no_eye;
+static unsigned int mr24[4], gains_seen, dbi_on, dbi_off;
+
+/**
+ * Simulate AN20 transfers. Each byte has a distinct target. Codes 2 and 3
+ * on dbyte 0 tie on worst width, and only code 3 improves the sum.
+ *
+ * Args:
+ *     stop: Last slot of the burst being launched.
+ */
+static void simulate_duty(unsigned int stop)
+{
+	if (stop == 3 && ((sram[0] >> 7) & 127) == 46) {
+		CHECK(regs[0x1f001] == 1);
+		if ((sram[4] >> 7) & 4)
+			dbi_on++;
+		else
+			dbi_off++;
+		return;
+	}
+	if (stop == 3 && ((sram[0] >> 7) & 127) == 24) {
+		unsigned int op = (sram[4] >> 7) & 127;
+
+		CHECK(sram[11] == 0x7b00 && sram[15] == 0x0c00);
+		if (regs[0x20072] && regs[0x20073])
+			gains_seen |= 1u << (op & 3u);
+		for (unsigned int u = 0; u < 4; u++)
+			if ((regs[0x20072 + (u >> 1)] & (1u << (u & 1))) &&
+			    ((sram[0] >> 14) & (1u << (u & 1))))
+				mr24[u] = op;
+		return;
+	}
+	if (stop != 217 && stop != 221)
+		return;
+	unsigned int rank = sram[4 * (stop == 217 ? 209 : 205)] >> 15;
+	for (unsigned int d = 0; d < 4; d++) {
+		unsigned int base = 0x10000 + (d << 12);
+		unsigned int edge = regs[base + 0xfb5] == 0x2801 ? 0 : 1;
+		unsigned int reg = regs[0x1f001] ? 0x28 : stop == 217 ? 0x10 + 2 * edge : 0x26;
+		unsigned int tap = regs[base + 0xf00 + rank + reg];
+		unsigned int code = regs[base + rank + (stop == 217 ? 0x62 : 0x5e)] & 15;
+		unsigned int target = 3 + d + rank;
+
+		if (duty_mode == 3) {
+			code = mr24[(d & 2) + rank] & 3;
+			target = (d + rank) & 3;
+		}
+		for (unsigned int l = 0; l < 9; l++) {
+			unsigned int width = code == target ? 30 : 10;
+
+			if (duty_mode != 3 && !d && !rank && code == 2)
+				width = 30;
+			if (duty_mode != 3 && !d && !rank && code == 3 && l)
+				width = 32;
+			if (duty_mode != 3 && d == 1 && code == target + 1)
+				width = 30;
+			int pass = tap >= 10 && tap <= 10 + width && !(no_eye && d == 1);
+			regs[base + (l << 8) + 0xb7] = pass ? 0 : 1024;
+			regs[base + (l << 8) + 0xb8] = pass ? 1024 : 0;
+		}
+	}
+}
 static int emulate_rdc, emulate_mrl, emulate_fsp;
 static unsigned int mrl_count[2], threshold[2], switches;
 #define csr_rd(i) regs[i]
@@ -58,12 +120,14 @@ static void csr_wr(uint32_t i, uint16_t val)
 {
 	writes++;
 	regs[i] = val;
-	if (emulate_rdc && (i & 0xf0f00) == 0x10f00)
+	if ((emulate_rdc || duty_mode) && (i & 0xf0f00) == 0x10f00)
 		for (unsigned int l = 0; l < 8; l++)
 			regs[(i & ~0xf00u) | (l << 8)] = val;
 	if (i == 0x2f0a0 && val)
 		pulses++;
 	if (i == 0x20020 && val) {
+		if (duty_mode)
+			simulate_duty(regs[0x20023]);
 		if (emulate_rdc && regs[0x20022] == 200 && regs[0x20023] == 217) {
 			unsigned int total = (regs[0x20027] + 1u) * 64u;
 
@@ -180,7 +244,7 @@ int main(void)
 	CHECK(acsm_mrw_burst(0, 1, 1, ma, op, 5, NULL) == -1);
 	CHECK(acsm_mrw_burst(0, 1, 1, ma, op, 0, NULL) == -1);
 	CHECK(stage_mxrdlat(&c) == TRAIN_NOT_IMPLEMENTED);
-	CHECK(stage_phy_rddca(&c) == TRAIN_NOT_IMPLEMENTED);
+	CHECK(stage_phy_rddca(&c) == TRAIN_OK); /* RDQS disabled. */
 	CHECK(stage_phy_wrdca(&c) == TRAIN_NOT_IMPLEMENTED);
 	CHECK(stage_dram_dfe(&c) == TRAIN_NOT_IMPLEMENTED);
 	CHECK(!writes);
@@ -263,5 +327,44 @@ int main(void)
 	emulate_rdc = 1;
 	CHECK(stage_rddqs(&c) == TRAIN_OK);
 	CHECK(regs[0x10010] == 48 && regs[0x11712] == 50);
+	emulate_rdc = 0;
+	c.cs_b = 3;
+	for (unsigned int d = 0; d < 4; d++) {
+		unsigned int base = 0x10000 + (d << 12);
+		regs[base + 0xad] = 5;
+		regs[base + 0xd5] = 1;
+		regs[base + 0x62] = 0x0366;
+		regs[base + 0x64] = 0x0566;
+		regs[base + 0x80] = 0x11 + d;
+	}
+	duty_mode = 1;
+	CHECK(stage_phy_rddca(&c) == TRAIN_OK);
+	CHECK(regs[0x10062] == 0x0393 && regs[0x10064] == 0x0539);
+	CHECK(regs[0x11062] == 0x0384 && regs[0x13063] == 0x57);
+	CHECK(regs[0x10010] == 48 && regs[0x10080] == 0x11);
+	duty_mode = 2;
+	CHECK(stage_phy_wrdca(&c) == TRAIN_OK);
+	CHECK(regs[0x1005e] == 0x93 && regs[0x1305f] == 0x57);
+	CHECK(regs[0x1105f] == 0); /* A1 absent */
+	duty_mode = 3;
+	mb[MB_MR3_A0] = 0xc0;
+	regs[0x10026] = 0x3a;
+	regs[0x10028] = 0x5a;
+	CHECK(stage_dram_dfe(&c) == TRAIN_OK);
+	CHECK(dbi_on == 8 && dbi_off == 8 && regs[0x1f001] == 0);
+	CHECK(regs[0x10026] == 0x3a && regs[0x10028] == 0x5a);
+	mb[MB_MR3_A0] = 0;
+	CHECK(gains_seen == 15 && mr24[0] == 0x10 && mr24[2] == 0x32 && mr24[3] == 0x03);
+	CHECK(mb[MB_TrainedDRAMDFE_A0] == 0x10 && mb[MB_MR24_B0] == 0x32);
+	CHECK(mb[MB_TrainedDRAMDFE_B1] == 0x03 && !mb[MB_MR24_A1]);
+	no_eye = 1;
+	CHECK(stage_dram_dfe(&c) == TRAIN_FAIL);
+	CHECK(mr24[0] == 0x10 && mr24[2] == 0x32 && mr24[3] == 0x03);
+	duty_mode = 2;
+	regs[0x1005e] = 0x1234;
+	CHECK(stage_phy_wrdca(&c) == TRAIN_FAIL && regs[0x1005e] == 0x1234);
+	regs[0x20021] = 0;
+	CHECK(stage_phy_rddca(&c) == TRAIN_FAIL && regs[0x10062] == 0x0393);
+	CHECK(regs[0x10010] == 48 && regs[0x10080] == 0x11);
 	CHECK_DONE("test_training");
 }
