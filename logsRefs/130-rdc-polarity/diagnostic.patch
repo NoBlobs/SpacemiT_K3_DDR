@@ -1,0 +1,14 @@
+diff --git a/src/train/rddqs.c b/src/train/rddqs.c
+index 9e98d5b..c397e36 100644
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -71,6 +71,9 @@ static int delay_base[4];
+  */
+ #define NMAIN	8u
+ /** Select 0 for training, 1 for the constant-pattern probe, 2 for the gate probe. */
++#ifdef __arc__
++#define RDC_DIAGNOSTIC 1
++#endif
+ #ifndef RDC_DIAGNOSTIC
+ #define RDC_DIAGNOSTIC 0
+ #endif

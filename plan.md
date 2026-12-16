@@ -4,9 +4,9 @@
 # Plano — Treinamento Independente de LPDDR5 (SpacemiT K3)
 
 > **Público-alvo:** agente de IA executor. Siga as fases **na ordem**, sem pular
-> gates, respeitando 100 % da Seção 1. docsClean em `96e2ec1`. Leia `docsClean/`
+> gates, respeitando 100 % da Seção 1. docsClean em `02f3fc5`. Leia `docsClean/`
 > sob demanda (cada fase diz o quê). Revisado em 2026-12-16 após o
-> [experimento 129](logsRefs/129-fsp-inputs/readme.md). **Fase C em RdDQS 1D.**
+> [experimento 130](logsRefs/130-rdc-polarity/readme.md). **Fase C em RdDQS 1D.**
 
 ---
 
@@ -68,7 +68,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
    Compare `lpddr5_{imem,dmem}.bin` do U-Boot com `build/train/train.{imem,dmem}.bin`
    **da mesma árvore de fontes**. Confira que o SPL contém ambas as imagens.
    Em variantes, guarde o diff relativo à base, o fragmento e os hashes do SPL,
-   IMEM e DMEM. Última execução confirmada: **`r188`**. Transferência de `r92` sem confirmação.
+   IMEM e DMEM. Última execução confirmada: **`r189`**. Transferência de `r92` sem confirmação.
 
 ### 1.3 CPU ARCv2/EM (RF16)
 1. `make check && make test` antes de todo build de SPL.
@@ -352,7 +352,7 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    **AN11 (9b95051)**. PMU0 tem 15 passos por unidade na referência.
    Inativos em 0800. Não impor a contagem à PMU1.
    **AN12 (9df7228)**. Conversão inicial e LPCA aplicadas. Ver AN13 abaixo.
-   **Bancada**. Verificar a resposta AN22 antes de mudar a fórmula,
+   **Bancada**. Consultar AN23 antes de repetir o controle,
    fontes e imagens em `build/rNNN-src/` e hashes próprios. Um FDL por teste.
    **r160 (107)**. WrLvl 0200/01d8/01ea/020a nos dois ranks. RxEn
    0421/04a1/0423/0421, A/B 17/14 passos. Sem janela nos 13 offsets.
@@ -396,8 +396,9 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    R0 subida sem janela nos 32 bits, mínimos 510/512/510/510. SPL -110.
    **r186 (127)**. AN20 implementada e simulada. SPL 0x100f repetiu
    a falha de r185 na subida R0. Não habilita os bits opcionais 7, 8 e 10.
-   **r187 (128)**. 020015=0 antes do RDC. AN22 pendente. Sem janela R0.
+   **r187 (128)**. 020015=0 antes do RDC. AN22 confirmou o valor. Sem janela R0.
    **r188 (129)**. MR1=b0, MR10=58, MR20=02. Cálculo e leituras de 020015 iguais a zero. Sem janela.
+   **r189 (130)**. Os 768 pares repetiram r177. Só a inversão do PG teve efeito reproduzível. Ver AN23.
    Manter bordas separadas (AN2) e parada após 1D até validar as janelas.
    Não validar treino com padrões constantes.
    Quando houver janela, preservar a subida treinada ao treinar a descida.
