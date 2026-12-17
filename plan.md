@@ -4,9 +4,9 @@
 # Plano — Treinamento Independente de LPDDR5 (SpacemiT K3)
 
 > **Público-alvo:** agente de IA executor. Siga as fases **na ordem**, sem pular
-> gates, respeitando 100 % da Seção 1. docsClean em `7d6ad38`. Leia `docsClean/`
-> sob demanda (cada fase diz o quê). Revisado em 2026-12-16 após o
-> [experimento 143](logsRefs/143-mrr-dummy/readme.md). **Fase C em RdDQS 1D.**
+> gates, respeitando 100 % da Seção 1. docsClean em `e163c3e`. Leia `docsClean/`
+> sob demanda (cada fase diz o quê). Revisado em 2026-12-17 após o
+> [experimento 146](logsRefs/146-rdc-paired/readme.md). **Fase C em RdDQS 1D.**
 
 ---
 
@@ -68,7 +68,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
    Compare `lpddr5_{imem,dmem}.bin` do U-Boot com `build/train/train.{imem,dmem}.bin`
    **da mesma árvore de fontes**. Confira que o SPL contém ambas as imagens.
    Em variantes, guarde o diff relativo à base, o fragmento e os hashes do SPL,
-   IMEM e DMEM. Última execução confirmada: **`r202`**. Transferência de `r92` sem confirmação.
+   IMEM e DMEM. Última execução confirmada: **`r205`**. Transferência de `r92` sem confirmação.
 
 ### 1.3 CPU ARCv2/EM (RF16)
 1. `make check && make test` antes de todo build de SPL.
@@ -352,7 +352,7 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    **AN11 (9b95051)**. PMU0 tem 15 passos por unidade na referência.
    Inativos em 0800. Não impor a contagem à PMU1.
    **AN12 (9df7228)**. Conversão inicial e LPCA aplicadas. Ver AN13 abaixo.
-   **Bancada**. Consultar AN26 para a leitura FIFO,
+   **Bancada**. Consultar AN26 e AN27 para a leitura FIFO,
    fontes e imagens em `build/rNNN-src/` e hashes próprios. Um FDL por teste.
    **r160 (107)**. WrLvl 0200/01d8/01ea/020a nos dois ranks. RxEn
    0421/04a1/0423/0421, A/B 17/14 passos. Sem janela nos 13 offsets.
@@ -412,6 +412,9 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    **r200 (141)**. MR16 repetido em 45. MR20 em 44 no R0 D0 e 00 nos demais após Pattern 4. RDC idêntico ao r199. Intercalar MR8/16/20 e verificar AN27.
    **r201 (142)**. Primeiro zero após RDC passou de MR16 para MR8. MR16 em 45 nas 24 amostras. MR20 sem 02. Repetir MR8 imediatamente após RDC e conferir AN27.
    **r202 (143)**. MR8 após RDC em 00 e depois 19 nos dois ranks. MR20 sem 02. Comparar com espera equivalente sem leitura extra. AN27 pendente.
+   **r203 (144)**. AN27 confirma MR20 somente escrita e primeira leitura descartável. MR14 em 28→29→28 nos dois canais e ranks a 6400 MT/s. RDC igual a r202. Comparar MRWs isolados com o lote de cinco.
+   **r204 (145)**. Cinco MRWs separados por 1 µs reproduziram os 4096 bytes primários da r203. Comparar FIFO e b7/b8 no mesmo rank e padrão com os controles da AN27.
+   **r205 (146)**. FIFO igual à r204. Pattern 4 altera b7/b8 só nas lanes ímpares de D1 nos dois ranks. Fixar MR33/34 e variar apenas a inversão de MR31/32.
    Manter bordas separadas (AN2) e parada após 1D até validar as janelas.
    Não validar treino com padrões constantes.
    Quando houver janela, preservar a subida treinada ao treinar a descida.

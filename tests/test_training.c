@@ -8,8 +8,8 @@ static uint16_t regs[0xd0000], sram[2048];
 static uint8_t mb[1024];
 static unsigned int starts, writes, pulses, streams;
 static uint8_t mrr_order[25];
-static unsigned int mrr_count;
-static uint16_t last_mr33, last_mr34;
+static unsigned int mrr_count, mr14_writes;
+static unsigned int pattern_writes, paired_shots;
 static uint16_t a, b, mask;
 static int duty_mode, no_eye;
 static unsigned int mr24[4], gains_seen, dbi_on, dbi_off;
@@ -129,12 +129,38 @@ static void csr_wr(uint32_t i, uint16_t val)
 	if (i == 0x2f0a0 && val)
 		pulses++;
 	if (i == 0x20020 && val) {
-		if ((regs[0x20007] & 0x100) && regs[0x20023] == 19) {
-			last_mr33 = sram[20];
-			last_mr34 = sram[36];
+		if ((regs[0x20007] & 0x100) && regs[0x20023] == 3 && !regs[0x20022]) {
+			unsigned int op = ((sram[4] >> 7) & 0x7f) | ((sram[4] & 0x40) << 1);
+			unsigned int ma = (sram[0] >> 7) & 0x7f;
+
+			CHECK(sram[3] == 0x10 && sram[7] == 0x10);
+			CHECK(sram[11] == 0x7b00 && sram[15] == 0x400);
+			if (ma == 14) {
+				CHECK(op == (mr14_writes ? 0x28 : 0x29));
+				for (unsigned int l = 0; l < 8; l++)
+					regs[0x12073 + (l << 8)] = (op >> l) & 1;
+				mr14_writes++;
+			} else {
+				static const uint8_t order[] = { 20, 33, 34, 31, 32 };
+				static const uint8_t values[][5] = {
+					{ 2 }, { 2, 0xff, 0xff }, { 2 }, { 2, 0x36, 0xa5, 0xaa, 0xaa }
+				};
+				unsigned int j = pattern_writes++ % 20;
+
+				CHECK(ma == order[j % 5] && op == values[j / 5][j % 5]);
+			}
 		}
-		if ((regs[0x20007] & 0x100) && regs[0x20023] == 217)
+		if (pattern_writes && regs[0x20022] == 200 && regs[0x20023] == 217) {
 			CHECK(regs[0x1f00a] == 1);
+			if (regs[0x20007] & 0x100) {
+				CHECK(regs[0x20041] == 1);
+			} else {
+				CHECK(!regs[0x20041]);
+				for (unsigned int k = 0; k < 8; k++)
+					CHECK(regs[0x70f24 + k] == ((paired_shots & 16) ? 0xffff : 0));
+				paired_shots++;
+			}
+		}
 		if ((regs[0x20007] & 0x100) && regs[0x20023] == 17) {
 			CHECK(regs[0x1f00a] == 0);
 			if (mrr_count < sizeof(mrr_order))
@@ -386,18 +412,23 @@ int main(void)
 	regs[0x20007] = 0x42;
 	regs[0x20041] = 0;
 	unsigned int pulses_before_mrr = pulses;
-	CHECK(!mrr_probe(0, 0, 1, 1, 12));
-	static const uint8_t config_reads[] = { 8, 16, 20, 8, 20, 16, 16, 20, 20 };
-	CHECK(mrr_count == 25 && mrr_order[15] == 8);
-	for (unsigned int i = 0; i < sizeof(config_reads); i++) {
-		CHECK(mrr_order[6 + i] == config_reads[i]);
-		CHECK(mrr_order[16 + i] == config_reads[i]);
+	for (unsigned int l = 0; l < 8; l++) {
+		regs[0x12080 + l] = l;
+		regs[0x12073 + (l << 8)] = (0x28 >> l) & 1;
 	}
-	CHECK(pulses == pulses_before_mrr + 29); /* 25 MRR and four RDC resets. */
-	CHECK(starts == before + 37 && !regs[0x12072] && !regs[0x13072]);
+	CHECK(!mrr_probe(0, 0, 1, 1, 12));
+	CHECK(mr14_writes == 2);
+	CHECK(mrr_count == 18 && mrr_order[14] == 8 && mrr_order[15] == 8);
+	for (unsigned int i = 8; i < 14; i++)
+		CHECK(mrr_order[i] == 14);
+	CHECK(pulses == pulses_before_mrr + 30);
+	CHECK(starts == before + 176 && !regs[0x12072] && !regs[0x13072]);
 	CHECK(sram[840] == 0x8050 && sram[841] == 0x0803 && sram[843] == 0x7f10);
-	CHECK(last_mr33 == acsm_mrw2(2, 0x36) && last_mr34 == acsm_mrw2(2, 0xa5));
-	CHECK(sram[40] == 0x8a18 && sram[41] == 3);
+	CHECK(pattern_writes == 20 && paired_shots == 128);
+	CHECK(regs[0x70024] == 0xa536 && regs[0x70124] == 0x5ac9);
+	CHECK(sram[40] == 0x8718 && sram[41] == 3);
+	regs[0x12073] = 1; /* Baseline mismatch must suppress both writes. */
+	CHECK(!mrr_probe(0, 0, 1, 1, 12) && mr14_writes == 2);
 	CHECK(regs[0x1f00a] == 1);
 	regs[0x20021] = 0;
 	CHECK(mrr_probe(0, 0, 1, 0, 3) == -1 && regs[0x1f00a] == 1);

@@ -160,3 +160,6 @@ firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in
 | 141 | [mrr-config](141-mrr-config/readme.md) | done | r200 Repeated MR16 reads 45. MR20 never yields 02 in the AN26 window. |
 | 142 | [mrr-interleave](142-mrr-interleave/readme.md) | done | r201 First post-RDC zero follows read order. MR16 stable, MR20 unresolved. |
 | 143 | [mrr-dummy](143-mrr-dummy/readme.md) | done | r202 First MR8 after RDC reads 00 and second reads 19 at position 32 on D0/D2 of both ranks. |
+| 144 | [mr14-toggle](144-mr14-toggle/readme.md) | done | r203 MR14 verified 28→29→28 on both channels and ranks. RDC unchanged. |
+| 145 | [rdc-isolated](145-rdc-isolated/readme.md) | done | r204 Five isolated MRWs with 1 µs waits reproduce all 4096 primary RDC bytes of r203. |
+| 146 | [rdc-paired](146-rdc-paired/readme.md) | done | r205 Pattern 4 response confined to odd D1 DQ lanes on both ranks. |

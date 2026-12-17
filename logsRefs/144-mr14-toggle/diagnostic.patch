@@ -1,0 +1,180 @@
+diff --git a/src/train/rddqs.c b/src/train/rddqs.c
+index bbe8848..4b57825 100644
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -71,6 +71,9 @@ static int delay_base[4];
+  */
+ #define NMAIN	8u
+ /** Select 0 for training, 1 for the constant-pattern probe, 2 for the gate probe, 3 for AN23 MRR. */
++#ifdef __arc__
++#define RDC_DIAGNOSTIC 3
++#endif
+ #ifndef RDC_DIAGNOSTIC
+ #define RDC_DIAGNOSTIC 0
+ #endif
+@@ -863,8 +866,11 @@ static void fifo_sample(uint32_t pb, unsigned int active, unsigned int phase)
+  *     pb: Pstate bank offset.
+  *     active: Dbyte mask.
+  *     key: Rank, pattern phase and MR index in the high three bytes.
++ *
++ * Returns:
++ *     Primary position 32 on D0 and D2, packed low byte first.
+  */
+-static void mrr_fifo(uint32_t pb, unsigned int active, uint32_t key)
++static uint16_t mrr_fifo(uint32_t pb, unsigned int active, uint32_t key)
+ {
+ 	uint32_t data[4][2][16] = { 0 };
+ 
+@@ -908,13 +914,41 @@ static void mrr_fifo(uint32_t pb, unsigned int active, uint32_t key)
+ 			}
+ 		}
+ 	}
++	return (data[0][0][8] & 0xffu) | ((data[2][0][8] & 0xffu) << 8);
++}
++
++/**
++ * Write MR14 at full speed and allow VrefDQ to settle (AN27).
++ *
++ * Args:
++ *     ps: Pstate offset.
++ *     shift: DFI delay shift.
++ *     cs: Single rank select.
++ *     value: MR14 operand.
++ *
++ * Returns:
++ *     Zero on success, -1 on a clock mismatch, SRAM error or timeout.
++ */
++static int write_mr14(uint8_t ps, uint8_t shift, unsigned int cs, uint8_t value)
++{
++	uint16_t w[16];
++	uint32_t polls;
++
++	if (csr_rd(0x20042u) || csr_rd(0x20044u))
++		return -1;
++	acsm_pack_mrw(cs, 14, value, w);
++	w[3] = w[7] = acsm_cs_hw3(cs);
++	acsm_pack_nop(15, w + 8);
++	if (acsm_load_slots(ps, 0, w, 4) ||
++	    acsm_run_oneshot(ps, 0, 3, 0, shift, &polls))
++		return -1;
++	timer_delay_us(1);
++	return 0;
+ }
+ 
+ /**
+- * Read MR8, MR8, MR5, MR5, MR8, MR5 (tags 4–9) as an ID control.
+- * Interleave MR8, MR16 and MR20 before writes (tags 20–28) and after
+- * Pattern 4 (tags 29–37). Log a dummy MR8 (tag 38) immediately before
+- * tag 29 to measure the first response after switching from RDC to MRR.
++ * Read IDs, MR16 and MR14. Toggle MR14 only after two matching baseline
++ * reads on all active lower bytes. Restore before RDC, then prime with MR8.
+  * Capture two consecutive RDC bursts after each write (00, ff, 00,
+  * Pattern 4). Tags 12–19 follow launch order with a zero MA field.
+  * Reset before even RDC tags only. Keep the same 32-clock wait and
+@@ -944,7 +978,11 @@ static int mrr_sequence(uint32_t pb, uint8_t ps, uint8_t shift, unsigned int ran
+ 	w[10 * 4 + 1] = 3;
+ 	for (unsigned int phase = 0; phase < 6; phase++) {
+ 		unsigned int rdc = phase > 0 && phase < 5;
+-		unsigned int count = rdc ? 2 : (phase ? 10 : 15);
++		static const uint8_t reads[] = { 8, 8, 5, 5, 8, 5, 16, 16, 14, 14, 14, 14, 14, 14 };
++		static const uint8_t post[] = { 8, 8, 16, 14 };
++		unsigned int count = rdc ? 2 : (phase ? sizeof(post) : sizeof(reads));
++		uint16_t mask = ((active & 1) ? 0xff : 0) | ((active & 4) ? 0xff00 : 0);
++		int baseline = mask != 0, changed = 0;
+ 
+ 		if (rdc) {
+ 			if (acsm_load_gen(ps, 0, 20, phase == 4 ? acsm_rdc_mrw_slot :
+@@ -953,23 +991,27 @@ static int mrr_sequence(uint32_t pb, uint8_t ps, uint8_t shift, unsigned int ran
+ 				return -1;
+ 		}
+ 		for (unsigned int i = 0; i < count; i++) {
+-			static const uint8_t reads[] = { 8, 8, 5, 5, 8, 5, 8, 16, 20, 8, 20, 16, 16, 20, 20 };
+-			unsigned int ma, tag;
+-
+-			if (rdc) {
+-				ma = 0;
+-				tag = 12 + 2 * (phase - 1) + i;
+-			} else if (phase == 5) {
+-				ma = i ? reads[5 + i] : 8;
+-				tag = i ? 28 + i : 38;
+-			} else {
+-				ma = reads[i];
+-				tag = i < 6 ? 4 + i : 14 + i;
+-			}
++			unsigned int ma = rdc ? 0 : phase ? post[i] : reads[i];
++			unsigned int tag = rdc ? 12 + 2 * (phase - 1) + i :
++					   phase ? 48 + i : i < 6 ? 4 + i : 34 + i;
+ 			unsigned int start = rdc ? 200 : 0;
+ 			uint32_t key = (rank << 24) | (tag << 16) | (ma << 8);
+ 			int rc;
+ 
++			if (!phase && i == 10) {
++				if (!baseline)
++					break;
++				changed = 1;
++				if (write_mr14(ps, shift, cs, 0x29)) {
++					write_mr14(ps, shift, cs, 0x28);
++					return -1;
++				}
++			}
++			if (!phase && i == 12) {
++				if (write_mr14(ps, shift, cs, 0x28))
++					return -1;
++				changed = 0;
++			}
+ 			w[10 * 4] = (cs << 14) | (ma << 7) | 0x18;
+ 			/* AN26: only MRR requires 1f00a low during capture. */
+ 			csr_wr(pb | 0x1f00au, rdc);
+@@ -987,9 +1029,17 @@ static int mrr_sequence(uint32_t pb, uint8_t ps, uint8_t shift, unsigned int ran
+ 				fifo_sample(pb, active, 1);
+ 			}
+ 			csr_wr(pb | 0x1f00au, 1);
+-			if (rc)
++			if (rc) {
++				if (changed)
++					write_mr14(ps, shift, cs, 0x28);
++				return -1;
++			}
++			uint16_t sample = mrr_fifo(pb, active, key);
++
++			if (!phase && (i == 8 || i == 9))
++				baseline &= (sample & mask) == (0x2828 & mask);
++			if (!phase && i == 13 && (sample & mask) != (0x2828 & mask))
+ 				return -1;
+-			mrr_fifo(pb, active, key);
+ 		}
+ 	}
+ 	return 0;
+diff --git a/tests/test_training.c b/tests/test_training.c
+index e728dd5..a5ffc2c 100644
+--- a/tests/test_training.c
++++ b/tests/test_training.c
+@@ -386,18 +386,19 @@ int main(void)
+ 	regs[0x20007] = 0x42;
+ 	regs[0x20041] = 0;
+ 	unsigned int pulses_before_mrr = pulses;
+-	CHECK(!mrr_probe(0, 0, 1, 1, 12));
+-	static const uint8_t config_reads[] = { 8, 16, 20, 8, 20, 16, 16, 20, 20 };
+-	CHECK(mrr_count == 25 && mrr_order[15] == 8);
+-	for (unsigned int i = 0; i < sizeof(config_reads); i++) {
+-		CHECK(mrr_order[6 + i] == config_reads[i]);
+-		CHECK(mrr_order[16 + i] == config_reads[i]);
++	for (unsigned int l = 0; l < 8; l++) {
++		regs[0x12080 + l] = l;
++		regs[0x12073 + (l << 8)] = (0x28 >> l) & 1;
+ 	}
+-	CHECK(pulses == pulses_before_mrr + 29); /* 25 MRR and four RDC resets. */
+-	CHECK(starts == before + 37 && !regs[0x12072] && !regs[0x13072]);
++	CHECK(!mrr_probe(0, 0, 1, 1, 12));
++	CHECK(mrr_count == 18 && mrr_order[14] == 8 && mrr_order[15] == 8);
++	for (unsigned int i = 8; i < 14; i++)
++		CHECK(mrr_order[i] == 14);
++	CHECK(pulses == pulses_before_mrr + 22);
++	CHECK(starts == before + 32 && !regs[0x12072] && !regs[0x13072]);
+ 	CHECK(sram[840] == 0x8050 && sram[841] == 0x0803 && sram[843] == 0x7f10);
+ 	CHECK(last_mr33 == acsm_mrw2(2, 0x36) && last_mr34 == acsm_mrw2(2, 0xa5));
+-	CHECK(sram[40] == 0x8a18 && sram[41] == 3);
++	CHECK(sram[40] == 0x8718 && sram[41] == 3);
+ 	CHECK(regs[0x1f00a] == 1);
+ 	regs[0x20021] = 0;
+ 	CHECK(mrr_probe(0, 0, 1, 0, 3) == -1 && regs[0x1f00a] == 1);
