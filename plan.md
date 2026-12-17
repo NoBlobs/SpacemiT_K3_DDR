@@ -4,9 +4,9 @@
 # Plano — Treinamento Independente de LPDDR5 (SpacemiT K3)
 
 > **Público-alvo:** agente de IA executor. Siga as fases **na ordem**, sem pular
-> gates, respeitando 100 % da Seção 1. docsClean em `400b2ff`. Leia `docsClean/`
+> gates, respeitando 100 % da Seção 1. docsClean em `7d6ad38`. Leia `docsClean/`
 > sob demanda (cada fase diz o quê). Revisado em 2026-12-16 após o
-> [experimento 139](logsRefs/139-rdc-pulse/readme.md). **Fase C em RdDQS 1D.**
+> [experimento 143](logsRefs/143-mrr-dummy/readme.md). **Fase C em RdDQS 1D.**
 
 ---
 
@@ -68,7 +68,7 @@ Firmware livre (`GPL-2.0-or-later`) da PMU ARCv2/EM das duas PHYs (`DDR0`
    Compare `lpddr5_{imem,dmem}.bin` do U-Boot com `build/train/train.{imem,dmem}.bin`
    **da mesma árvore de fontes**. Confira que o SPL contém ambas as imagens.
    Em variantes, guarde o diff relativo à base, o fragmento e os hashes do SPL,
-   IMEM e DMEM. Última execução confirmada: **`r198`**. Transferência de `r92` sem confirmação.
+   IMEM e DMEM. Última execução confirmada: **`r202`**. Transferência de `r92` sem confirmação.
 
 ### 1.3 CPU ARCv2/EM (RF16)
 1. `make check && make test` antes de todo build de SPL.
@@ -408,6 +408,10 @@ burst de leitura, RdDQS 1D/2D), `logsRefs/037`–`042`.
    **r196 (137)**. Repetições de MR33/34 zeradas no primário. Posição 32 instável em R1 D0. AN1 e AN23 divergem sobre leitura. Comparar RDC direto após cada polaridade.
    **r197 (138)**. RDC com reset por lançamento, primário zerado nos quatro padrões testados (00, ff, 00, Pattern 4). Comparar com e sem pulso mantendo 1f00a constante.
    **r198 (139)**. Sem pulso, ponteiro 28→20 e sem resposta à polaridade. Pattern 4 deu aa apenas em D1 posição 7 nos dois ranks. Comparar 1f00a baixo e alto durante RDC com reset idêntico.
+   **r199 (140)**. AN26 confirma IDs e MR33/34 somente escrita. 1f00a alto em RDC reproduziu os 4096 bytes primários de r198. Ler MR16/MR20 e validar escrita reversível via MRR.
+   **r200 (141)**. MR16 repetido em 45. MR20 em 44 no R0 D0 e 00 nos demais após Pattern 4. RDC idêntico ao r199. Intercalar MR8/16/20 e verificar AN27.
+   **r201 (142)**. Primeiro zero após RDC passou de MR16 para MR8. MR16 em 45 nas 24 amostras. MR20 sem 02. Repetir MR8 imediatamente após RDC e conferir AN27.
+   **r202 (143)**. MR8 após RDC em 00 e depois 19 nos dois ranks. MR20 sem 02. Comparar com espera equivalente sem leitura extra. AN27 pendente.
    Manter bordas separadas (AN2) e parada após 1D até validar as janelas.
    Não validar treino com padrões constantes.
    Quando houver janela, preservar a subida treinada ao treinar a descida.

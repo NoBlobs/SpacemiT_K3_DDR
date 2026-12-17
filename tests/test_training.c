@@ -7,6 +7,9 @@
 static uint16_t regs[0xd0000], sram[2048];
 static uint8_t mb[1024];
 static unsigned int starts, writes, pulses, streams;
+static uint8_t mrr_order[25];
+static unsigned int mrr_count;
+static uint16_t last_mr33, last_mr34;
 static uint16_t a, b, mask;
 static int duty_mode, no_eye;
 static unsigned int mr24[4], gains_seen, dbi_on, dbi_off;
@@ -126,6 +129,17 @@ static void csr_wr(uint32_t i, uint16_t val)
 	if (i == 0x2f0a0 && val)
 		pulses++;
 	if (i == 0x20020 && val) {
+		if ((regs[0x20007] & 0x100) && regs[0x20023] == 19) {
+			last_mr33 = sram[20];
+			last_mr34 = sram[36];
+		}
+		if ((regs[0x20007] & 0x100) && regs[0x20023] == 217)
+			CHECK(regs[0x1f00a] == 1);
+		if ((regs[0x20007] & 0x100) && regs[0x20023] == 17) {
+			CHECK(regs[0x1f00a] == 0);
+			if (mrr_count < sizeof(mrr_order))
+				mrr_order[mrr_count++] = (sram[40] >> 7) & 0x7f;
+		}
 		if (duty_mode)
 			simulate_duty(regs[0x20023]);
 		if (emulate_rdc && regs[0x20022] == 200 && regs[0x20023] == 217) {
@@ -373,10 +387,17 @@ int main(void)
 	regs[0x20041] = 0;
 	unsigned int pulses_before_mrr = pulses;
 	CHECK(!mrr_probe(0, 0, 1, 1, 12));
-	CHECK(pulses == pulses_before_mrr + 10); /* Six MRR and four RDC resets. */
-	CHECK(starts == before + 18 && !regs[0x12072] && !regs[0x13072]);
+	static const uint8_t config_reads[] = { 8, 16, 20, 8, 20, 16, 16, 20, 20 };
+	CHECK(mrr_count == 25 && mrr_order[15] == 8);
+	for (unsigned int i = 0; i < sizeof(config_reads); i++) {
+		CHECK(mrr_order[6 + i] == config_reads[i]);
+		CHECK(mrr_order[16 + i] == config_reads[i]);
+	}
+	CHECK(pulses == pulses_before_mrr + 29); /* 25 MRR and four RDC resets. */
+	CHECK(starts == before + 37 && !regs[0x12072] && !regs[0x13072]);
 	CHECK(sram[840] == 0x8050 && sram[841] == 0x0803 && sram[843] == 0x7f10);
-	CHECK(sram[20] == acsm_mrw2(2, 0x36) && sram[36] == acsm_mrw2(2, 0xa5));
+	CHECK(last_mr33 == acsm_mrw2(2, 0x36) && last_mr34 == acsm_mrw2(2, 0xa5));
+	CHECK(sram[40] == 0x8a18 && sram[41] == 3);
 	CHECK(regs[0x1f00a] == 1);
 	regs[0x20021] = 0;
 	CHECK(mrr_probe(0, 0, 1, 0, 3) == -1 && regs[0x1f00a] == 1);

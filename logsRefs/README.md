@@ -156,3 +156,7 @@ firmware. Other U-Boot board logs (storage, USB boot, SPL layout) are in
 | 137 | [mrr-repeat](137-mrr-repeat/readme.md) | done | r196 Residual ff disappears on repeat. ID position 32 varies on R1 D0. |
 | 138 | [rdc-reset](138-rdc-reset/readme.md) | done | r197 ID control responds, primary RDC all zero after independent resets. |
 | 139 | [rdc-pulse](139-rdc-pulse/readme.md) | done | r198 No polarity response with or without reset. Pattern 4 gives aa at D1 position 7 without reset. |
+| 140 | [rdc-enable](140-rdc-enable/readme.md) | done | r199 AN26 ID control passes. All primary RDC bytes match r198 with 1f00a high. |
+| 141 | [mrr-config](141-mrr-config/readme.md) | done | r200 Repeated MR16 reads 45. MR20 never yields 02 in the AN26 window. |
+| 142 | [mrr-interleave](142-mrr-interleave/readme.md) | done | r201 First post-RDC zero follows read order. MR16 stable, MR20 unresolved. |
+| 143 | [mrr-dummy](143-mrr-dummy/readme.md) | done | r202 First MR8 after RDC reads 00 and second reads 19 at position 32 on D0/D2 of both ranks. |

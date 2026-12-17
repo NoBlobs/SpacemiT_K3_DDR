@@ -912,6 +912,9 @@ static void mrr_fifo(uint32_t pb, unsigned int active, uint32_t key)
 
 /**
  * Read MR8, MR8, MR5, MR5, MR8, MR5 (tags 4–9) as an ID control.
+ * Interleave MR8, MR16 and MR20 before writes (tags 20–28) and after
+ * Pattern 4 (tags 29–37). Log a dummy MR8 (tag 38) immediately before
+ * tag 29 to measure the first response after switching from RDC to MRR.
  * Capture two consecutive RDC bursts after each write (00, ff, 00,
  * Pattern 4). Tags 12–19 follow launch order with a zero MA field.
  * Reset before even RDC tags only. Keep the same 32-clock wait and
@@ -939,30 +942,44 @@ static int mrr_sequence(uint32_t pb, uint8_t ps, uint8_t shift, unsigned int ran
 		acsm_rdc_slot(slot, cs, w + 4 * slot);
 	w[9 * 4 + 2] = 0x00d0;
 	w[10 * 4 + 1] = 3;
-	for (unsigned int phase = 0; phase < 5; phase++) {
-		if (phase) {
+	for (unsigned int phase = 0; phase < 6; phase++) {
+		unsigned int rdc = phase > 0 && phase < 5;
+		unsigned int count = rdc ? 2 : (phase ? 10 : 15);
+
+		if (rdc) {
 			if (acsm_load_gen(ps, 0, 20, phase == 4 ? acsm_rdc_mrw_slot :
 					  phase == 2 ? acsm_rdc_ones_slot : acsm_rdc_zero_slot, cs) ||
 			    acsm_run_oneshot(ps, 0, 19, 0, shift, &polls))
 				return -1;
 		}
-		for (unsigned int i = 0; i < (phase ? 2u : 6u); i++) {
-			static const uint8_t ids[] = { 8, 8, 5, 5, 8, 5 };
-			unsigned int ma = phase ? 0 : ids[i];
-			unsigned int tag = phase ? 12 + 2 * (phase - 1) + i : 4 + i;
-			unsigned int start = phase ? 200 : 0;
+		for (unsigned int i = 0; i < count; i++) {
+			static const uint8_t reads[] = { 8, 8, 5, 5, 8, 5, 8, 16, 20, 8, 20, 16, 16, 20, 20 };
+			unsigned int ma, tag;
+
+			if (rdc) {
+				ma = 0;
+				tag = 12 + 2 * (phase - 1) + i;
+			} else if (phase == 5) {
+				ma = i ? reads[5 + i] : 8;
+				tag = i ? 28 + i : 38;
+			} else {
+				ma = reads[i];
+				tag = i < 6 ? 4 + i : 14 + i;
+			}
+			unsigned int start = rdc ? 200 : 0;
 			uint32_t key = (rank << 24) | (tag << 16) | (ma << 8);
 			int rc;
 
 			w[10 * 4] = (cs << 14) | (ma << 7) | 0x18;
-			csr_wr(pb | 0x1f00au, 0);
-			if (!phase || !i)
+			/* AN26: only MRR requires 1f00a low during capture. */
+			csr_wr(pb | 0x1f00au, rdc);
+			if (!rdc || !i)
 				pulse_2f0a0(shift);
 			else
 				acsm_delay_dfi_clks(32, shift);
 			csr_wr(0x20022u + ps, 0);
 			csr_wr(0x20023u + ps, 0);
-			rc = phase ? acsm_load_gen(ps, start, 18, acsm_rdc_slot, cs) :
+			rc = rdc ? acsm_load_gen(ps, start, 18, acsm_rdc_slot, cs) :
 				     acsm_load_slots(ps, start, w, 18);
 			if (!rc) {
 				fifo_sample(pb, active, 0);

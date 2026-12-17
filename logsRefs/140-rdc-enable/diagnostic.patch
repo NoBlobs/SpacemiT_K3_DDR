@@ -1,0 +1,39 @@
+diff --git a/src/train/rddqs.c b/src/train/rddqs.c
+index b691e4b..c919834 100644
+--- a/src/train/rddqs.c
++++ b/src/train/rddqs.c
+@@ -71,6 +71,9 @@ static int delay_base[4];
+  */
+ #define NMAIN	8u
+ /** Select 0 for training, 1 for the constant-pattern probe, 2 for the gate probe, 3 for AN23 MRR. */
++#ifdef __arc__
++#define RDC_DIAGNOSTIC 3
++#endif
+ #ifndef RDC_DIAGNOSTIC
+ #define RDC_DIAGNOSTIC 0
+ #endif
+@@ -955,7 +958,8 @@ static int mrr_sequence(uint32_t pb, uint8_t ps, uint8_t shift, unsigned int ran
+ 			int rc;
+ 
+ 			w[10 * 4] = (cs << 14) | (ma << 7) | 0x18;
+-			csr_wr(pb | 0x1f00au, 0);
++			/* AN26: only MRR requires 1f00a low during capture. */
++			csr_wr(pb | 0x1f00au, phase ? 1 : 0);
+ 			if (!phase || !i)
+ 				pulse_2f0a0(shift);
+ 			else
+diff --git a/tests/test_training.c b/tests/test_training.c
+index 2ed5740..a5af345 100644
+--- a/tests/test_training.c
++++ b/tests/test_training.c
+@@ -126,6 +126,10 @@ static void csr_wr(uint32_t i, uint16_t val)
+ 	if (i == 0x2f0a0 && val)
+ 		pulses++;
+ 	if (i == 0x20020 && val) {
++		if ((regs[0x20007] & 0x100) && regs[0x20023] == 217)
++			CHECK(regs[0x1f00a] == 1);
++		if ((regs[0x20007] & 0x100) && regs[0x20023] == 17)
++			CHECK(regs[0x1f00a] == 0);
+ 		if (duty_mode)
+ 			simulate_duty(regs[0x20023]);
+ 		if (emulate_rdc && regs[0x20022] == 200 && regs[0x20023] == 217) {
